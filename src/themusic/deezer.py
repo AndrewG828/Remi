@@ -126,7 +126,34 @@ class Deezer:
     def track_tags(self, artist: str, track: str, limit: int = 12) -> list[str]:
         return []  # Deezer has no per-track tags; mood tags come from playlist membership.
 
+    # ---- display helpers (web UI) ----------------------------------------
+    def artist_info(self, name: str) -> dict | None:
+        """Raw Deezer artist row (id, name, picture_*, nb_fan) for a name, or None."""
+        return self._artist(name)
+
+    def find_track(self, name: str, artist: str) -> Track | None:
+        """Look up a (name, artist) pair on Deezer to get cover art and a preview."""
+        rows = self._get("/search/track", q=f'artist:"{artist}" track:"{name}"', limit=5).get("data", [])
+        want_a, want_t = norm(artist), norm(name)
+        for r in rows:
+            if norm(r["artist"]["name"]) == want_a and norm(r.get("title_short") or r["title"]) == want_t:
+                return _track(r)
+        for r in rows:
+            if norm(r["artist"]["name"]) == want_a:
+                return _track(r)
+        return None
+
+    def preview_url(self, track_id: int) -> str | None:
+        """Fresh 30s preview URL. Deezer signs these with a short expiry, so never cache."""
+        resp = self._http.get(f"/track/{int(track_id)}")
+        resp.raise_for_status()
+        data = resp.json()
+        return data.get("preview") or None if isinstance(data, dict) else None
+
 
 def _track(r: dict) -> Track:
+    album = r.get("album") or {}
     return Track(name=r.get("title_short") or r["title"], artist=r["artist"]["name"],
-                 listeners=int(r.get("rank", 0)))
+                 listeners=int(r.get("rank", 0)),
+                 image_url=album.get("cover_big") or album.get("cover_medium"),
+                 preview_url=r.get("preview") or None, deezer_id=r.get("id"))

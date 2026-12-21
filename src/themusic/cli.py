@@ -152,6 +152,32 @@ def recommend(
         _save(s, cache, "The Music: For You", "Picked from your listening history", tracks, False)
 
 
+@app.command()
+def serve(
+    host: str = typer.Option("127.0.0.1", help="Keep this on loopback: the API can use your Spotify login."),
+    port: int = typer.Option(8000),
+    open_browser: bool = typer.Option(True, "--open/--no-open", help="Open the UI in your browser."),
+) -> None:
+    """Run the web UI at http://127.0.0.1:8000."""
+    import threading
+    import webbrowser
+
+    import uvicorn
+
+    from .web import create_app
+    from .web.app import STATIC_DIR
+    from .web.services import default_services
+
+    if not (STATIC_DIR / "index.html").exists():
+        console.print("[yellow]Frontend not built; serving the API only. Build it with "
+                      "`npm --prefix frontend ci && npm --prefix frontend run build`.[/yellow]")
+    url = f"http://{host}:{port}"
+    console.print(f"[green]The Music is running at {url}[/green]  (Ctrl+C to stop)")
+    if open_browser:
+        threading.Timer(1.0, webbrowser.open, args=(url,)).start()
+    uvicorn.run(create_app(default_services(), warm=True), host=host, port=port, log_level="warning")
+
+
 def _show(tracks: list[Candidate], explain: bool) -> None:
     table = Table("#", "Track", "Artist", "Score", *(["Features"] if explain else []))
     for i, c in enumerate(tracks, 1):

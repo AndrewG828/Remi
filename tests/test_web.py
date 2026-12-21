@@ -1,0 +1,198 @@
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from themusic.deezer import Deezer
+from themusic.embed import HashingEmbedder
+from themusic.history import TasteProfile
+from themusic.intent import HeuristicIntentParser
+from themusic.models import Track
+from themusic.web import create_app
+from themusic.web.jobs import JobManager
+from themusic.web.services import Services
+
+from .test_deezer import handler as deezer_handler
+
+
+def _with_art(row: dict) -> dict:
+    title = row["title"]
+    return {**row, "id": abs(hash(title)) % 10**6, "preview": f"https://cdn.test/{title}.mp3",
+            "album": {"cover_big": f"https://img.test/{title}.jpg"}}
+
+
+def handler(req: httpx.Request) -> httpx.Response:
+    path = req.url.path
+    if path == "/search/track":
+        q = req.url.params["q"].lower()
+        if "fireworks" in q:
+            return httpx.Response(200, json={"data": [_with_art(
+                {"title": "Fireworks", "title_short": "Fireworks", "rank": 1, "artist": {"name": "Drake"}})]})
+        return httpx.Response(200, json={"data": []})
+    if path.startswith("/track/"):
+        return httpx.Response(200, json={"id": 1, "preview": "https://cdn.test/fresh.mp3?exp=1"})
+    resp = deezer_handler(req)
+    data = resp.json()
+    if isinstance(data, dict) and isinstance(data.get("data"), list) and path.endswith(("/top", "/tracks")):
+        data["data"] = [_with_art(r) for r in data["data"]]
+        return httpx.Response(200, json=data)
+    return resp
+
+
+class FakeSpotify:
+    def __init__(self):
+        self.created = []
+
+    def me(self):
+        return {"id": "andrew", "display_name": "Andrew", "images": []}
+
+    def find_track(self, name, artist):
+        return None if name == "Nope" else f"spotify:track:{name}"
+
+    def create_playlist(self, name, description="", public=False):
+        self.created.append((name, public))
+        return {"id": "p1", "external_urls": {"spotify": "https://open.spotify.com/playlist/p1"}}
+
+    def add_items(self, playlist_id, uris):
+        self.added = uris
+
+    def top_tracks(self, r):
+        return [Track("Passionfruit", "Drake", "spotify:track:pf")]
+
+    def top_artists(self, r):
+        return ["Drake", "Don Toliver"]
+
+    def recently_played(self):
+        return [(Track("2AM", "Don Toliver"), "2026-12-01T00:00:00Z")]
+
+    def saved_tracks(self):
+        return []
+
+
+@pytest.fixture
+def env():
+    catalog = Deezer(transport=httpx.MockTransport(handler), min_interval=0)
+    taste = TasteProfile()
+    taste.add(Track("Fireworks", "Drake", "spotify:track:fw"), 2.0)
+    taste.add(Track("2AM", "Don Toliver"), 1.0)
+    store = {"taste": taste}
+    sp = FakeSpotify()
+    services = Services(
+        catalog=catalog,
+        load_taste=lambda: store["taste"],
+        save_taste=lambda p: store.update(taste=p),
+        spotify=lambda: sp,
+        parser=HeuristicIntentParser(catalog.artist_exists),
+        embedder_factory=HashingEmbedder,
+        logged_in=lambda: True,
+    )
+    jobs = JobManager()
+    client = TestClient(create_app(services, jobs, static_dir=None))
+    return client, jobs, sp, store
+
+
+def _run(env, path, body):
+    client, jobs, *_ = env
+    r = client.post(path, json=body)
+    assert r.status_code == 200, r.text
+    jobs.wait(r.json()["job_id"])
+    job = client.get(f"/api/jobs/{r.json()['job_id']}").json()
+    assert job["status"] == "done", job
+    return job["result"]
+
+
+def test_status_reports_engine_user_and_profile(env):
+    s = env[0].get("/api/status").json()
+    assert s["engine"] == "baseline"
+    assert s["user"]["name"] == "Andrew"
+    assert s["profile"]["tracks"] == 2 and s["logged_in"] is True
+
+
+def test_intent_echo_with_overrides(env):
+    i = env[0].post("/api/intent", json={"prompt": "drake late night", "length": 12,
+                                         "discovery": 0.9}).json()
+    assert i["seed_artists"] == ["Drake"] and "late night" in i["moods"]
+    assert i["length"] == 12 and i["discovery"] == 0.9
+
+
+def test_playlist_job_returns_tracks_with_art_and_breakdown(env):
+    res = _run(env, "/api/playlist", {"prompt": "Don Toliver late night", "length": 5})
+    assert res["intent"]["seed_artists"] == ["Don Toliver"]
+    tracks = res["tracks"]
+    assert tracks and all(t["image_url"] for t in tracks)
+    fw = next(t for t in tracks if t["name"] == "Fireworks")
+    assert fw["known"] is True and fw["has_preview"]
+    assert abs(sum(fw["contributions"].values()) - fw["score"]) < 0.01
+
+
+def test_recommend_job(env):
+    res = _run(env, "/api/recommend", {"n": 5})
+    assert res["tracks"]
+
+
+def test_recommend_without_history_errors(env):
+    client, jobs, _, store = env
+    store["taste"] = TasteProfile()
+    job_id = client.post("/api/recommend", json={"n": 5}).json()["job_id"]
+    assert jobs.wait(job_id).status == "error"
+
+
+def test_save_matches_and_reports_missing(env):
+    res = _run(env, "/api/save", {"name": "Late", "public": False, "tracks": [
+        {"name": "Fireworks", "artist": "Drake", "spotify_uri": "spotify:track:fw"},
+        {"name": "Nope", "artist": "Nobody"}]})
+    assert res["url"].endswith("/p1") and res["saved"] == 1 and res["missing"] == ["Nope - Nobody"]
+    assert env[2].added == ["spotify:track:fw"] and env[2].created == [("Late", False)]
+
+
+def test_sync_updates_profile(env):
+    res = _run(env, "/api/sync", {})
+    assert res["artists"] >= 2 and env[3]["taste"].knows(Track("2AM", "Don Toliver"))
+
+
+def test_taste_view(env):
+    t = env[0].get("/api/taste").json()
+    assert t["artists"][0]["name"] == "Drake" and t["artists"][0]["weight"] == 1.0
+    assert t["tracks"][0]["name"] == "Fireworks" and t["tracks"][0]["image_url"]
+    assert t["genres"][0]["genre"] == "rap/hip hop"
+
+
+def test_preview_redirects_to_fresh_url(env):
+    r = env[0].get("/api/preview/123", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"].startswith("https://cdn.test/fresh")
+
+
+def test_validation_and_unknown_job(env):
+    assert env[0].post("/api/playlist", json={"prompt": ""}).status_code == 422
+    assert env[0].get("/api/jobs/nope").status_code == 404
+
+
+def test_status_caches_spotify_profile_errors_briefly(env):
+    client, _, sp, _ = env
+    services = client.app.state.services
+    calls = []
+
+    def broken_me():
+        calls.append(1)
+        raise RuntimeError("token revoked")
+
+    sp.me = broken_me
+    for _ in range(3):
+        s = client.get("/api/status").json()
+        assert s["user"] is None and s["user_error"] == "token revoked"
+    assert len(calls) == 1  # later polls reuse the cached failure
+    services.forget_me()  # e.g. after a fresh login
+    client.get("/api/status")
+    assert len(calls) == 2
+
+
+def test_taste_view_is_memoized_until_the_profile_changes(env):
+    client, _, _, store = env
+    services = client.app.state.services
+    calls = []
+    real = services.catalog.artist_tags
+    services.catalog.artist_tags = lambda *a, **k: calls.append(a) or real(*a, **k)
+    first = client.get("/api/taste").json()
+    n = len(calls)
+    assert n > 0 and client.get("/api/taste").json() == first and len(calls) == n
+    store["taste"].add(Track("Wish", "Trippie Redd"), 1.0)
+    assert client.get("/api/taste").json()["stats"]["tracks"] == 3 and len(calls) > n
