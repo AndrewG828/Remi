@@ -9,3 +9,5 @@ build/
 *.egg-info/
 data/
 .DS_Store
+node_modules/
+src/themusic/web/static/

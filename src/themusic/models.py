@@ -22,6 +22,10 @@ class Track:
     spotify_uri: str | None = None
     tags: list[str] = field(default_factory=list)
     listeners: int = 0
+    # Display extras from the catalog (Deezer); optional and never used for ranking.
+    image_url: str | None = None
+    preview_url: str | None = None
+    deezer_id: int | None = None
 
     @property
     def key(self) -> str:
