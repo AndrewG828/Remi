@@ -8,6 +8,7 @@ from rich.table import Table
 
 from .cache import Cache
 from .config import Settings, load_settings
+from .deezer import Deezer
 from .embed import make_embedder
 from .history import TasteProfile, build_from_spotify, merge_streaming_export
 from .intent import HeuristicIntentParser, LLMIntentParser
@@ -26,9 +27,9 @@ def _spotify(s: Settings, cache: Cache) -> SpotifyClient:
     return SpotifyClient(auth.access_token, cache)
 
 
-def _lastfm(s: Settings, cache: Cache) -> LastFM:
-    s.require("lastfm_api_key")
-    return LastFM(s.lastfm_api_key, cache)
+def _catalog(s: Settings, cache: Cache) -> Deezer | LastFM:
+    """Deezer (free, no key) unless a Last.fm key (requires Last.fm Pro) is configured."""
+    return LastFM(s.lastfm_api_key, cache) if s.lastfm_api_key else Deezer(cache)
 
 
 def _taste(s: Settings) -> TasteProfile:
@@ -98,10 +99,10 @@ def playlist(
     """Build a playlist from a natural-language prompt."""
     s = load_settings()
     cache = Cache(s.cache_path)
-    lfm = _lastfm(s, cache)
+    catalog = _catalog(s, cache)
     parser = (
         LLMIntentParser(s.llm_api_key, s.llm_base_url, s.llm_model)
-        if s.llm_api_key and s.llm_model else HeuristicIntentParser(lfm.artist_exists)
+        if s.llm_api_key and s.llm_model else HeuristicIntentParser(catalog.artist_exists)
     )
     with console.status("Understanding your prompt..."):
         intent = parser.parse(prompt)
@@ -110,7 +111,7 @@ def playlist(
     console.print(f"[dim]Seeds: {intent.seed_artists or '-'} | moods: {intent.moods or '-'} | "
                   f"genres: {intent.genres or '-'} | energy: {intent.energy or '-'} | "
                   f"{intent.length} songs[/dim]")
-    rec = Recommender(lfm, make_embedder(s.embedding_model), _taste(s))
+    rec = Recommender(catalog, make_embedder(s.embedding_model), _taste(s))
     with console.status("Finding and ranking songs (first run is slower while caches fill)..."):
         tracks = rec.playlist(intent)
     _show(tracks, explain)
@@ -128,7 +129,7 @@ def recommend(
     s = load_settings()
     cache = Cache(s.cache_path)
     taste_profile = TasteProfile.load(s.history_path)
-    rec = Recommender(_lastfm(s, cache), make_embedder(s.embedding_model), taste_profile)
+    rec = Recommender(_catalog(s, cache), make_embedder(s.embedding_model), taste_profile)
     with console.status("Finding songs you'll like..."):
         tracks = rec.recommend(n)
     _show(tracks, explain)

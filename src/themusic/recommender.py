@@ -14,13 +14,23 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
+from typing import Protocol
 
 import numpy as np
 
 from .embed import Embedder
 from .history import TasteProfile
-from .lastfm import LastFM
 from .models import Candidate, Intent, Track, norm
+
+
+class Catalog(Protocol):
+    """Music metadata source (Deezer by default, Last.fm if you have Pro)."""
+
+    def similar_artists(self, artist: str, limit: int = ...) -> list[tuple[str, float]]: ...
+    def artist_top_tracks(self, artist: str, limit: int = ...) -> list[Track]: ...
+    def tag_top_tracks(self, tag: str, limit: int = ...) -> list[Track]: ...
+    def track_tags(self, artist: str, track: str, limit: int = ...) -> list[str]: ...
+    def artist_tags(self, artist: str, limit: int = ...) -> list[str]: ...
 
 SKIP_TITLE = re.compile(
     r"\b(instrumental|karaoke|sped up|slowed|reverb|acapella|a cappella|8d audio|nightcore)\b", re.I
@@ -50,9 +60,9 @@ class RecommenderConfig:
 
 
 class Recommender:
-    def __init__(self, lastfm: LastFM, embedder: Embedder, taste: TasteProfile | None = None,
+    def __init__(self, catalog: Catalog, embedder: Embedder, taste: TasteProfile | None = None,
                  config: RecommenderConfig | None = None):
-        self.lfm = lastfm
+        self.catalog = catalog
         self.embedder = embedder
         self.taste = taste or TasteProfile()
         self.cfg = config or RecommenderConfig()
@@ -100,7 +110,7 @@ class Recommender:
         for seed in intent.seed_artists:
             seed_sim[norm(seed)] = 1.0
             names[norm(seed)] = seed
-            for name, match in self.lfm.similar_artists(seed, limit=cfg.similar_per_seed):
+            for name, match in self.catalog.similar_artists(seed, limit=cfg.similar_per_seed):
                 k = norm(name)
                 names.setdefault(k, name)
                 seed_sim[k] = max(seed_sim.get(k, 0.0), match)
@@ -110,7 +120,7 @@ class Recommender:
         taste_aff: dict[str, float] = dict(user_artists)
         for artist in self.taste.top_artists(cfg.taste_artists):
             w = user_artists.get(norm(artist), 0.0)
-            for name, match in self.lfm.similar_artists(artist, limit=cfg.similar_per_taste_artist):
+            for name, match in self.catalog.similar_artists(artist, limit=cfg.similar_per_taste_artist):
                 k = norm(name)
                 names.setdefault(k, name)
                 taste_aff[k] = max(taste_aff.get(k, 0.0), 0.8 * w * match)
@@ -123,12 +133,16 @@ class Recommender:
             if intent.moods or intent.genres:
                 artists = artists[: cfg.max_artists // 2]  # leave room for tag charts
         for k, _ in artists[: cfg.max_artists]:
-            for t in self.lfm.artist_top_tracks(names.get(k, k), limit=cfg.tracks_per_artist):
+            for t in self.catalog.artist_top_tracks(names.get(k, k), limit=cfg.tracks_per_artist):
                 add(t, "artist")
 
         for tag in intent.moods + intent.genres:
-            for t in self.lfm.tag_top_tracks(tag, limit=cfg.tag_tracks):
+            for t in self.catalog.tag_top_tracks(tag, limit=cfg.tag_tracks):
                 add(t, f"tag:{tag}")
+            # Mood conditioned on each seed ("late night drake") finds tracks that are both.
+            for seed in intent.seed_artists[:3]:
+                for t in self.catalog.tag_top_tracks(f"{tag} {seed}", limit=cfg.tag_tracks // 2):
+                    add(t, f"tag:{tag}")
 
         # Songs you already love by in-scope artists (familiar anchors).
         in_scope = {k for k, _ in artists[: cfg.max_artists]}
@@ -146,12 +160,14 @@ class Recommender:
         for i, c in enumerate(cands):
             a = norm(c.track.artist)
             if a not in artist_tags:
-                artist_tags[a] = self.lfm.artist_tags(c.track.artist)
+                artist_tags[a] = self.catalog.artist_tags(c.track.artist)
             track_tags = (
-                self.lfm.track_tags(c.track.artist, c.track.name)
+                self.catalog.track_tags(c.track.artist, c.track.name)
                 if i < self.cfg.max_tagged_candidates else []
             )
-            merged = list(dict.fromkeys(track_tags + artist_tags[a]))
+            # Mood/genre charts the track came from count as tags (playlist co-occurrence).
+            chart_tags = sorted(s[4:] for s in c.sources if s.startswith("tag:"))
+            merged = list(dict.fromkeys(chart_tags + track_tags + artist_tags[a]))
             c.track.tags = merged[:15]
 
     # ---- stage 2: ranking -----------------------------------------------
@@ -169,7 +185,8 @@ class Recommender:
             vibe = (vibe - lo) / (hi - lo) if hi > lo else np.zeros_like(vibe)
 
         wanted = {t for t in intent.moods + intent.genres}
-        max_lis = max((c.track.listeners for c in cands), default=0)
+        logs = [math.log1p(c.track.listeners) for c in cands]
+        lo_pop, hi_pop = min(logs), max(logs)
         fam_sign = (0.5 - intent.discovery) * 2  # +1 familiar ... -1 discovery
         for i, c in enumerate(cands):
             a = norm(c.track.artist)
@@ -179,7 +196,7 @@ class Recommender:
                 "seed": seed_sim.get(a, 0.0) if seed_sim else 0.0,
                 "taste": taste_aff.get(a, 0.0),
                 "tag_hit": (len(wanted & tags) / len(wanted)) if wanted else 0.0,
-                "pop": (math.log1p(c.track.listeners) / math.log1p(max_lis)) if max_lis else 0.0,
+                "pop": (logs[i] - lo_pop) / (hi_pop - lo_pop) if hi_pop > lo_pop else 0.0,
                 "known": 1.0 if self.taste.knows(c.track) else 0.0,
             }
             c.features = f
@@ -188,6 +205,10 @@ class Recommender:
                 + w.tag_hit * f["tag_hit"] + w.pop * f["pop"]
                 + w.familiarity * fam_sign * f["known"]
             )
+            # With seed artists, the mood is a modifier, not a license to leave the
+            # neighborhood: an Ed Sheeran "late night" hit shouldn't beat a Drake deep cut.
+            if seed_sim and f["seed"] == 0.0:
+                c.score -= w.seed
             # Tracks we couldn't tag at all are risky picks for a vibe request.
             if wanted and not c.track.tags:
                 c.score -= 0.3

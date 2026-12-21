@@ -15,13 +15,14 @@ Retrieve, rank, sequence: the same overall shape as production recommenders.
 |---|---|---|
 | Understand prompt | Prompt becomes `{seed_artists, moods, genres, energy, length, discovery}` | LLM structured output (optional), with a keyword + artist-lookup fallback |
 | Taste profile | Top tracks/artists, recent plays, saved tracks, and optionally your full streaming export become weighted artist/track scores | Frequency + exponential recency decay |
-| Candidates | Seed artists + Last.fm similar artists, mood/genre tag charts, your taste neighborhood | Collaborative signals from Last.fm |
+| Candidates | Seed artists + Deezer related artists, mood playlists ("late night vibes"), your taste neighborhood | Collaborative signals: related artists and playlist co-occurrence |
 | Ranking | Score = vibe similarity + seed similarity + taste affinity + tag hits + popularity ± familiarity | Sentence embeddings of tag profiles vs. the prompt |
 | Sequencing | Per-artist caps, no back-to-back repeats, greedy ordering for smooth flow | Embedding similarity |
 
 Why not Spotify's recommendations? Spotify closed `/recommendations`, `/audio-features`,
 `/audio-analysis` and related-artists to new apps in Nov 2024, so this project builds its own
-signals from Last.fm and your listening history. Only Personal-tier endpoints are used.
+signals from Deezer's free public API and your listening history. (Last.fm is supported as an
+optional source, but its API now requires a paid Pro subscription.) Only Personal-tier endpoints are used.
 
 ### Roadmap
 
@@ -44,10 +45,9 @@ signals from Last.fm and your listening history. Only Personal-tier endpoints ar
    - Redirect URI: `http://127.0.0.1:8888/callback` (Spotify rejects `localhost`).
    - Copy the Client ID into `SPOTIFY_CLIENT_ID`. No client secret needed (PKCE).
    - Under **User Management**, add the Spotify email of each friend (max 5 users on the Personal tier).
-3. **Last.fm key:** at https://www.last.fm/api/account/create, put the API key in `LASTFM_API_KEY`.
-4. **Optional LLM:** set `LLM_API_KEY`, `LLM_MODEL` (and `LLM_BASE_URL` for non-OpenAI providers)
+3. **Optional LLM:** set `LLM_API_KEY`, `LLM_MODEL` (and `LLM_BASE_URL` for non-OpenAI providers)
    for better prompt parsing.
-5. Run:
+4. Run:
    ```bash
    themusic login
    themusic sync              # add --export path/to/Streaming_History_Audio_*.json for full history
@@ -65,4 +65,4 @@ pytest
 ruff check .
 ```
 
-Tests run fully offline against a fake Last.fm and Spotify.
+Tests run fully offline against fake Deezer, Last.fm and Spotify APIs.
