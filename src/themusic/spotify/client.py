@@ -1,0 +1,134 @@
+"""Thin Spotify Web API client limited to endpoints available on the Personal tier.
+
+Not used (closed to new apps): /recommendations, /audio-features, /audio-analysis,
+/artists/{id}/related-artists, /artists/{id}/top-tracks, batch /tracks.
+Search is capped at limit=10; playlists use /me/playlists and /playlists/{id}/items.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Iterator
+from typing import Any
+
+import httpx
+
+from ..cache import Cache
+from ..models import Track, norm
+
+API = "https://api.spotify.com/v1"
+
+
+class SpotifyClient:
+    def __init__(
+        self,
+        token_provider: Callable[[], str],
+        cache: Cache | None = None,
+        transport: httpx.BaseTransport | None = None,
+    ):
+        self._token = token_provider
+        self.cache = cache or Cache()
+        self._http = httpx.Client(base_url=API, timeout=30, transport=transport)
+
+    # ---- low level -------------------------------------------------------
+    def _request(self, method: str, path: str, **kw: Any) -> Any:
+        for attempt in range(4):
+            resp = self._http.request(
+                method, path, headers={"Authorization": f"Bearer {self._token()}"}, **kw
+            )
+            if resp.status_code == 429:
+                body = _json_or_none(resp)
+                if body and body.get("reason") == "QUOTA_EXCEEDED":
+                    raise RuntimeError("Spotify API quota exceeded for this developer account.")
+                time.sleep(min(int(resp.headers.get("Retry-After", "2")), 30) * (attempt + 1))
+                continue
+            if resp.status_code == 403:
+                raise RuntimeError(
+                    f"Spotify returned 403 for {path}. Make sure your account is added under "
+                    "User Management in the Spotify developer dashboard."
+                )
+            resp.raise_for_status()
+            return resp.json() if resp.content else None
+        raise RuntimeError(f"Spotify rate limited too many times on {path}")
+
+    def _paged(self, path: str, params: dict | None = None, max_items: int = 1000) -> Iterator[dict]:
+        params = {"limit": 50, **(params or {})}
+        url: str | None = path
+        seen = 0
+        while url and seen < max_items:
+            data = self._request("GET", url, params=params if url == path else None)
+            for item in data.get("items", []):
+                yield item
+                seen += 1
+                if seen >= max_items:
+                    return
+            nxt = data.get("next")
+            url = nxt.removeprefix(API) if nxt else None
+
+    # ---- user data -------------------------------------------------------
+    def me(self) -> dict:
+        return self._request("GET", "/me")
+
+    def top_tracks(self, time_range: str = "medium_term", max_items: int = 100) -> list[Track]:
+        items = self._paged("/me/top/tracks", {"time_range": time_range}, max_items)
+        return [_to_track(t) for t in items]
+
+    def top_artists(self, time_range: str = "medium_term", max_items: int = 50) -> list[str]:
+        return [a["name"] for a in self._paged("/me/top/artists", {"time_range": time_range}, max_items)]
+
+    def recently_played(self) -> list[tuple[Track, str]]:
+        """Last 50 plays as (track, played_at ISO timestamp). Spotify caps this at 50."""
+        data = self._request("GET", "/me/player/recently-played", params={"limit": 50})
+        return [(_to_track(i["track"]), i["played_at"]) for i in data.get("items", [])]
+
+    def saved_tracks(self, max_items: int = 500) -> list[Track]:
+        return [_to_track(i["track"]) for i in self._paged("/me/tracks", max_items=max_items)]
+
+    # ---- catalog ---------------------------------------------------------
+    def find_track(self, name: str, artist: str) -> str | None:
+        """Resolve (name, artist) to a Spotify URI via search. Cached."""
+        key = f"sp:find:{norm(artist)}::{norm(name)}"
+        cached = self.cache.get(key)
+        if cached is not None:
+            return cached or None
+        q = f'track:"{name}" artist:"{artist}"'
+        data = self._request("GET", "/search", params={"q": q, "type": "track", "limit": 10})
+        uri = ""
+        want_artist, want_name = norm(artist), norm(name)
+        items = (data.get("tracks") or {}).get("items", [])
+        for t in items:
+            artists = [norm(a["name"]) for a in t.get("artists", [])]
+            if want_artist in artists and norm(t["name"]) == want_name:
+                uri = t["uri"]
+                break
+        if not uri:
+            for t in items:  # looser: right artist, name starts the same
+                artists = [norm(a["name"]) for a in t.get("artists", [])]
+                if want_artist in artists and norm(t["name"]).startswith(want_name[:12]):
+                    uri = t["uri"]
+                    break
+        self.cache.set(key, uri)
+        return uri or None
+
+    # ---- playlists -------------------------------------------------------
+    def create_playlist(self, name: str, description: str = "", public: bool = False) -> dict:
+        return self._request(
+            "POST", "/me/playlists",
+            json={"name": name, "description": description[:300], "public": public},
+        )
+
+    def add_items(self, playlist_id: str, uris: list[str]) -> None:
+        for i in range(0, len(uris), 100):
+            self._request("POST", f"/playlists/{playlist_id}/items", json={"uris": uris[i : i + 100]})
+
+
+def _to_track(t: dict) -> Track:
+    artist = t["artists"][0]["name"] if t.get("artists") else ""
+    return Track(name=t["name"], artist=artist, spotify_uri=t.get("uri"))
+
+
+def _json_or_none(resp: httpx.Response) -> dict | None:
+    try:
+        return resp.json()
+    except ValueError:
+        return None
