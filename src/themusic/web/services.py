@@ -6,6 +6,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from ..cache import Cache
@@ -32,6 +33,7 @@ class Services:
     auth: SpotifyAuth | None = None
     history_mtime: Callable[[], float | None] = lambda: None
     llm: bool = False
+    library_home: Path | None = None
     _embedder: Embedder | None = field(default=None, repr=False)
     _me: dict | None = field(default=None, repr=False)
     _me_error: tuple[str, float] | None = field(default=None, repr=False)
@@ -84,6 +86,7 @@ def default_services(settings: Settings | None = None) -> Services:
         return SpotifyClient(auth.access_token, cache)
 
     return Services(
+        library_home=s.home,
         catalog=catalog,
         load_taste=lambda: TasteProfile.load(s.history_path),
         save_taste=lambda p: p.save(s.history_path),

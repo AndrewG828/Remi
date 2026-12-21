@@ -1,4 +1,17 @@
 /* The Music: warm, low-light listening room. Album art carries the color; the chrome stays quiet. */
+.library { margin: 16px 0 24px; padding: 16px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 12px; }
+.library summary { cursor: pointer; font-weight: 650; color: var(--accent); }
+.library summary span { display: inline-block; margin-left: 8px; font: 13px var(--font-body); color: var(--text-muted); }
+.library p { margin: 12px 0; font-size: 13px; color: var(--text-muted); }
+.library-tools, .library-tools label, .library a { display: flex; gap: 12px; align-items: center; }
+.library-tools { flex-wrap: wrap; }
+.library-tools label, .library-tools select { border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg); padding: 11px; min-width: 0; }
+.library-tools label { flex: 1 1 260px; }
+.library-tools select { flex: 1 1 200px; color: var(--text); font: inherit; }
+.library-tools input { min-width: 0; flex: 1; background: transparent; border: none; color: var(--text); font: inherit; }
+.library a { justify-content: space-between; border-top: 1px solid var(--line); padding: 10px 0; text-decoration: none; color: var(--text); }
+.library a svg { flex: none; color: var(--accent); }
+.library a:hover .track__name { color: var(--accent); }
 :root {
   --bg: #13110f;
   --surface: #1b1916;
@@ -1677,4 +1690,3 @@ h3 {
     align-items: flex-start;
   }
 }
-

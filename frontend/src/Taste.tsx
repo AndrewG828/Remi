@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Pause, Play, RefreshCw, Sparkles } from "lucide-react";
 import { api, runJob, timeAgo, type Status, type Taste as TasteData } from "./api";
 import { usePlayer } from "./player";
+import { Library } from "./Library";
 import { Cover, ErrorNote, Progress, pct } from "./ui";
 
 export function Taste({
@@ -79,6 +80,7 @@ export function Taste({
         </div>
       </div>
 
+      {status?.user && <Library key={status.user.id} />}
       {sync && <Progress value={sync.progress} message={sync.message} />}
       {syncMsg && (
         <p className="note" role="status">

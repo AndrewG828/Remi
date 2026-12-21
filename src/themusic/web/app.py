@@ -7,6 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -17,6 +18,7 @@ from ..intent import spotify_seeds
 from ..models import Candidate, Intent, Track, norm
 from . import engine
 from .jobs import Job, JobManager
+from .library import Library, account_path
 from .services import PreviewCache, ProgressCatalog, Services
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -65,6 +67,32 @@ def create_app(services: Services, jobs: JobManager | None = None,
     app.state.services, app.state.jobs = services, jobs
 
     # ---- helpers ---------------------------------------------------------
+    library_cache: dict[str, Library] = {}
+
+    def library() -> Library | None:
+        if not services.library_home or not services.logged_in():
+            return None
+        try:
+            account = (services.me() or {}).get("id")
+            if not account:
+                return None
+            path = account_path(services.library_home, account)
+            if not path.is_dir():
+                return None
+            if account not in library_cache:
+                library_cache[account] = Library.read(path)
+            return library_cache[account]
+        except (RuntimeError, OSError, ValueError, KeyError, TypeError, httpx.HTTPError):
+            return None
+
+    @app.get("/api/library")
+    def browse_library():
+        from fastapi.responses import JSONResponse
+
+        lib = library()
+        return JSONResponse({"date": lib.date, "rows": lib.rows} if lib else None,
+                            headers={"Cache-Control": "private, no-store"})
+
     def enrich(t: Track) -> Track:
         """Fill in cover art / preview for tracks that came from Spotify history."""
         if t.image_url and t.deezer_id:
@@ -86,6 +114,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
 
     def candidates_json(cands: list[Candidate], discovery: float, prompt_mode: bool, taste,
                         job: Job) -> list[dict]:
+        lib = library()
         out = []
         for i, c in enumerate(cands):
             job.update(0.9 + 0.09 * i / max(len(cands), 1), "Fetching cover art")
@@ -97,7 +126,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
                 "contributions": engine.contributions(c, discovery, prompt_mode),
                 "sources": sorted(c.sources),
                 "tags": c.track.tags[:6],
-                "known": taste.knows(c.track),
+                "known": taste.knows(c.track) or bool(lib and lib.contains(c.track)),
             })
         return out
 
@@ -224,7 +253,9 @@ def create_app(services: Services, jobs: JobManager | None = None,
             job.meta["intent"] = intent_json(i)
             job.update(0.05, "Loading the ranking model")
             cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
-            cands = engine.playlist(cat, services.embedder, taste, i, tuple(tracks))
+            lib = library() if i.discovery == 1 else None
+            cands = engine.playlist(cat, services.embedder, taste, i, tuple(tracks),
+                                    lib.contains if lib else None)
             return {"intent": intent_json(i),
                     "tracks": candidates_json(cands, i.discovery, True, taste, job)}
 

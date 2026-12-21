@@ -119,7 +119,8 @@ class Recommender:
         return self.item_model.name if self.item_model is not None else "heuristic"
 
     # ---- public ----------------------------------------------------------
-    def playlist(self, intent: Intent, seed_tracks: tuple[Track, ...] = ()) -> list[Candidate]:
+    def playlist(self, intent: Intent, seed_tracks: tuple[Track, ...] = (),
+                 in_library=None) -> list[Candidate]:
         if (not (intent.seed_artists or intent.moods or intent.genres or intent.energy)
                 and re.search(r"\S+\s+vibes?\s*[.!?]*$", intent.raw_prompt, re.I)
                 and not re.search(r"\b(my|new|favorites?|discover)\b", intent.raw_prompt, re.I)):
@@ -128,6 +129,12 @@ class Recommender:
         self._tag(cands)
         self._score(cands, intent, seed_sim, taste_aff)
         self._apply_emb(cands, intent, seed_sim, taste_aff)
+        # A final membership filter, never a model feature or training example.
+        def allowed(track: Track) -> bool:
+            return not (in_library and (in_library(track) or self.taste.knows(track)))
+
+        if in_library:
+            cands = [c for c in cands if allowed(c.track)]
         chosen = sequence(cands, intent.length, self.embedder, set(map(norm, intent.seed_artists)))
         # Spotify lookup results are display/save metadata, not embedding inputs.
         hits = {track.key: track for track in seed_tracks}
@@ -138,7 +145,7 @@ class Recommender:
         if not chosen and seed_tracks:
             excluded = {norm(a) for a in intent.exclude_artists}
             return [Candidate(t, sources={"spotify"}) for t in hits.values()
-                    if norm(t.artist) not in excluded][:intent.length]
+                    if norm(t.artist) not in excluded and allowed(t)][:intent.length]
         return chosen
 
     def recommend(self, n: int = 30) -> list[Candidate]:

@@ -61,8 +61,8 @@ def build_recommender(catalog: Catalog, embedder: Embedder, taste: TasteProfile)
 
 
 def playlist(catalog: Catalog, embedder: Embedder, taste: TasteProfile, intent: Intent,
-             seed_tracks: tuple[Track, ...] = ()) -> list[Candidate]:
-    return build_recommender(catalog, embedder, taste).playlist(intent, seed_tracks)
+             seed_tracks: tuple[Track, ...] = (), in_library=None) -> list[Candidate]:
+    return build_recommender(catalog, embedder, taste).playlist(intent, seed_tracks, in_library)
 
 
 def recommend(catalog: Catalog, embedder: Embedder, taste: TasteProfile, n: int) -> list[Candidate]:

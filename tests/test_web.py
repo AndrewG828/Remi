@@ -144,6 +144,31 @@ def test_recommend_job(env):
     assert res["tracks"]
 
 
+def test_library_is_account_bound_and_filters_discovery(env, tmp_path):
+    import json
+
+    from themusic.web.library import account_path
+
+    client = env[0]
+    services = client.app.state.services
+    services.library_home = tmp_path
+    folder = account_path(tmp_path, "andrew")
+    folder.mkdir(parents=True)
+    record = {"uri": "spotify:track:" + "a" * 22, "title": "Passionfruit", "artists": ["Drake"]}
+    for file in ["saved.json", "tracks-long_term.json"]:
+        (folder / file).write_text(json.dumps({"items": [record], "retrieved_at": "2026-12-21"}))
+    rows = client.get("/api/library").json()["rows"]
+    assert len(rows) == 1 and rows[0]["ranks"] == {"saved": 1, "tracks-long_term": 1}
+    normal = _run(env, "/api/playlist", {"prompt": "Drake vibes"})
+    assert next(t for t in normal["tracks"] if t["name"] == "Passionfruit")["known"]
+    fresh = _run(env, "/api/playlist", {"prompt": "Drake vibes", "discovery": 1})
+    assert not any(t["known"] for t in fresh["tracks"])
+    services._me = {"id": "someone-else"}
+    assert client.get("/api/library").json() is None
+    services.logged_in = lambda: False
+    assert client.get("/api/library").json() is None
+
+
 def test_recommend_without_history_errors(env):
     client, jobs, _, store = env
     store["taste"] = TasteProfile()
