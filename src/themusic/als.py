@@ -21,7 +21,7 @@ import numpy as np
 
 from .collect import Playlist
 from .item2vec import vocabulary
-from .itemmodel import ItemModel
+from .itemmodel import ItemModel, fold_in
 
 
 @dataclass
@@ -45,17 +45,7 @@ class ALSModel:
     item_model: ItemModel
 
     def fold_in(self, item_idx: Sequence[int], weights: Sequence[float] | None = None) -> np.ndarray:
-        y = self.item_factors
-        f = y.shape[1]
-        idx = np.asarray(item_idx, dtype=int)
-        if len(idx) == 0:
-            return np.zeros(f, np.float32)
-        w = np.ones(len(idx)) if weights is None else np.asarray(weights, float)
-        c = 1.0 + self.alpha * w
-        yu = y[idx]
-        a = y.T @ y + (yu.T * (c - 1)) @ yu + self.reg * np.eye(f)
-        b = (yu.T * c).sum(axis=1)
-        return np.linalg.solve(a, b).astype(np.float32)
+        return fold_in(self.item_factors, item_idx, weights, self.reg, self.alpha)
 
     def scores(self, user_vec: np.ndarray) -> np.ndarray:
         return self.item_factors @ user_vec
@@ -150,9 +140,9 @@ def train_als(playlists: Sequence[Playlist], cfg: ALSConfig | None = None,
     im = ItemModel.build("als", keys, y, [meta[k] for k in keys], counts, texts,
                          info={"backend": backend, "playlists": len(sentences), "dim": cfg.factors,
                                "alpha": cfg.alpha, "reg": cfg.reg})
+    im.factors = y
     return ALSModel(item_factors=y, reg=cfg.reg, alpha=cfg.alpha, item_model=im)
 
 
 def save_als(model: ALSModel, directory) -> None:
-    model.item_model.save(directory)
-    np.save(directory / "item_factors.npy", model.item_factors)
+    model.item_model.save(directory)  # includes the raw factors

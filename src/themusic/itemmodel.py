@@ -59,9 +59,13 @@ class ItemModel:
     artist_vectors: dict[str, np.ndarray] = field(default_factory=dict)  # norm(artist) -> unit vec
     tag_vectors: dict[str, np.ndarray] = field(default_factory=dict)  # tag -> unit vec
     info: dict = field(default_factory=dict)
+    # ALS only: raw (uncentered, unnormalized) item factors. Their dot product with a
+    # folded-in user vector beats cosine on the normalized vectors for taste scoring.
+    factors: np.ndarray | None = None
 
     def __post_init__(self) -> None:
         self.index = {k: i for i, k in enumerate(self.keys)}
+        self._artist_factors: dict[str, np.ndarray] | None = None
 
     @property
     def dim(self) -> int:
@@ -235,6 +239,38 @@ class ItemModel:
         sims = np.maximum(t @ a.T, 0.0) ** p
         return (sims @ w / max(float(w.sum()), 1e-9)).astype(np.float32)
 
+    # ---- ALS fold-in (when raw factors are available) ---------------------
+    def fold_in(self, taste: TasteProfile, exclude: set[str] | None = None) -> np.ndarray | None:
+        """A user factor vector for your history (one ALS half-step), or None without factors."""
+        if self.factors is None:
+            return None
+        exclude = exclude or set()
+        rows = [(self.index[k], w) for k, w in taste.track_weights.items()
+                if w > 0 and k in self.index and k not in exclude]
+        if not rows:
+            return None
+        idx, w = zip(*rows, strict=True)
+        w = np.asarray(w, float)
+        return fold_in(self.factors, list(idx), w / w.max(), float(self.info.get("reg", 0.05)),
+                       float(self.info.get("alpha", 20.0)))
+
+    def factor_matrix(self, tracks: Sequence[Track]) -> np.ndarray:
+        """Raw factors per track (song, else the artist's mean, else zeros)."""
+        assert self.factors is not None
+        if self._artist_factors is None:
+            acc: dict[str, list[int]] = defaultdict(list)
+            for i, k in enumerate(self.keys):
+                acc[artist_of(k)].append(i)
+            self._artist_factors = {a: self.factors[ix].mean(axis=0) for a, ix in acc.items()}
+        out = np.zeros((len(tracks), self.factors.shape[1]), np.float32)
+        for j, t in enumerate(tracks):
+            i = self.index.get(t.key)
+            if i is not None:
+                out[j] = self.factors[i]
+            elif (v := self._artist_factors.get(norm(t.artist))) is not None:
+                out[j] = v
+        return out
+
     def track(self, i: int) -> Track:
         title, artist, rank = self.meta[i]
         return Track(name=title, artist=artist, listeners=int(rank))
@@ -274,9 +310,11 @@ class ItemModel:
         def stack(d: dict[str, np.ndarray], ks: list[str]) -> np.ndarray:
             return np.array([d[k] for k in ks], np.float32).reshape(-1, self.dim)
 
+        extra = {} if self.factors is None else {"factors": np.asarray(self.factors, np.float32)}
         np.savez_compressed(
             directory / "vectors.npz", vectors=self.vectors, counts=self.counts,
             artist_vectors=stack(self.artist_vectors, akeys), tag_vectors=stack(self.tag_vectors, tkeys),
+            **extra,
         )
         (directory / "meta.json").write_text(json.dumps({
             "name": self.name, "keys": self.keys, "meta": self.meta, "artists": akeys, "tags": tkeys,
@@ -291,10 +329,27 @@ class ItemModel:
         meta = json.loads((directory / "meta.json").read_text())
         z = np.load(directory / "vectors.npz")
         m = cls(name=meta["name"], keys=meta["keys"], vectors=z["vectors"],
-                meta=[tuple(x) for x in meta["meta"]], counts=z["counts"], info=meta.get("info", {}))
+                meta=[tuple(x) for x in meta["meta"]], counts=z["counts"], info=meta.get("info", {}),
+                factors=z["factors"] if "factors" in z.files else None)
         m.artist_vectors = dict(zip(meta["artists"], z["artist_vectors"], strict=True))
         m.tag_vectors = dict(zip(meta["tags"], z["tag_vectors"], strict=True))
         return m
+
+
+def fold_in(factors: np.ndarray, item_idx: Sequence[int], weights: Sequence[float] | None,
+            reg: float, alpha: float) -> np.ndarray:
+    """Implicit-ALS user vector for a set of items, holding item factors fixed."""
+    y = factors
+    f = y.shape[1]
+    idx = np.asarray(item_idx, dtype=int)
+    if len(idx) == 0:
+        return np.zeros(f, np.float32)
+    w = np.ones(len(idx)) if weights is None else np.asarray(weights, float)
+    c = 1.0 + alpha * w
+    yu = y[idx].astype(np.float64)
+    a = y.T.astype(np.float64) @ y + (yu.T * (c - 1)) @ yu + reg * np.eye(f)
+    b = (yu.T * c).sum(axis=1)
+    return np.linalg.solve(a, b).astype(np.float32)
 
 
 def load_item_model(home: Path, engine: str = "auto") -> ItemModel | None:

@@ -107,6 +107,8 @@ class Recommender:
             if p and self.cfg.emb.p == EmbConfig.p:
                 self.cfg.emb.p = float(p)
         self._anchors: tuple[np.ndarray, np.ndarray] | None = None
+        self._user: np.ndarray | None = None
+        self._target_factors: np.ndarray | None = None
 
     @property
     def engine(self) -> str:
@@ -278,6 +280,11 @@ class Recommender:
             self._anchors = self.item_model.taste_anchors(self.taste, self.cfg.emb.max_taste_anchors)
         return self._anchors
 
+    def _user_factors(self) -> np.ndarray | None:
+        if self._user is None and self.item_model is not None and self.item_model.factors is not None:
+            self._user = self.item_model.fold_in(self.taste)
+        return self._user
+
     def _emb_parts(self, intent: Intent, targets: np.ndarray | None) -> dict[str, np.ndarray]:
         """Raw similarities of `targets` (default: whole vocabulary) to seeds, mood tags, taste.
 
@@ -294,12 +301,19 @@ class Recommender:
         tag = m.tags_centroid(intent.moods + intent.genres)
         if tag is not None:
             parts["tag"] = (tag[None, :], 1.0)
-        anchors, weights = self._taste_anchors()
-        if len(anchors):
-            parts["taste"] = (anchors, e.p)
         out: dict[str, np.ndarray] = {}
+        user = self._user_factors()
+        if user is not None:  # ALS: dot product with your folded-in vector (best offline)
+            vocab = m.factors @ user
+            mu, sd = float(vocab.mean()), float(vocab.std()) or 1.0
+            raw = vocab if targets is None else self._target_factors @ user
+            out["taste"] = (raw - mu) / sd
+        else:
+            anchors, weights = self._taste_anchors()
+            if len(anchors):
+                parts["taste"] = (anchors, e.p)
         for name, (a, p) in parts.items():
-            w = weights if name == "taste" else None
+            w = self._taste_anchors()[1] if name == "taste" else None
             vocab = m.anchor_scores(a, w, p)
             mu, sd = float(vocab.mean()), float(vocab.std()) or 1.0
             raw = vocab if targets is None else m.anchor_scores(a, w, p, targets=targets)
@@ -342,7 +356,10 @@ class Recommender:
         w = self.cfg.weights
         if self.item_model is None or w.emb <= 0 or not cands:
             return
-        mat, found = self.item_model.matrix([c.track for c in cands])
+        tracks = [c.track for c in cands]
+        mat, found = self.item_model.matrix(tracks)
+        if self._user_factors() is not None:
+            self._target_factors = self.item_model.factor_matrix(tracks)
         parts = self._emb_parts(intent, mat)
         mix = self._emb_mix(intent, parts)
         if mix is None:

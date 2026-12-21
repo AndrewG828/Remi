@@ -18,8 +18,9 @@ Engines: popularity; the M1 signals (artist affinity + popularity: the parts
 of the M1 ranker that don't need prompt text or live related-artist lookups);
 implicit ALS with fold-in; ALS and item2vec item vectors with *multi-anchor*
 scoring (what the Recommender uses); the item2vec centroid (the first M2 try);
-and the hybrid (multi-anchor similarity + artist affinity + popularity) with
-weights tuned on validation playlists.
+and the hybrid (the default engine's taste score, i.e. ALS fold-in or item2vec
+multi-anchor, + artist affinity + popularity) with weights tuned on validation
+playlists. The hybrid is what the Recommender's "emb" feature does.
 """
 
 from __future__ import annotations
@@ -167,7 +168,9 @@ class Scorer:
         for p in p_grid:
             for e in self.models:
                 out[f"{e}_knn[p={p:g}]"] = self.knn(e, q, p)
-        emb = _mm(out[f"{self.hybrid_engine}_knn"])
+        # What the Recommender uses for taste: ALS fold-in when ALS is the engine (raw
+        # factors are saved with the model), multi-anchor cosine for item2vec.
+        emb = _mm(out["als"] if self.hybrid_engine == "als" else out["item2vec_knn"])
         for h in hybrids:
             out[f"hybrid[{h.label}]"] = h.emb * emb + h.taste * aff + h.pop * self.pop
         return out
@@ -297,7 +300,8 @@ def run_eval(playlists: Sequence[Playlist], taste: TasteProfile | None, cfg: Eva
 
     best_p = {e: max(P_GRID, key=lambda p, e=e: obj(val_res.get(f"{e}_knn[p={p:g}]"))) for e in scorer.models}
     scorer.p = best_p
-    best_engine = max(best_p, key=lambda e: obj(val_res.get(f"{e}_knn[p={best_p[e]:g}]")))
+    best_engine = "als" if obj(val_res.get("als")) >= obj(val_res.get(
+        f"item2vec_knn[p={best_p['item2vec']:g}]")) else "item2vec"
     scorer.hybrid_engine = best_engine
     val_h = continuation(scorer, val, cfg, hybrids=GRID)
     best = max(GRID, key=lambda h: obj(val_h.get(f"hybrid[{h.label}]")))

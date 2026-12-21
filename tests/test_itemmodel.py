@@ -71,3 +71,24 @@ def test_multi_anchor_keeps_each_corner_of_taste():
     # both clusters score well above zero, unlike a centroid that sits between them
     assert s[m.index[NIGHT[5].key]] > 0.2 and s[m.index[PARTY[5].key]] > 0.2
     assert m.anchor_scores(np.zeros((0, m.dim))).shape == (len(m),)
+
+
+def test_als_factors_roundtrip_and_fold_in(tmp_path):
+    from themusic.als import ALSConfig, train_als
+
+    from .synthetic import corpus
+
+    m = train_als(corpus(), ALSConfig(factors=8, iterations=5, backend="numpy")).item_model
+    assert m.factors is not None
+    m.save(tmp_path / "als")
+    m2 = ItemModel.load(tmp_path / "als")
+    np.testing.assert_allclose(m2.factors, m.factors)
+    taste = TasteProfile()
+    for t in NIGHT[:4]:
+        taste.add(t, 1.0)
+    u = m2.fold_in(taste)
+    scores = m2.factors @ u
+    assert scores[m2.index[NIGHT[8].key]] > scores[m2.index[PARTY[8].key]]
+    f = m2.factor_matrix([Track("unseen", "Night Artist 1"), Track("x", "Nobody")])
+    assert f[0] @ u > 0 and not f[1].any()
+    assert cluster_model().fold_in(taste) is None  # no factors -> no fold-in
