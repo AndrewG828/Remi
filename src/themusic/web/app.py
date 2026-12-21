@@ -121,7 +121,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
         except Exception as e:
             user_error = str(e)
         return {
-            "engine": engine.ENGINE,
+            "engine": engine.engine_name(),
             "catalog": type(services.catalog).__name__.lower(),
             "llm_parser": services.llm,
             "spotify_configured": services.auth is not None,

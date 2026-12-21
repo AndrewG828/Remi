@@ -68,6 +68,18 @@ class FakeSpotify:
         return []
 
 
+@pytest.fixture(autouse=True)
+def _no_trained_models(tmp_path, monkeypatch):
+    """Keep tests off the real ~/.themusic models: an empty home means the heuristic engine."""
+    from themusic.web import engine
+
+    monkeypatch.setenv("THEMUSIC_HOME", str(tmp_path))
+    monkeypatch.delenv("THEMUSIC_ENGINE", raising=False)
+    engine.reset()
+    yield
+    engine.reset()
+
+
 @pytest.fixture
 def env():
     catalog = Deezer(transport=httpx.MockTransport(handler), min_interval=0)
@@ -102,7 +114,7 @@ def _run(env, path, body):
 
 def test_status_reports_engine_user_and_profile(env):
     s = env[0].get("/api/status").json()
-    assert s["engine"] == "baseline"
+    assert s["engine"] == "heuristic"
     assert s["user"]["name"] == "Andrew"
     assert s["profile"]["tracks"] == 2 and s["logged_in"] is True
 
@@ -196,3 +208,18 @@ def test_taste_view_is_memoized_until_the_profile_changes(env):
     assert n > 0 and client.get("/api/taste").json() == first and len(calls) == n
     store["taste"].add(Track("Wish", "Trippie Redd"), 1.0)
     assert client.get("/api/taste").json()["stats"]["tracks"] == 3 and len(calls) > n
+
+
+def test_contributions_include_learned_embedding():
+    from themusic.models import Candidate
+    from themusic.recommender import Weights
+    from themusic.web import engine
+
+    c = Candidate(Track("No Pole", "Don Toliver"))
+    c.features = {"vibe": 0.5, "seed": 1.0, "emb": 0.8, "taste": 0.2, "tag_hit": 0.0,
+                  "pop": 0.0, "known": 0.0}
+    w = Weights.with_model()
+    c.score = w.vibe * 0.5 + w.seed + w.emb * 0.8 + w.taste * 0.2
+    parts = engine.contributions(c, 0.5, True, w)
+    assert parts["emb"] == round(w.emb * 0.8, 3)
+    assert abs(parts["adjust"]) < 1e-6

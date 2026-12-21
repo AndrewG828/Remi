@@ -19,6 +19,7 @@ import { Cover, ErrorNote, Progress } from "./ui";
 export const FEATURES: { key: string; label: string; color: string }[] = [
   { key: "vibe", label: "Vibe match", color: "var(--f-vibe)" },
   { key: "seed", label: "Close to your seeds", color: "var(--f-seed)" },
+  { key: "emb", label: "Learned vibe (model)", color: "var(--f-emb)" },
   { key: "taste", label: "Your taste", color: "var(--f-taste)" },
   { key: "tag_hit", label: "Mood playlists", color: "var(--f-tag)" },
   { key: "pop", label: "Popularity", color: "var(--f-pop)" },
