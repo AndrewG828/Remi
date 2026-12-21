@@ -2,9 +2,11 @@
 
 1. Candidate generation: seed artists + Last.fm similar artists, mood/genre tag
    charts, and the user's taste neighborhood. Wide net, cheap.
+   With a trained item model (M2), nearest neighbors in the learned song space
+   join the pool (source "emb").
 2. Ranking: a weighted score over interpretable features (vibe similarity,
-   seed similarity, taste affinity, tag hits, popularity, familiarity).
-   Milestone 2 replaces the hand-set weights with a learned ranker.
+   seed similarity, taste affinity, tag hits, popularity, familiarity, and with
+   a model the learned-embedding similarity "emb").
 3. Sequencing: artist caps for diversity, then a greedy ordering that keeps
    neighboring tracks similar so the playlist flows.
 """
@@ -20,6 +22,7 @@ import numpy as np
 
 from .embed import Embedder
 from .history import TasteProfile
+from .itemmodel import ItemModel
 from .models import Candidate, Intent, Track, norm
 
 
@@ -45,6 +48,28 @@ class Weights:
     tag_hit: float = 0.5
     pop: float = 0.15
     familiarity: float = 0.4  # scaled by (0.5 - discovery) * 2
+    emb: float = 0.0  # learned song-embedding similarity; 0 = M1 behavior
+
+    @classmethod
+    def with_model(cls) -> Weights:
+        """Defaults when a trained item model is present.
+
+        The embedding carries "sounds like" (it knows which songs share
+        playlists), so popularity drops to ~0 and the artist-level taste prior
+        shrinks: offline, the tuned hybrid wanted pop ~0 and a small taste term.
+        """
+        return cls(vibe=0.6, seed=0.7, taste=0.3, tag_hit=0.4, pop=0.0, familiarity=0.4, emb=1.0)
+
+
+@dataclass
+class EmbConfig:
+    p: float = 3.0  # multi-anchor exponent (tuned offline)
+    neighbors: int = 120  # candidates pulled from the item model
+    max_taste_anchors: int = 150
+    # Mix of the three similarities (each z-scored over the vocabulary first).
+    seed_mix: float = 0.5
+    tag_mix: float = 0.3
+    taste_mix: float = 0.2
 
 
 @dataclass
@@ -57,21 +82,43 @@ class RecommenderConfig:
     max_artists: int = 50
     max_tagged_candidates: int = 200
     weights: Weights = field(default_factory=Weights)
+    emb: EmbConfig = field(default_factory=EmbConfig)
 
 
 class Recommender:
+    """Prompt-to-playlist and taste recommendations.
+
+    `item_model` (from `itemmodel.load_item_model`) switches on the learned
+    engine; without one this is exactly the M1 heuristic ranker. When a model is
+    given and no config is, the weights default to `Weights.with_model()`.
+    """
+
     def __init__(self, catalog: Catalog, embedder: Embedder, taste: TasteProfile | None = None,
-                 config: RecommenderConfig | None = None):
+                 config: RecommenderConfig | None = None, item_model: ItemModel | None = None):
         self.catalog = catalog
         self.embedder = embedder
         self.taste = taste or TasteProfile()
-        self.cfg = config or RecommenderConfig()
+        self.item_model = item_model
+        if config is None:
+            config = RecommenderConfig(weights=Weights.with_model() if item_model else Weights())
+        self.cfg = config
+        if item_model is not None:
+            p = item_model.info.get("anchor_p")
+            if p and self.cfg.emb.p == EmbConfig.p:
+                self.cfg.emb.p = float(p)
+        self._anchors: tuple[np.ndarray, np.ndarray] | None = None
+
+    @property
+    def engine(self) -> str:
+        """"heuristic" (M1) or the item model's name ("als", "item2vec")."""
+        return self.item_model.name if self.item_model is not None else "heuristic"
 
     # ---- public ----------------------------------------------------------
     def playlist(self, intent: Intent) -> list[Candidate]:
         cands, seed_sim, taste_aff = self._generate(intent)
         self._tag(cands)
         self._score(cands, intent, seed_sim, taste_aff)
+        self._apply_emb(cands, intent, seed_sim, taste_aff)
         return sequence(cands, intent.length, self.embedder, set(map(norm, intent.seed_artists)))
 
     def recommend(self, n: int = 30) -> list[Candidate]:
@@ -84,6 +131,7 @@ class Recommender:
         w.vibe, w.tag_hit = 0.0, 0.0  # no prompt to match against
         try:
             self._score(cands, intent, seed_sim, taste_aff)
+            self._apply_emb(cands, intent, seed_sim, taste_aff)
         finally:
             w.vibe, w.tag_hit = saved
         return sequence(cands, n, self.embedder, set())
@@ -143,6 +191,11 @@ class Recommender:
             for seed in intent.seed_artists[:3]:
                 for t in self.catalog.tag_top_tracks(f"{tag} {seed}", limit=cfg.tag_tracks // 2):
                     add(t, f"tag:{tag}")
+
+        # Learned neighbors: songs that share playlists with the request.
+        if self.item_model is not None and self.cfg.weights.emb > 0:
+            for t in self._emb_neighbors(intent, excluded):
+                add(t, "emb")
 
         # Songs you already love by in-scope artists (familiar anchors).
         in_scope = {k for k, _ in artists[: cfg.max_artists]}
@@ -218,6 +271,100 @@ class Recommender:
                 c.score -= 0.3
 
 
+    # ---- learned embedding (M2) -----------------------------------------
+    def _taste_anchors(self) -> tuple[np.ndarray, np.ndarray]:
+        if self._anchors is None:
+            assert self.item_model is not None
+            self._anchors = self.item_model.taste_anchors(self.taste, self.cfg.emb.max_taste_anchors)
+        return self._anchors
+
+    def _emb_parts(self, intent: Intent, targets: np.ndarray | None) -> dict[str, np.ndarray]:
+        """Raw similarities of `targets` (default: whole vocabulary) to seeds, mood tags, taste.
+
+        Each part is z-scored with vocabulary-wide statistics, so scores mean the
+        same thing for the candidate pool as for the neighbor search.
+        """
+        m = self.item_model
+        assert m is not None
+        e = self.cfg.emb
+        parts: dict[str, tuple[np.ndarray, float]] = {}
+        seeds = [v for a in intent.seed_artists if (v := m.artist_vector(a)) is not None]
+        if seeds:
+            parts["seed"] = (np.stack(seeds), 1.0)
+        tag = m.tags_centroid(intent.moods + intent.genres)
+        if tag is not None:
+            parts["tag"] = (tag[None, :], 1.0)
+        anchors, weights = self._taste_anchors()
+        if len(anchors):
+            parts["taste"] = (anchors, e.p)
+        out: dict[str, np.ndarray] = {}
+        for name, (a, p) in parts.items():
+            w = weights if name == "taste" else None
+            vocab = m.anchor_scores(a, w, p)
+            mu, sd = float(vocab.mean()), float(vocab.std()) or 1.0
+            raw = vocab if targets is None else m.anchor_scores(a, w, p, targets=targets)
+            out[name] = (raw - mu) / sd
+        return out
+
+    def _emb_mix(self, intent: Intent, parts: dict[str, np.ndarray]) -> np.ndarray | None:
+        e = self.cfg.emb
+        mix = {"seed": e.seed_mix, "tag": e.tag_mix, "taste": e.taste_mix}
+        if not intent.seed_artists:
+            mix["taste"] += mix.pop("seed")  # mood-only: your taste plays the seed role
+        if not (intent.moods or intent.genres):
+            mix["taste"] += mix.pop("tag")
+        used = {k: w for k, w in mix.items() if k in parts and w > 0}
+        if not used:
+            return None
+        total = sum(used.values())
+        return sum(w / total * parts[k] for k, w in used.items())
+
+    def _emb_neighbors(self, intent: Intent, excluded: set[str]) -> list[Track]:
+        m = self.item_model
+        assert m is not None
+        score = self._emb_mix(intent, self._emb_parts(intent, None))
+        if score is None:
+            return []
+        order = np.argsort(-score)
+        out: list[Track] = []
+        for i in order:
+            key = m.keys[int(i)]
+            if key.split("::", 1)[0] in excluded:
+                continue
+            out.append(m.track(int(i)))
+            if len(out) >= self.cfg.emb.neighbors:
+                break
+        return out
+
+    def _apply_emb(self, cands: list[Candidate], intent: Intent,
+                   seed_sim: dict[str, float], taste_aff: dict[str, float]) -> None:
+        """Add the learned-embedding feature to M1 scores (no-op without a model)."""
+        w = self.cfg.weights
+        if self.item_model is None or w.emb <= 0 or not cands:
+            return
+        mat, found = self.item_model.matrix([c.track for c in cands])
+        parts = self._emb_parts(intent, mat)
+        mix = self._emb_mix(intent, parts)
+        if mix is None:
+            return
+        # Squash z-scores to (0, 1); songs without any vector sit at the bottom.
+        emb = np.where(found, 1.0 / (1.0 + np.exp(-mix)), 0.0)
+        for i, c in enumerate(cands):
+            f = c.features
+            for k, v in parts.items():
+                f[f"emb_{k}"] = float(v[i]) if found[i] else 0.0
+            f["emb"] = float(emb[i])
+            c.score += w.emb * f["emb"]
+            # The M1 "outside your taste / outside the seeds" penalties assume we know
+            # nothing about the song. With a vector we do: refund in proportion to how
+            # close the embedding says it is.
+            if found[i]:
+                if seed_sim and f.get("seed", 0.0) == 0.0:
+                    c.score += w.seed * f["emb"]
+                elif not seed_sim and taste_aff and f.get("taste", 0.0) == 0.0:
+                    c.score += w.taste * f["emb"]
+
+
 # ---- stage 3: sequencing ----------------------------------------------------
 
 def sequence(cands: list[Candidate], length: int, embedder: Embedder,
@@ -265,3 +412,26 @@ def order_for_flow(chosen: list[Candidate], embedder: Embedder) -> list[Candidat
         remaining.remove(nxt)
         order.append(nxt)
     return [chosen[i] for i in order]
+
+
+def make_recommender(catalog: Catalog, embedder: Embedder, taste: TasteProfile | None, home,
+                     engine: str = "auto", config: RecommenderConfig | None = None) -> Recommender:
+    """Recommender with the trained model for `engine` ("auto" | "heuristic" | "als" | "item2vec").
+
+    "auto" uses the best trained model (ALS, then item2vec) and falls back to the
+    M1 heuristic when nothing is trained. Raises ValueError for an explicitly
+    requested engine that isn't trained.
+    """
+    from pathlib import Path
+
+    from .itemmodel import load_item_model
+
+    if engine not in ENGINE_CHOICES:
+        raise ValueError(f"unknown engine {engine!r}; choose from {', '.join(ENGINE_CHOICES)}")
+    model = load_item_model(Path(home), engine)
+    if model is None and engine not in ("auto", "heuristic"):
+        raise ValueError(f"engine {engine!r} isn't trained yet; run `themusic train`")
+    return Recommender(catalog, embedder, taste, config, item_model=model)
+
+
+ENGINE_CHOICES = ("auto", "heuristic", "als", "item2vec")

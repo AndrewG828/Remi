@@ -114,10 +114,12 @@ def _train_implicit(sentences, n_items, cfg: ALSConfig) -> np.ndarray:
     indptr, indices = _csr(sentences, n_items)
     data = np.full(len(indices), cfg.alpha, dtype=np.float32)  # implicit uses c = 1 + data
     m = sp.csr_matrix((data, indices, indptr), shape=(len(sentences), n_items))
-    model = AlternatingLeastSquares(factors=cfg.factors, regularization=cfg.reg, alpha=1.0,
-                                    iterations=cfg.iterations, random_state=cfg.seed,
-                                    calculate_training_loss=False)
+    # implicit's own threads do the work; BLAS threads on top of them only thrash. Limiting
+    # before construction also silences its "OpenBLAS is configured to use N threads" warning.
     with threadpool_limits(1, "blas"):
+        model = AlternatingLeastSquares(factors=cfg.factors, regularization=cfg.reg, alpha=1.0,
+                                        iterations=cfg.iterations, random_state=cfg.seed,
+                                        calculate_training_loss=False)
         model.fit(m, show_progress=False)
     y = model.item_factors
     return np.asarray(y.to_numpy() if hasattr(y, "to_numpy") else y, dtype=np.float32)
