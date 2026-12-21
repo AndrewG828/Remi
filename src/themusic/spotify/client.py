@@ -51,29 +51,35 @@ class SpotifyClient:
             return resp.json() if resp.content else None
         raise RuntimeError(f"Spotify rate limited too many times on {path}")
 
-    def _paged(self, path: str, params: dict | None = None, max_items: int = 1000) -> Iterator[dict]:
+    def _paged(self, path: str, params: dict | None = None, max_items: int | None = None) -> Iterator[dict]:
         params = {"limit": 50, **(params or {})}
         url: str | None = path
         seen = 0
-        while url and seen < max_items:
+        visited = set()
+        while url and (max_items is None or seen < max_items):
+            if url in visited:
+                raise RuntimeError("Spotify repeated a page. Retry sync without replacing your history.")
+            visited.add(url)
             data = self._request("GET", url, params=params if url == path else None)
             for item in data.get("items", []):
                 yield item
                 seen += 1
-                if seen >= max_items:
+                if max_items is not None and seen >= max_items:
                     return
             nxt = data.get("next")
+            if nxt and nxt.split("?")[0] != API + path:
+                raise RuntimeError("Unexpected next page for Spotify library.")
             url = nxt.removeprefix(API) if nxt else None
 
     # ---- user data -------------------------------------------------------
     def me(self) -> dict:
         return self._request("GET", "/me")
 
-    def top_tracks(self, time_range: str = "medium_term", max_items: int = 100) -> list[Track]:
+    def top_tracks(self, time_range: str = "medium_term", max_items: int | None = None) -> list[Track]:
         items = self._paged("/me/top/tracks", {"time_range": time_range}, max_items)
         return [_to_track(t) for t in items]
 
-    def top_artists(self, time_range: str = "medium_term", max_items: int = 50) -> list[str]:
+    def top_artists(self, time_range: str = "medium_term", max_items: int | None = None) -> list[str]:
         return [a["name"] for a in self._paged("/me/top/artists", {"time_range": time_range}, max_items)]
 
     def recently_played(self) -> list[tuple[Track, str]]:
@@ -81,8 +87,9 @@ class SpotifyClient:
         data = self._request("GET", "/me/player/recently-played", params={"limit": 50})
         return [(_to_track(i["track"]), i["played_at"]) for i in data.get("items", [])]
 
-    def saved_tracks(self, max_items: int = 500) -> list[Track]:
-        return [_to_track(i["track"]) for i in self._paged("/me/tracks", max_items=max_items)]
+    def saved_tracks(self, max_items: int | None = None) -> list[Track]:
+        return [_to_track(i["track"]) for i in self._paged("/me/tracks", max_items=max_items)
+                if i.get("track") and i["track"].get("name")]
 
     # ---- catalog ---------------------------------------------------------
     def artist_tracks(self, artist: str) -> list[Track]:

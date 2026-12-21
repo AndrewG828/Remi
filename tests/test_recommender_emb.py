@@ -67,6 +67,23 @@ def test_unrecognized_artist_vibes_does_not_silently_become_for_you():
         rec.playlist(Intent(raw_prompt="zzzunknown vibes", discovery=1))
 
 
+def test_discovery_enforces_requested_mix_after_ranking():
+    from themusic.models import Candidate
+
+    taste = TasteProfile(spotify_derived=True)
+    tracks = [Track(f"song {i}", "artist") for i in range(60)]
+    for t in tracks[:10]:
+        taste.add(t, 1)
+    rec = Recommender(fake_lastfm(), HashingEmbedder(), taste)
+    archive = {t.key for t in tracks[10:30]}
+    cands = [Candidate(t, score=float(i)) for i, t in enumerate(tracks)]
+    for value, expected in [(0, 0), (.25, 6), (.5, 13), (.75, 19), (1, 25)]:
+        intent = Intent(discovery=value, length=25)
+        result = rec._discovery_mix(cands, intent, {}, (), lambda t: t.key in archive)
+        assert len({c.track.key for c in result}) == 25
+        assert sum(not taste.knows(c.track) and c.track.key not in archive for c in result) == expected
+
+
 def test_without_model_scores_match_m1():
     intent = Intent(moods=["late night"], length=8)
     a = Recommender(fake_lastfm(), HashingEmbedder(), _taste()).playlist(intent)

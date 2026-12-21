@@ -253,9 +253,11 @@ def create_app(services: Services, jobs: JobManager | None = None,
             job.meta["intent"] = intent_json(i)
             job.update(0.05, "Loading the ranking model")
             cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
-            lib = library() if i.discovery == 1 else None
+            lib = library()
             cands = engine.playlist(cat, services.embedder, taste, i, tuple(tracks),
                                     lib.contains if lib else None)
+            if not cands:
+                raise ValueError("No matches for this mix. Try another artist or move Discovery toward 50%.")
             return {"intent": intent_json(i),
                     "tracks": candidates_json(cands, i.discovery, True, taste, job)}
 

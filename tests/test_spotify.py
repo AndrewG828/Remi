@@ -93,3 +93,15 @@ def test_quota_exceeded_is_reported():
 def test_pkce_pair_shapes():
     v, c = _pkce_pair()
     assert 43 <= len(v) <= 128 and "=" not in c
+
+
+def test_sync_pages_past_old_top_track_cap():
+    def page(req):
+        offset = int(req.url.params.get("offset", "0"))
+        url = f"https://api.spotify.com/v1/me/top/tracks?offset={offset + 50}&limit=50"
+        return httpx.Response(200, json={
+            "items": [{"name": str(i)} for i in range(offset, offset + 50)],
+            "next": url if offset < 100 else None,
+        })
+
+    assert len(_client(page).top_tracks()) == 150

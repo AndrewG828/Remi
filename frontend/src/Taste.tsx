@@ -59,7 +59,7 @@ export function Taste({
           <p className="view__sub">
             {data ? (
               <>
-                <span className="mono">{data.stats.tracks}</span> tracks · <span className="mono">{data.stats.artists}</span>{" "}
+                <span className="mono">{data.stats.tracks.toLocaleString()}</span> tracks · <span className="mono">{data.stats.artists.toLocaleString()}</span>{" "}
                 artists · synced {timeAgo(data.stats.synced_at)}
               </>
             ) : (

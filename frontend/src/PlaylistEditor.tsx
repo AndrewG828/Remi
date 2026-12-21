@@ -266,7 +266,7 @@ export function PlaylistEditor({
           </label>
           <TitleInput value={title} onChange={setTitle} />
           <p className="editor__meta" data-testid="text-playlist-meta">
-            {tracks.length} songs · {stats.fresh} new to you · {stats.artists}{" "}
+            {tracks.length} songs · {tracks.length - stats.fresh} familiar · {stats.fresh} new · {stats.artists}{" "}
             artists
           </p>
           <div className="editor__actions">
@@ -418,7 +418,7 @@ export function PlaylistEditor({
                   <div className="track__artist">
                     {t.known ? (
                       <span className="badge badge--known">
-                        In your library
+                        Familiar
                       </span>
                     ) : (
                       <span className="badge">New</span>

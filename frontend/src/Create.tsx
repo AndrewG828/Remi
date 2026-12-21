@@ -39,6 +39,8 @@ function titleFor(prompt: string, intent: Intent): string {
 }
 
 export function discoveryWord(d: number) {
+  if (d === 0) return "Familiar only";
+  if (d === 1) return "New only";
   if (d <= 0.25) return "Mostly familiar";
   if (d < 0.45) return "Lean familiar";
   if (d <= 0.55) return "Balanced";
@@ -202,7 +204,7 @@ export function Create({
               <label htmlFor="discovery">Discovery</label>
               <span className="control__value">
                 {state.discovery === null ? "Auto \u00b7 " : ""}
-                {discoveryWord(discovery)}
+                {discoveryWord(discovery)} · {pct(discovery)} new
               </span>
             </div>
             <input
@@ -218,8 +220,8 @@ export function Create({
               data-testid="slider-discovery"
             />
             <div className="control__ends">
-              <span>Familiar</span>
-              <span>New to me</span>
+              <span>Familiar only</span>
+              <span>New only</span>
             </div>
           </div>
           <div className="control control--length">

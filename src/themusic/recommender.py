@@ -129,24 +129,87 @@ class Recommender:
         self._tag(cands)
         self._score(cands, intent, seed_sim, taste_aff)
         self._apply_emb(cands, intent, seed_sim, taste_aff)
-        # A final membership filter, never a model feature or training example.
-        def allowed(track: Track) -> bool:
-            return not (in_library and (in_library(track) or self.taste.knows(track)))
-
-        if in_library:
-            cands = [c for c in cands if allowed(c.track)]
-        chosen = sequence(cands, intent.length, self.embedder, set(map(norm, intent.seed_artists)))
+        seeds = set(map(norm, intent.seed_artists))
+        if in_library or self.taste.spotify_derived:
+            chosen = self._discovery_mix(cands, intent, seed_sim, seed_tracks, in_library)
+        else:
+            chosen = sequence(cands, intent.length, self.embedder, seeds)
         # Spotify lookup results are display/save metadata, not embedding inputs.
         hits = {track.key: track for track in seed_tracks}
         for candidate in chosen:
             if hit := hits.get(candidate.track.key):
                 candidate.track.spotify_uri = hit.spotify_uri
                 candidate.track.image_url = candidate.track.image_url or hit.image_url
-        if not chosen and seed_tracks:
+        if not chosen and seed_tracks and not (in_library or self.taste.spotify_derived):
             excluded = {norm(a) for a in intent.exclude_artists}
             return [Candidate(t, sources={"spotify"}) for t in hits.values()
-                    if norm(t.artist) not in excluded and allowed(t)][:intent.length]
+                    if norm(t.artist) not in excluded][:intent.length]
         return chosen
+
+    def _discovery_mix(self, cands, intent, seed_sim, seed_tracks, in_library):
+        """Apply library membership after scoring. Never train or encode archive rows."""
+        n = intent.length
+        new_count = math.floor(n * intent.discovery + 0.5)
+        seeds = set(map(norm, intent.seed_artists))
+        excluded = set(map(norm, intent.exclude_artists))
+        groups = [[], []]  # familiar, new
+        seen = set()
+        scope = set(seed_sim)
+
+        def add(c):
+            t = c.track
+            if t.key in seen or norm(t.artist) in excluded or SKIP_TITLE.search(t.name):
+                return
+            seen.add(t.key)
+            known = self.taste.knows(t) or (in_library and in_library(t))
+            groups[0 if known else 1].append(c)
+
+        for c in sorted(cands, key=lambda x: -x.score):
+            if seeds and not c.features.get("seed") and c.features.get("emb_seed", 0) <= 0:
+                continue
+            add(c)
+            if not seeds and (not (intent.moods or intent.genres) or c.features.get("tag_hit")):
+                scope.add(norm(c.track.artist))
+        for t in seed_tracks:
+            add(Candidate(t, sources={"spotify"}))
+        if new_count < n:
+            for k in sorted(self.taste.tracks, key=lambda k: -self.taste.track_weights.get(k, 0)):
+                t = self.taste.tracks[k]
+                if norm(t.artist) in scope:
+                    add(Candidate(t, sources={"history"}))
+
+        # Prefer diversity, relaxing caps before compromising the requested ratio.
+        picks = [[], []]
+        counts = {}
+        targets = [n - new_count, new_count]
+        for cap in (max(2, n // 10), n):
+            for side in (0, 1):
+                for c in groups[side]:
+                    if len(picks[side]) >= targets[side]:
+                        break
+                    artist = norm(c.track.artist)
+                    if counts.get(artist, 0) >= cap + int(artist in seeds) or c in picks[side]:
+                        continue
+                    picks[side].append(c)
+                    counts[artist] = counts.get(artist, 0) + 1
+        if 0 < intent.discovery < 1:
+            remaining = n - sum(map(len, picks))
+            for side in (0, 1):
+                if remaining > 0:
+                    extra = [c for c in groups[side] if c not in picks[side]][:remaining]
+                    picks[side].extend(extra)
+                    remaining -= len(extra)
+        # Spread the two sets through the playlist instead of putting all new tracks first.
+        out = []
+        total = sum(map(len, picks))
+        fresh = len(picks[1])
+        for i in range(total):
+            side = int(round((i + 1) * fresh / total) > round(i * fresh / total))
+            options = picks[side]
+            j = next((k for k, c in enumerate(options)
+                      if not out or norm(c.track.artist) != norm(out[-1].track.artist)), 0)
+            out.append(options.pop(j))
+        return out
 
     def recommend(self, n: int = 30) -> list[Candidate]:
         """Pure taste-based discovery: new songs near what you already play."""

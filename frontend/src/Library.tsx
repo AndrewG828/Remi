@@ -28,8 +28,8 @@ export function Library() {
   if (list !== "track" && list !== "artist") rows.sort((a, b) => a.ranks[list] - b.ranks[list]);
   return (
     <details className="library">
-      <summary>Spotify library <span>{data.rows.filter(r => r.kind === "track").length.toLocaleString()} tracks · {data.rows.filter(r => r.kind === "artist").length} artists</span></summary>
-      <p>Local snapshot · {data.date} · At 100% discovery, Create skips tracks found here.</p>
+      <summary>Spotify snapshot <span>{data.rows.filter(r => r.kind === "track").length.toLocaleString()} track IDs · {data.rows.filter(r => r.kind === "artist").length} top artists</span></summary>
+      <p>Local snapshot · {data.date} · Create counts tracks here and in your latest sync as familiar.</p>
       <div className="library-tools">
         <label><Search size={17} /><input type="search" aria-label="Search Spotify library"
           placeholder="Search tracks, artists or albums" value={q}

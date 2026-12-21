@@ -289,6 +289,18 @@ to `themusic sync --export`.
 
 ## Web UI
 
+**Your taste** syncs every page of top tracks and artists across Spotify's three time ranges,
+saved tracks and the latest 50 plays. The profile merges matching artist/title pairs. The
+optional account-local Spotify library browser counts distinct Spotify IDs instead, so the
+totals can differ. A sync refreshes the profile, not the dated snapshot.
+
+**Create** uses the discovery slider as a target for the fraction of new songs. On a synced
+account, 0% and 100% are strict: the app returns fewer songs rather than filling from the
+wrong group. In between, it rounds to the nearest song and fills shortages from the other
+group. A song is familiar if it appears in the profile or the local library snapshot.
+Saved songs count as familiar even without a recorded play. Missing history is not proof
+that you have never listened to a track.
+
 A local web app for the same pipeline: type a prompt, preview the results, see why each song
 was picked, reorder or trim the list, and save it to Spotify. It also has a **For You** discovery
 mix and a **Your taste** view of your synced history.
