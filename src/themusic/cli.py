@@ -165,5 +165,32 @@ def _save(s: Settings, cache: Cache, name: str, desc: str, tracks: list[Candidat
         console.print(f"[yellow]Not found on Spotify ({len(missing)}):[/yellow] " + "; ".join(missing))
 
 
+# ---- M2: training data, models, offline eval ---------------------------------
+
+@app.command()
+def collect(
+    playlists: int = typer.Option(3000, "--playlists", "-p", help="Total playlists to have on disk."),
+    per_query: int = typer.Option(50, "--per-query", help="Playlists fetched per search phrase."),
+) -> None:
+    """Gather Deezer user playlists (co-occurrence training data). Resumable."""
+    from .collect import PlaylistCollector, seed_queries
+    from .itemmodel import data_dir
+
+    s = load_settings()
+    out = data_dir(s.home) / "playlists.jsonl"
+    queries = seed_queries(_taste(s))
+    collector = PlaylistCollector(Deezer(Cache(s.cache_path)), out, per_query=per_query)
+    from rich.progress import Progress
+
+    with Progress(console=console) as bar:
+        task = bar.add_task("Collecting playlists", total=playlists)
+
+        def progress(have: int, total: int, label: str) -> None:
+            bar.update(task, completed=have, description=label[:40])
+
+        new = collector.run(queries, max_playlists=playlists, progress=progress)
+    console.print(f"[green]Collected {new} new playlists[/green] -> {out}")
+
+
 if __name__ == "__main__":
     app()
