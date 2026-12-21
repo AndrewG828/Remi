@@ -44,6 +44,8 @@ def test_run_eval_end_to_end_numpy():
                    Item2VecConfig(dim=8, epochs=3, window=8, sample=0, lr=0.1, backend="numpy"),
                    ALSConfig(factors=8, iterations=3, backend="numpy"))
     cont = res["continuation"]
+    assert cont["_n"]["in_vocab"] <= cont["_n"]["total_tracks"]
+    assert res["discovery"]["_n"]["playlists"] <= cont["_n"]["playlists"]
     assert cont["_n"]["playlists"] > 0
     assert cont["als"]["recall@10"] > cont["popularity"]["recall@10"]
     assert res["default_engine"] in ("als", "item2vec") and set(res["anchor_p"]) == {"als", "item2vec"}
@@ -51,3 +53,19 @@ def test_run_eval_end_to_end_numpy():
     assert "hybrid" in res["user"] and "new_artists" not in res["user"]
     rows = table_rows(res, "continuation")
     assert rows[0][0] == "popularity" and len(rows[0]) == 5
+
+
+def test_synced_history_never_enters_training_or_evaluation():
+    import pytest
+
+    from themusic.collect import history_sequences
+
+    profile = TasteProfile.from_json({"artist_weights": {}, "track_weights": {}, "tracks": {}})
+    with pytest.raises(ValueError, match="Spotify"):
+        run_eval([], profile)
+    with pytest.raises(ValueError, match="Spotify"):
+        history_sequences(profile)
+
+
+def test_full_vocabulary_cutoff_keeps_last_item():
+    assert metrics(np.array([2., 1.]), {1}, [], (2,))["recall@2"] == 1.0

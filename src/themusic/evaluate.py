@@ -6,7 +6,7 @@ Two tasks, both scored with recall@K and NDCG@K over the full song vocabulary:
    show the model a random half and rank every other song; the hidden half is
    the ground truth. Half of the held-out playlists ("val") tune the
    multi-anchor exponent and the hybrid weights, the other half ("test") are
-   reported.
+   reported. A second pass excludes every artist visible in the query.
 2. User-level. 5 folds: each hides a random 20% of your profile's songs and
    predicts them from the other 80% (models are retrained per fold so the
    hidden songs never appear in the history pseudo-playlists). Reported twice:
@@ -93,8 +93,8 @@ def metrics(scores: np.ndarray, hidden: set[int], exclude: Sequence[int], ks: Se
     s = np.asarray(scores, dtype=np.float64).copy()
     if len(exclude):
         s[np.asarray(list(exclude), dtype=int)] = -np.inf
-    kmax = min(max(ks), len(s) - 1)
-    top = np.argpartition(-s, kmax)[:kmax]
+    kmax = min(max(ks), len(s))
+    top = np.argpartition(-s, kmax - 1)[:kmax]
     top = top[np.argsort(-s[top])]
     out = {}
     for k in ks:
@@ -181,13 +181,18 @@ def _mean(rows: list[dict]) -> dict:
 
 
 def continuation(scorer: Scorer, test: Sequence[Playlist], cfg: EvalConfig,
-                 hybrids: Sequence[HybridWeights] = (), p_grid: Sequence[float] = ()) -> dict[str, dict]:
+                 hybrids: Sequence[HybridWeights] = (), p_grid: Sequence[float] = (),
+                 unseen_artists: bool = False) -> dict[str, dict]:
     rng = random.Random(cfg.seed)
     idx_of = scorer.i2v.index
     per: dict[str, list[dict]] = defaultdict(list)
     n = 0
+    available = total = 0
     for p in test:
-        items = list(dict.fromkeys(idx_of[k] for k in p.keys if k in idx_of))
+        keys = dict.fromkeys(p.keys)
+        items = [idx_of[k] for k in keys if k in idx_of]
+        total += len(keys)
+        available += len(items)
         if len(items) < 10:
             continue
         rng.shuffle(items)
@@ -197,11 +202,18 @@ def continuation(scorer: Scorer, test: Sequence[Playlist], cfg: EvalConfig,
         for i in seen:
             aw[scorer.artist[i]] += 1.0
         q = Query(seen, [1.0] * len(seen), dict(aw))
+        exclude = seen
+        if unseen_artists:
+            hidden = {i for i in hidden if scorer.artist[i] not in aw}
+            if not hidden:
+                continue
+            exclude = [i for a in aw for i in scorer.by_artist[a]]
         for name, s in scorer.all(q, hybrids, p_grid).items():
-            per[name].append(metrics(s, hidden, seen, cfg.ks))
+            per[name].append(metrics(s, hidden, exclude, cfg.ks))
         n += 1
     out: dict[str, dict] = {k: _mean(v) for k, v in per.items()}
-    out["_n"] = {"playlists": n}
+    out["_n"] = {"playlists": n, "total_playlists": len(test),
+                 "in_vocab": available, "total_tracks": total}
     return out
 
 
@@ -285,6 +297,8 @@ def run_eval(playlists: Sequence[Playlist], taste: TasteProfile | None, cfg: Eva
     test = test[: cfg.max_test]
     val, test = test[::2], test[1::2]
     taste = taste or TasteProfile()
+    if taste.spotify_derived:
+        raise ValueError("Use independent evaluation data, not a synced Spotify profile.")
     i2v_cfg = i2v_cfg or Item2VecConfig()
     als_cfg = als_cfg or ALSConfig(min_count=i2v_cfg.min_count)
     corpus = train + history_sequences(taste)
@@ -314,6 +328,7 @@ def run_eval(playlists: Sequence[Playlist], taste: TasteProfile | None, cfg: Eva
         return out
 
     cont = continuation(scorer, test, cfg, [best])
+    discovery = continuation(scorer, test, cfg, [best], unseen_artists=True)
 
     folds = []
     top = {norm(a) for a in taste.top_artists(cfg.top_artists)}
@@ -330,6 +345,7 @@ def run_eval(playlists: Sequence[Playlist], taste: TasteProfile | None, cfg: Eva
         "anchor_p": best_p, "default_engine": best_engine, "best_hybrid": asdict(best),
         "top_artists": sorted(top),
         "continuation": tidy(cont),
+        "discovery": tidy(discovery),
         "user": _fold_mean(folds, "all"),
         "user_new_artists": _fold_mean(folds, "new_artists"),
         "val_p": {k: v for k, v in val_res.items() if "[p=" in k},

@@ -124,11 +124,22 @@ class Recommender:
                 and re.search(r"\S+\s+vibes?\s*[.!?]*$", intent.raw_prompt, re.I)
                 and not re.search(r"\b(my|new|favorites?|discover)\b", intent.raw_prompt, re.I)):
             raise ValueError("Could not match this vibe. Check the artist spelling or add a genre.")
-        cands, seed_sim, taste_aff = self._generate(intent, seed_tracks)
+        cands, seed_sim, taste_aff = self._generate(intent)
         self._tag(cands)
         self._score(cands, intent, seed_sim, taste_aff)
         self._apply_emb(cands, intent, seed_sim, taste_aff)
-        return sequence(cands, intent.length, self.embedder, set(map(norm, intent.seed_artists)))
+        chosen = sequence(cands, intent.length, self.embedder, set(map(norm, intent.seed_artists)))
+        # Spotify lookup results are display/save metadata, not embedding inputs.
+        hits = {track.key: track for track in seed_tracks}
+        for candidate in chosen:
+            if hit := hits.get(candidate.track.key):
+                candidate.track.spotify_uri = hit.spotify_uri
+                candidate.track.image_url = candidate.track.image_url or hit.image_url
+        if not chosen and seed_tracks:
+            excluded = {norm(a) for a in intent.exclude_artists}
+            return [Candidate(t, sources={"spotify"}) for t in hits.values()
+                    if norm(t.artist) not in excluded][:intent.length]
+        return chosen
 
     def recommend(self, n: int = 30) -> list[Candidate]:
         """Pure taste-based discovery: new songs near what you already play."""
@@ -146,7 +157,7 @@ class Recommender:
         return sequence(cands, n, self.embedder, set())
 
     # ---- stage 1: candidates --------------------------------------------
-    def _generate(self, intent: Intent, seed_tracks: tuple[Track, ...] = ()):
+    def _generate(self, intent: Intent):
         cfg = self.cfg
         excluded = {norm(a) for a in intent.exclude_artists}
         pool: dict[str, Candidate] = {}
@@ -193,13 +204,6 @@ class Recommender:
             for t in self.catalog.artist_top_tracks(names.get(k, k), limit=cfg.tracks_per_artist):
                 add(t, "artist")
 
-        for track in seed_tracks:
-            add(track, "spotify")
-            if track.key in pool:
-                match = pool[track.key].track
-                match.spotify_uri = track.spotify_uri
-                match.image_url = match.image_url or track.image_url
-
         for tag in intent.moods + intent.genres:
             for t in self.catalog.tag_top_tracks(tag, limit=cfg.tag_tracks):
                 add(t, f"tag:{tag}")
@@ -215,7 +219,7 @@ class Recommender:
 
         # Songs you already love by in-scope artists (familiar anchors).
         in_scope = {k for k, _ in artists[: cfg.max_artists]}
-        for t in self.taste.tracks.values():
+        for t in (() if self.taste.spotify_derived else self.taste.tracks.values()):
             if norm(t.artist) in in_scope:
                 add(Track(name=t.name, artist=t.artist, spotify_uri=t.spotify_uri), "history")
 
@@ -295,6 +299,8 @@ class Recommender:
         return self._anchors
 
     def _user_factors(self) -> np.ndarray | None:
+        if self.taste.spotify_derived:
+            return None
         if self._user is None and self.item_model is not None and self.item_model.factors is not None:
             self._user = self.item_model.fold_in(self.taste)
         return self._user
@@ -326,7 +332,7 @@ class Recommender:
             mu, sd = float(vocab.mean()), float(vocab.std()) or 1.0
             raw = vocab if targets is None else self._debiased(self._target_factors, user)
             out["taste"] = (raw - mu) / sd
-        else:
+        elif not self.taste.spotify_derived:
             anchors, weights = self._taste_anchors()
             if len(anchors):
                 parts["taste"] = (anchors, e.p)

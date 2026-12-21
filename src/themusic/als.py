@@ -26,7 +26,7 @@ from .itemmodel import ItemModel, fold_in
 
 @dataclass
 class ALSConfig:
-    factors: int = 64
+    factors: int = 96  # selected on playlist validation NDCG@10 + NDCG@50
     reg: float = 0.05
     alpha: float = 20.0
     iterations: int = 15

@@ -73,6 +73,8 @@ def history_sequences(taste: TasteProfile, chunk: int = 50,
     medium, long, recent plays, saved), so consecutive chunks are coherent
     "what I listened to in that period" sequences.
     """
+    if taste.spotify_derived:
+        raise ValueError("Spotify history is not a training corpus.")
     exclude = exclude or set()
     tracks = [t for k, t in taste.tracks.items() if k not in exclude]
     return [Playlist(id=f"user:{i // chunk}", title="my listening", query="user",

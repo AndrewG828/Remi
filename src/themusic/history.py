@@ -30,6 +30,7 @@ class TasteProfile:
     artist_weights: dict[str, float] = field(default_factory=dict)  # display name -> weight
     track_weights: dict[str, float] = field(default_factory=dict)  # Track.key -> weight
     tracks: dict[str, Track] = field(default_factory=dict)  # Track.key -> Track
+    spotify_derived: bool = False
 
     def add(self, track: Track, weight: float) -> None:
         self.track_weights[track.key] = self.track_weights.get(track.key, 0.0) + weight
@@ -65,7 +66,9 @@ class TasteProfile:
 
     @classmethod
     def from_json(cls, data: dict) -> TasteProfile:
-        p = cls(artist_weights=data["artist_weights"], track_weights=data["track_weights"])
+        # Legacy synced files also came from Spotify.
+        p = cls(artist_weights=data["artist_weights"], track_weights=data["track_weights"],
+                spotify_derived=True)
         p.tracks = {k: Track(name=v[0], artist=v[1], spotify_uri=v[2],
                              image_url=v[3] if len(v) > 3 else None) for k, v in data["tracks"].items()}
         return p
@@ -96,7 +99,7 @@ def build_from_spotify(
     now: datetime | None = None,
 ) -> TasteProfile:
     now = now or datetime.now(UTC)
-    p = TasteProfile()
+    p = TasteProfile(spotify_derived=True)
     for rng, tracks in top_tracks.items():
         for i, t in enumerate(tracks):
             p.add(t, 3.0 * TOP_RANGE_WEIGHT.get(rng, 0.5) * _rank_weight(i))
@@ -118,6 +121,7 @@ def merge_streaming_export(profile: TasteProfile, files: list[Path], now: dateti
     far richer than the 50-play recently-played endpoint.
     """
     now = now or datetime.now(UTC)
+    profile.spotify_derived = True
     count = 0
     for f in files:
         for row in json.loads(Path(f).read_text()):

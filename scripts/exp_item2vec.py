@@ -11,17 +11,15 @@ import time
 from pathlib import Path
 
 from themusic.als import train_als
-from themusic.collect import history_sequences, read_playlists
+from themusic.collect import read_playlists
 from themusic.evaluate import EvalConfig, Scorer, continuation, split
-from themusic.history import TasteProfile
 from themusic.item2vec import Item2VecConfig, train_item2vec
 
 home = Path(os.getenv("THEMUSIC_HOME", "~/.themusic")).expanduser()
 pls = read_playlists(home / "data" / "playlists.jsonl")
-taste = TasteProfile.load(home / "history.json")
 train, test = split(pls, 0.1)
 val = test[:600][::2]
-corpus = train + history_sequences(taste)
+corpus = train
 als = train_als(corpus)
 P = (1.0, 2.0, 3.0, 5.0)
 

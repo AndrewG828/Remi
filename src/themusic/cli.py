@@ -221,7 +221,7 @@ def collect(
 
     s = load_settings()
     out = data_dir(s.home) / "playlists.jsonl"
-    queries = seed_queries(_taste(s))
+    queries = seed_queries(TasteProfile())
     collector = PlaylistCollector(Deezer(Cache(s.cache_path)), out, per_query=per_query)
     from rich.progress import Progress
 
@@ -251,21 +251,15 @@ def _playlists(s: Settings):
 def train(
     engine: str = typer.Option("all", "--engine", "-E", help="all | als | item2vec"),
 ) -> None:
-    """Train song embeddings on collected playlists + your history; saved under THEMUSIC_HOME/models."""
+    """Train on collected playlists only, never the synced Spotify library."""
     import json
 
     from .als import save_als, train_als
-    from .collect import history_sequences
     from .item2vec import train_item2vec
     from .itemmodel import models_dir
 
     s = load_settings()
     corpus = _playlists(s)
-    try:
-        taste_profile = TasteProfile.load(s.history_path)
-        corpus = corpus + history_sequences(taste_profile)
-    except RuntimeError:
-        console.print("[yellow]No synced history; training on playlists only.[/yellow]")
     root = models_dir(s.home)
     # Multi-anchor exponent tuned by `themusic eval`, if it has been run.
     tuned = json.loads((root / "eval.json").read_text()).get("anchor_p", {}) if (
@@ -285,9 +279,7 @@ def train(
 
 
 @app.command(name="eval")
-def eval_cmd(
-    folds: int = typer.Option(5, "--folds", help="User-level folds (each hides 1/folds of your songs)."),
-) -> None:
+def eval_cmd() -> None:
     """Offline evaluation of every engine; writes THEMUSIC_HOME/models/eval.json."""
     import json
 
@@ -296,17 +288,15 @@ def eval_cmd(
 
     s = load_settings()
     pls = _playlists(s)
-    try:
-        taste_profile: TasteProfile | None = TasteProfile.load(s.history_path)
-    except RuntimeError:
-        taste_profile = None
-    res = run_eval(pls, taste_profile, EvalConfig(user_folds=folds), log=console.log)
+    res = run_eval(pls, None, EvalConfig(), log=console.log)
     out = models_dir(s.home) / "eval.json"
     out.write_text(json.dumps(res, indent=1))
+    counts = res["continuation"]["_n"]
+    console.print(f"Catalog coverage: {counts['in_vocab']}/{counts['total_tracks']} test track entries; "
+                  f"{counts['playlists']}/{counts['total_playlists']} playlists scored.")
     titles = {
         "continuation": f"Playlist continuation ({res['continuation']['_n']['playlists']} test playlists)",
-        "user": f"Your history, {folds}-fold 20% holdout",
-        "user_new_artists": "Your history, excluding your top artists",
+        "discovery": f"Unseen artists ({res['discovery']['_n']['playlists']} playlists)",
     }
     for task, title in titles.items():
         rows = table_rows(res, task)
