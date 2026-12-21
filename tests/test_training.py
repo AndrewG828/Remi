@@ -20,7 +20,8 @@ def test_vocabulary_min_count():
 
 
 def test_numpy_item2vec_separates_clusters():
-    m = train_item2vec(corpus(), Item2VecConfig(dim=16, epochs=8, window=8, sample=0, lr=0.1, backend="numpy"))
+    cfg = Item2VecConfig(dim=16, epochs=8, window=8, sample=0, lr=0.1, backend="numpy")
+    m = train_item2vec(corpus(), cfg)
     assert m.info["backend"] == "numpy" and len(m) == 32
     within, across = _separation(m)
     assert within > across + 0.3

@@ -20,7 +20,8 @@ PLAYLISTS = {
 def handler(req: httpx.Request) -> httpx.Response:
     path, q = req.url.path, dict(req.url.params)
     if path == "/search/playlist":
-        rows = [{"id": int(k), "title": f"{q['q']} mix {k}", "nb_tracks": len(v)} for k, v in PLAYLISTS.items()]
+        rows = [{"id": int(k), "title": f"{q['q']} mix {k}", "nb_tracks": len(v)}
+                for k, v in PLAYLISTS.items()]
         rows.append({"id": 14, "title": "huge", "nb_tracks": 5000})
         return httpx.Response(200, json={"data": rows})
     pid = path.split("/")[2]
@@ -60,6 +61,7 @@ def test_history_sequences_and_seed_queries():
         taste.add(Track(f"s{i}", "Drake" if i % 2 else "Feng"), 1.0)
     seqs = history_sequences(taste, chunk=50)
     assert [len(s.tracks) for s in seqs] == [50, 50, 20]
-    assert history_sequences(taste, exclude={taste.tracks[next(iter(taste.tracks))].key})[0].tracks[0].name == "s1"
+    first = next(iter(taste.tracks))
+    assert history_sequences(taste, exclude={first})[0].tracks[0].name == "s1"
     qs = seed_queries(taste)
     assert "Drake" in qs and "late night drive" in qs and len(qs) == len(set(qs))
