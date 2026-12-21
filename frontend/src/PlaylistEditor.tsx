@@ -1,5 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+  Bookmark,
+  Check,
   ChevronDown,
   ChevronUp,
   ExternalLink,
@@ -12,7 +14,7 @@ import {
   Play,
   X,
 } from "lucide-react";
-import { runJob, type SaveResult, type Status, type Track } from "./api";
+import { api, runJob, type LocalPlaylist, type SaveResult, type Status, type Track } from "./api";
 import { usePlayer } from "./player";
 import { Cover, ErrorNote, Progress } from "./ui";
 
@@ -164,6 +166,9 @@ function TitleInput({
 }
 
 interface Props {
+  playlistId?: string;
+  original?: LocalPlaylist;
+  onStored?: (row: LocalPlaylist) => void;
   tracks: Track[];
   setTracks: (t: Track[]) => void;
   title: string;
@@ -175,6 +180,9 @@ interface Props {
 }
 
 export function PlaylistEditor({
+  playlistId,
+  original,
+  onStored,
   tracks,
   setTracks,
   title,
@@ -195,6 +203,35 @@ export function PlaylistEditor({
   } | null>(null);
   const [saved, setSaved] = useState<SaveResult | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [local, setLocal] = useState<LocalPlaylist | undefined>(original);
+  const [writing, setWriting] = useState(false);
+  const [localError, setLocalError] = useState("");
+  useEffect(() => {
+    if (!playlistId || original) return;
+    let live = true;
+    api.get<LocalPlaylist[]>(`/api/playlists?playlist_id=${encodeURIComponent(playlistId)}`).then(rows => {
+      if (live) setLocal(prev => prev || rows.find(r => r.id === playlistId));
+    }).catch(() => { if (live) setLocalError("Could not check local saves."); });
+    return () => { live = false; };
+  }, [playlistId, original]);
+  const same = local && local.title === (title.trim() || "Untitled playlist") && tracks.length === local.tracks.length &&
+    tracks.every((t, i) => t.key === local.tracks[i].key);
+  async function saveLocal() {
+    setWriting(true);
+    setLocalError("");
+    try {
+      const row = await api.post<LocalPlaylist>("/api/playlists", {
+        id: local?.id || playlistId, title: title.trim() || "Untitled playlist",
+        description, tracks, saved: true,
+      });
+      setLocal(row);
+      onStored?.(row);
+    } catch (e) {
+      setLocalError((e as Error).message);
+    } finally {
+      setWriting(false);
+    }
+  }
   const { toggle, current, playing } = usePlayer();
 
   const stats = useMemo(() => {
@@ -227,7 +264,7 @@ export function PlaylistEditor({
         "/api/save",
         {
           name: title.trim() || "The Music",
-          description,
+          description: description.slice(0, 300),
           public: isPublic,
           tracks: tracks.map(({ name, artist, spotify_uri }) => ({
             name,
@@ -282,6 +319,11 @@ export function PlaylistEditor({
             >
               {listPlaying ? <Pause size={20} /> : <Play size={20} />}
             </button>
+            <button type="button" className="btn btn--ghost local-save" data-testid="save-local"
+              disabled={writing || !tracks.length || !!(local?.saved && same)} onClick={saveLocal}>
+              {local?.saved && same ? <Check size={16} /> : <Bookmark size={16} />}
+              {writing ? "Saving…" : local?.saved ? same ? "Saved" : "Save changes" : "Save playlist"}
+            </button>
             {status?.logged_in ? (
               <>
                 <button
@@ -309,7 +351,7 @@ export function PlaylistEditor({
                 onClick={onLogin}
                 data-testid="button-connect-to-save"
               >
-                Connect Spotify to save
+                Connect Spotify
               </button>
             )}
             <div className="seg" role="group" aria-label="View">
@@ -342,6 +384,8 @@ export function PlaylistEditor({
         </div>
       </header>
 
+      {localError && <p className="note" role="alert">{localError}</p>}
+      {local?.saved && same && <p className="local-note" role="status">Saved on this Mac in Playlists → Saved.</p>}
       {saving && <Progress value={saving.progress} message={saving.message} />}
       {saveError && <ErrorNote message={saveError} onRetry={save} />}
       {saved && (

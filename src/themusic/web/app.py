@@ -8,17 +8,19 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from ..config import load_settings
 from ..history import build_from_spotify
 from ..intent import spotify_seeds
 from ..models import Candidate, Intent, Track, norm
 from . import engine
 from .jobs import Job, JobManager
 from .library import Library, account_path
+from .playlists import PlaylistStore
 from .services import PreviewCache, ProgressCatalog, Services
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -38,6 +40,20 @@ class SaveTrack(BaseModel):
     name: str
     artist: str
     spotify_uri: str | None = None
+
+
+class LocalTrack(SaveTrack, extra="allow"):
+    """Keep the full candidate, including scores and explanations."""
+
+    key: str
+
+
+class PlaylistIn(BaseModel):
+    id: str | None = None
+    title: str = Field(max_length=500)
+    description: str = Field(max_length=1000)
+    tracks: list[LocalTrack] = Field(max_length=100)
+    saved: bool
 
 
 class SaveIn(BaseModel):
@@ -63,6 +79,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
     app = FastAPI(title="The Music", docs_url="/api/docs", openapi_url="/api/openapi.json")
     jobs = jobs or JobManager()
     previews = PreviewCache()
+    playlists = PlaylistStore(services.library_home or load_settings().home)
     login_state: dict[str, Any] = {"status": "idle", "error": None, "url": None}
     app.state.services, app.state.jobs = services, jobs
 
@@ -92,6 +109,31 @@ def create_app(services: Services, jobs: JobManager | None = None,
         lib = library()
         return JSONResponse({"date": lib.date, "rows": lib.rows} if lib else None,
                             headers={"Cache-Control": "private, no-store"})
+
+    def playlist_owner() -> str:
+        if not services.logged_in():
+            return "guest"
+        try:
+            account = (services.me() or {}).get("id")
+        except Exception:
+            account = None
+        if not account:
+            raise HTTPException(503, "Cannot identify the current Spotify account.")
+        return f"spotify:{account}"
+
+    @app.get("/api/playlists")
+    def list_playlists(response: Response, playlist_id: str | None = None) -> list[dict]:
+        response.headers["Cache-Control"] = "private, no-store"
+        return playlists.list_for(playlist_owner(), playlist_id)
+
+    @app.post("/api/playlists")
+    def write_playlist(body: PlaylistIn) -> dict:
+        tracks = [track.model_dump(exclude_unset=True) for track in body.tracks]
+        result = playlists.write(playlist_owner(), body.title, body.description, tracks,
+                                 body.saved, body.id)
+        if result is None:
+            raise HTTPException(404, "Unknown playlist")
+        return result
 
     def enrich(t: Track) -> Track:
         """Fill in cover art / preview for tracks that came from Spotify history."""
@@ -242,6 +284,8 @@ def create_app(services: Services, jobs: JobManager | None = None,
     # ---- jobs --------------------------------------------------------------
     @app.post("/api/playlist")
     def playlist(body: PromptIn) -> dict:
+        owner = playlist_owner()
+
         def run(job: Job) -> dict:
             job.update(0.02, "Understanding your prompt")
             taste = services.taste()
@@ -258,13 +302,20 @@ def create_app(services: Services, jobs: JobManager | None = None,
                                     lib.contains if lib else None)
             if not cands:
                 raise ValueError("No matches for this mix. Try another artist or move Discovery toward 50%.")
-            return {"intent": intent_json(i),
-                    "tracks": candidates_json(cands, i.discovery, True, taste, job)}
+            rows = candidates_json(cands, i.discovery, True, taste, job)
+            prompt = " ".join(body.prompt.split())
+            if len(prompt) > 48:
+                prompt = prompt[:46].rstrip() + "…"
+            title = i.title or prompt[:1].upper() + prompt[1:]
+            item = playlists.write(owner, title, f"The Music: {body.prompt}", rows)
+            return {"intent": intent_json(i), "tracks": rows, "playlist_id": item["id"]}
 
         return {"job_id": jobs.submit("playlist", run).id}
 
     @app.post("/api/recommend")
     def recommend(body: RecommendIn) -> dict:
+        owner = playlist_owner()
+
         def run(job: Job) -> dict:
             taste = services.taste()
             if not taste.artist_weights:
@@ -273,7 +324,10 @@ def create_app(services: Services, jobs: JobManager | None = None,
             i = Intent(length=body.n, discovery=0.9)
             cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
             cands = engine.recommend(cat, services.embedder, taste, body.n)
-            return {"tracks": candidates_json(cands, 0.9, False, taste, job)}
+            rows = candidates_json(cands, 0.9, False, taste, job)
+            item = playlists.write(owner, "For You", "Picked from your listening history by The Music",
+                                   rows)
+            return {"tracks": rows, "playlist_id": item["id"]}
 
         return {"job_id": jobs.submit("recommend", run).id}
 

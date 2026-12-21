@@ -14,6 +14,7 @@ const EXAMPLES = [
 ];
 
 export interface CreateState {
+  playlistId?: string;
   prompt: string;
   length: number | null; // null = let the prompt decide
   discovery: number | null;
@@ -132,7 +133,7 @@ export function Create({
         cancel.current,
       );
       const intent = res.intent!;
-      set({ intent, tracks: res.tracks, title: titleFor(prompt, intent) });
+      set({ intent, playlistId: res.playlist_id, tracks: res.tracks, title: titleFor(prompt, intent) });
     } catch (e) {
       if ((e as Error).message !== "cancelled") setError((e as Error).message);
     } finally {
@@ -286,11 +287,13 @@ export function Create({
 
       {state.tracks && !job && (
         <PlaylistEditor
+          key={state.playlistId}
+          playlistId={state.playlistId}
           tracks={state.tracks}
           setTracks={(tracks) => set({ tracks })}
           title={state.title}
           setTitle={(title) => set({ title })}
-          description={`The Music: ${state.prompt}`}
+          description={`The Music: ${state.intent?.raw_prompt || state.prompt}`}
           status={status}
           onLogin={onLogin}
           eyebrow="Playlist"

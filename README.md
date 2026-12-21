@@ -289,6 +289,13 @@ to `themusic sync --export`.
 
 ## Web UI
 
+**Playlists** keeps the last 50 unsaved mixes from Create and For You under Recent.
+Choose **Save playlist** to keep a mix indefinitely, or use the bookmark on a Recent
+cover. Open a mix to rename it, reorder songs or remove tracks, then save your changes.
+Moving a favorite back to Recent makes it eligible to expire. Only **Save to Spotify**
+creates a Spotify playlist. Local mixes live in `~/.themusic/playlists.sqlite3`
+(or `THEMUSIC_HOME`) by Spotify account, with a separate collection for guests.
+
 **Your taste** syncs every page of top tracks and artists across Spotify's three time ranges,
 saved tracks and the latest 50 plays. The profile merges matching artist/title pairs. The
 optional account-local Spotify library browser counts distinct Spotify IDs instead, so the

@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { Compass, Fingerprint, LoaderCircle, WandSparkles } from "lucide-react";
+import { Bookmark, Compass, Fingerprint, LoaderCircle, WandSparkles } from "lucide-react";
+import { Playlists } from "./Playlists";
 import { api, type Status } from "./api";
 import { Create, emptyCreate, type CreateState } from "./Create";
 import { ForYou, emptyForYou, type ForYouState } from "./ForYou";
 import { Taste } from "./Taste";
 import { Cover } from "./ui";
 
-type Tab = "create" | "foryou" | "taste";
+type Tab = "create" | "foryou" | "taste" | "playlists";
 const TABS: { id: Tab; label: string; icon: typeof Compass }[] = [
   { id: "create", label: "Create", icon: WandSparkles },
   { id: "foryou", label: "For You", icon: Compass },
+  { id: "playlists", label: "Playlists", icon: Bookmark },
   { id: "taste", label: "Your taste", icon: Fingerprint },
 ];
 
@@ -166,6 +168,12 @@ export function App() {
           </div>
         )}
         {tab === "create" && <Create state={create} setState={setCreate} status={status} onLogin={login} />}
+        {tab === "playlists" && <Playlists key={status?.user?.id} status={status} onLogin={login}
+          onEdit={({ id, title, tracks }) => {
+            setCreate(s => s.playlistId === id ? { ...s, title, tracks } : s);
+            setForYou(s => s.playlistId === id ? { ...s, title, tracks } : s);
+          }}
+          onCreate={() => setTab("create")} />}
         {tab === "foryou" && (
           <ForYou state={forYou} setState={setForYou} status={status} onLogin={login} onGoTaste={() => setTab("taste")} />
         )}

@@ -5,6 +5,7 @@ import { PlaylistEditor } from "./PlaylistEditor";
 import { ErrorNote, Progress, SkeletonRows } from "./ui";
 
 export interface ForYouState {
+  playlistId?: string;
   tracks: Track[] | null;
   title: string;
   n: number;
@@ -37,7 +38,7 @@ export function ForYou({
       const res = await runJob<PlaylistResult>("/api/recommend", { n }, (j) =>
         setJob({ progress: j.progress, message: j.message }),
       );
-      setState((s) => ({ ...s, n, tracks: res.tracks }));
+      setState((s) => ({ ...s, n, playlistId: res.playlist_id, title: "For You", tracks: res.tracks }));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -98,6 +99,8 @@ export function ForYou({
       {error && <ErrorNote message={error} onRetry={() => load()} />}
       {state.tracks && !job && (
         <PlaylistEditor
+          key={state.playlistId}
+          playlistId={state.playlistId}
           tracks={state.tracks}
           setTracks={(tracks) => setState((s) => ({ ...s, tracks }))}
           title={state.title}

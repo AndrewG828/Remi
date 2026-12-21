@@ -144,6 +144,70 @@ def test_recommend_job(env):
     assert res["tracks"]
 
 
+def test_local_playlists_round_trip(env, tmp_path):
+    client, _, sp, _ = env
+    mix = _run(env, "/api/playlist", {"prompt": "Don Toliver late night", "length": 5})
+    picks = _run(env, "/api/recommend", {"n": 5})
+    assert (tmp_path / "playlists.sqlite3").is_file()
+    response = client.get("/api/playlists")
+    assert "no-store" in response.headers["cache-control"]
+    newest, older = response.json()
+    assert client.get("/api/playlists", params={"playlist_id": older["id"]}).json() == [older]
+    for item, job in [(newest, picks), (older, mix)]:
+        assert item["id"] == job["playlist_id"] and not item["saved"]
+        assert item["tracks"] == job["tracks"]
+    edited = dict(older, saved=True, title="Renamed", description="Edited",
+                  tracks=older["tracks"][::-1])
+    saved = client.post("/api/playlists", json=edited).json()
+    assert saved == dict(edited, updated=saved["updated"])
+    assert saved["updated"] >= newest["updated"]
+    reopened = TestClient(create_app(client.app.state.services, static_dir=None))
+    assert reopened.get("/api/playlists").json() == [saved, newest]
+    assert not sp.created
+
+
+def test_local_playlists_isolate_accounts_and_fail_closed(env):
+    client, _, sp, _ = env
+    services = client.app.state.services
+    path = "/api/playlists"
+    body = {"title": "A", "description": "", "tracks": [], "saved": True}
+    first = client.post(path, json=body).json()
+    services._me = {"id": "guest"}
+    assert client.get(path).json() == []
+    assert client.post(path, json=first).status_code == 404
+    second = client.post(path, json=body).json()
+    services.logged_in = lambda: False
+    assert client.get(path).json() == []
+    guest = client.post(path, json=body).json()
+    services.logged_in = lambda: True
+    assert client.get(path).json() == [second]
+    services.forget_me()
+
+    def offline():
+        raise RuntimeError("unavailable")
+
+    sp.me = offline
+    assert client.get(path).status_code == 503
+    assert client.post(path, json=guest).status_code == 503
+    services._me = {"id": "andrew"}
+    assert client.get(path).json() == [first]
+
+
+def test_only_recent_playlists_expire(env):
+    client = env[0]
+    path = "/api/playlists"
+    body = {"title": "Keep", "description": "", "tracks": [], "saved": True}
+    saved = client.post(path, json=body).json()
+    for n in range(51):
+        client.post(path, json=dict(body, title=str(n), saved=False)).raise_for_status()
+    items = client.get(path).json()
+    assert items[-1] == saved
+    assert [item["title"] for item in items[:-1]] == [str(n) for n in range(50, 0, -1)]
+    moved = client.post(path, json=dict(saved, saved=False)).json()
+    assert not moved["saved"] and moved["id"] == saved["id"]
+    assert client.get(path).json() == [moved, *items[:49]]
+
+
 def test_library_is_account_bound_and_filters_discovery(env, tmp_path):
     import json
 
@@ -175,6 +239,7 @@ def test_recommend_without_history_errors(env):
     store["taste"] = TasteProfile()
     job_id = client.post("/api/recommend", json={"n": 5}).json()["job_id"]
     assert jobs.wait(job_id).status == "error"
+    assert client.get("/api/playlists").json() == []
 
 
 def test_save_matches_and_reports_missing(env):

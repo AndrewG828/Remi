@@ -60,8 +60,18 @@ export interface Taste {
 }
 
 export interface PlaylistResult {
+  playlist_id?: string;
   intent?: Intent;
   tracks: Track[];
+}
+
+export interface LocalPlaylist {
+  id: string;
+  title: string;
+  description: string;
+  tracks: Track[];
+  saved: boolean;
+  updated: number;
 }
 
 export interface SaveResult {
