@@ -70,6 +70,9 @@ class EmbConfig:
     seed_mix: float = 0.5
     tag_mix: float = 0.3
     taste_mix: float = 0.2
+    # ALS taste score = (y_i . u) / |y_i|^norm_power. 0 = raw dot product (best at
+    # predicting held-out songs, but it loves mega hits); 1 = cosine.
+    norm_power: float = 0.5
 
 
 @dataclass
@@ -285,6 +288,10 @@ class Recommender:
             self._user = self.item_model.fold_in(self.taste)
         return self._user
 
+    def _debiased(self, factors: np.ndarray, user: np.ndarray) -> np.ndarray:
+        n = np.linalg.norm(factors, axis=1)
+        return (factors @ user) / np.maximum(n, 1e-6) ** self.cfg.emb.norm_power
+
     def _emb_parts(self, intent: Intent, targets: np.ndarray | None) -> dict[str, np.ndarray]:
         """Raw similarities of `targets` (default: whole vocabulary) to seeds, mood tags, taste.
 
@@ -304,9 +311,9 @@ class Recommender:
         out: dict[str, np.ndarray] = {}
         user = self._user_factors()
         if user is not None:  # ALS: dot product with your folded-in vector (best offline)
-            vocab = m.factors @ user
+            vocab = self._debiased(m.factors, user)
             mu, sd = float(vocab.mean()), float(vocab.std()) or 1.0
-            raw = vocab if targets is None else self._target_factors @ user
+            raw = vocab if targets is None else self._debiased(self._target_factors, user)
             out["taste"] = (raw - mu) / sd
         else:
             anchors, weights = self._taste_anchors()
@@ -323,8 +330,10 @@ class Recommender:
     def _emb_mix(self, intent: Intent, parts: dict[str, np.ndarray]) -> np.ndarray | None:
         e = self.cfg.emb
         mix = {"seed": e.seed_mix, "tag": e.tag_mix, "taste": e.taste_mix}
-        if not intent.seed_artists:
-            mix["taste"] += mix.pop("seed")  # mood-only: your taste plays the seed role
+        if not intent.seed_artists:  # mood-only: the mood and your taste share the seed's role
+            seed = mix.pop("seed")
+            mix["taste"] += seed / 2
+            mix["tag"] += seed / 2
         if not (intent.moods or intent.genres):
             mix["taste"] += mix.pop("tag")
         used = {k: w for k, w in mix.items() if k in parts and w > 0}
@@ -364,8 +373,12 @@ class Recommender:
         mix = self._emb_mix(intent, parts)
         if mix is None:
             return
-        # Squash z-scores to (0, 1); songs without any vector sit at the bottom.
-        emb = np.where(found, 1.0 / (1.0 + np.exp(-mix)), 0.0)
+        # Rank within the pool (the pool is already near the request, so absolute
+        # similarities bunch up); songs without any vector sit at the bottom.
+        emb = np.zeros(len(cands))
+        if found.any():
+            r = np.argsort(np.argsort(mix[found]))
+            emb[found] = (r + 1) / found.sum()
         for i, c in enumerate(cands):
             f = c.features
             for k, v in parts.items():
