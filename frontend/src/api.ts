@@ -1,0 +1,126 @@
+export type Contributions = Record<string, number>;
+
+export interface Track {
+  key: string;
+  name: string;
+  artist: string;
+  image_url: string | null;
+  deezer_id: number | null;
+  spotify_uri: string | null;
+  has_preview: boolean;
+  score?: number;
+  features?: Record<string, number>;
+  contributions?: Contributions;
+  sources?: string[];
+  tags?: string[];
+  known?: boolean;
+  weight?: number;
+}
+
+export interface Intent {
+  seed_artists: string[];
+  moods: string[];
+  genres: string[];
+  energy: string | null;
+  length: number;
+  discovery: number;
+  exclude_artists: string[];
+  title: string;
+  raw_prompt: string;
+}
+
+export interface Job<R = unknown> {
+  id: string;
+  kind: string;
+  status: "queued" | "running" | "done" | "error";
+  progress: number;
+  message: string;
+  result: R | null;
+  error: string | null;
+  meta: { intent?: Intent };
+}
+
+export interface Status {
+  engine: string;
+  catalog: string;
+  llm_parser: boolean;
+  spotify_configured: boolean;
+  logged_in: boolean;
+  user: { id: string; name: string; image: string | null } | null;
+  user_error: string | null;
+  login: { status: "idle" | "waiting" | "done" | "error"; error: string | null; url: string | null };
+  profile: { tracks: number; artists: number; synced_at: number | null };
+}
+
+export interface Taste {
+  artists: { name: string; weight: number; image_url: string | null }[];
+  tracks: Track[];
+  genres: { genre: string; share: number }[];
+  stats: { tracks: number; artists: number; synced_at: number | null };
+}
+
+export interface PlaylistResult {
+  intent?: Intent;
+  tracks: Track[];
+}
+
+export interface SaveResult {
+  url: string;
+  id: string;
+  saved: number;
+  missing: string[];
+}
+
+async function handle<T>(r: Response): Promise<T> {
+  if (!r.ok) {
+    let msg = `${r.status} ${r.statusText}`;
+    try {
+      const body = await r.json();
+      if (typeof body.detail === "string") msg = body.detail;
+      else if (Array.isArray(body.detail)) msg = body.detail.map((d: { msg: string }) => d.msg).join("; ");
+    } catch {
+      /* keep the status text */
+    }
+    throw new Error(msg);
+  }
+  return r.json() as Promise<T>;
+}
+
+export const api = {
+  get: <T>(path: string) => fetch(path).then((r) => handle<T>(r)),
+  post: <T>(path: string, body: unknown = {}) =>
+    fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then((r) => handle<T>(r)),
+};
+
+/** Start a background job and poll it until it finishes. */
+export async function runJob<R>(
+  path: string,
+  body: unknown,
+  onUpdate: (job: Job<R>) => void,
+  signal?: { cancelled: boolean },
+): Promise<R> {
+  const { job_id } = await api.post<{ job_id: string }>(path, body);
+  for (;;) {
+    const job = await api.get<Job<R>>(`/api/jobs/${job_id}`);
+    if (signal?.cancelled) throw new Error("cancelled");
+    onUpdate(job);
+    if (job.status === "done") return job.result as R;
+    if (job.status === "error") throw new Error(job.error || "Something went wrong");
+    await new Promise((res) => setTimeout(res, 450));
+  }
+}
+
+export const previewSrc = (t: Track) => (t.deezer_id ? `/api/preview/${t.deezer_id}` : null);
+
+export function timeAgo(ts: number | null): string {
+  if (!ts) return "never";
+  const s = Date.now() / 1000 - ts;
+  if (s < 90) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} days ago`;
+}
