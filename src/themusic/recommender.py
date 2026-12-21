@@ -50,11 +50,11 @@ class Weights:
 @dataclass
 class RecommenderConfig:
     similar_per_seed: int = 15
-    similar_per_taste_artist: int = 8
-    taste_artists: int = 10
+    similar_per_taste_artist: int = 10
+    taste_artists: int = 25
     tracks_per_artist: int = 8
     tag_tracks: int = 40
-    max_artists: int = 40
+    max_artists: int = 50
     max_tagged_candidates: int = 200
     weights: Weights = field(default_factory=Weights)
 
@@ -209,6 +209,10 @@ class Recommender:
             # neighborhood: an Ed Sheeran "late night" hit shouldn't beat a Drake deep cut.
             if seed_sim and f["seed"] == 0.0:
                 c.score -= w.seed
+            # Without seeds, your taste plays the same role: a mood-only prompt should
+            # sound like *your* late night, not whatever is in the most popular playlists.
+            elif not seed_sim and taste_aff and f["taste"] == 0.0:
+                c.score -= w.taste
             # Tracks we couldn't tag at all are risky picks for a vibe request.
             if wanted and not c.track.tags:
                 c.score -= 0.3
