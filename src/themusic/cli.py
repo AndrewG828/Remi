@@ -14,7 +14,7 @@ from .history import TasteProfile, build_from_spotify, merge_streaming_export
 from .intent import HeuristicIntentParser, LLMIntentParser
 from .lastfm import LastFM
 from .models import Candidate
-from .recommender import Recommender
+from .recommender import make_recommender
 from .spotify import SpotifyAuth, SpotifyClient, TokenStore
 
 app = typer.Typer(help="The Music: recommendations and prompt-to-playlist.", no_args_is_help=True)
@@ -39,6 +39,19 @@ def _taste(s: Settings) -> TasteProfile:
         console.print("[yellow]No synced history; results won't be personalized. "
                       "Run `themusic sync`.[/yellow]")
         return TasteProfile()
+
+
+ENGINE_HELP = "auto (best trained model, else heuristic) | heuristic | als | item2vec"
+
+
+def _recommender(s: Settings, catalog, taste_profile: TasteProfile, engine: str):
+    try:
+        rec = make_recommender(catalog, make_embedder(s.embedding_model), taste_profile, s.home, engine)
+    except ValueError as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+    console.print(f"[dim]Engine: {rec.engine}[/dim]")
+    return rec
 
 
 @app.command()
@@ -95,6 +108,7 @@ def playlist(
     save: bool = typer.Option(False, "--save", help="Create the playlist in your Spotify."),
     public: bool = typer.Option(False, "--public"),
     explain: bool = typer.Option(False, "--explain", help="Show feature scores per track."),
+    engine: str = typer.Option("auto", "--engine", "-E", help=ENGINE_HELP),
 ) -> None:
     """Build a playlist from a natural-language prompt."""
     s = load_settings()
@@ -111,7 +125,7 @@ def playlist(
     console.print(f"[dim]Seeds: {intent.seed_artists or '-'} | moods: {intent.moods or '-'} | "
                   f"genres: {intent.genres or '-'} | energy: {intent.energy or '-'} | "
                   f"{intent.length} songs[/dim]")
-    rec = Recommender(catalog, make_embedder(s.embedding_model), _taste(s))
+    rec = _recommender(s, catalog, _taste(s), engine)
     with console.status("Finding and ranking songs (first run is slower while caches fill)..."):
         tracks = rec.playlist(intent)
     _show(tracks, explain)
@@ -124,12 +138,13 @@ def recommend(
     n: int = typer.Option(30, "--n", "-n"),
     save: bool = typer.Option(False, "--save"),
     explain: bool = typer.Option(False, "--explain"),
+    engine: str = typer.Option("auto", "--engine", "-E", help=ENGINE_HELP),
 ) -> None:
     """New songs picked from your listening history."""
     s = load_settings()
     cache = Cache(s.cache_path)
     taste_profile = TasteProfile.load(s.history_path)
-    rec = Recommender(_catalog(s, cache), make_embedder(s.embedding_model), taste_profile)
+    rec = _recommender(s, _catalog(s, cache), taste_profile, engine)
     with console.status("Finding songs you'll like..."):
         tracks = rec.recommend(n)
     _show(tracks, explain)
@@ -163,6 +178,118 @@ def _save(s: Settings, cache: Cache, name: str, desc: str, tracks: list[Candidat
     console.print(f"[green]Saved {len(uris)} songs:[/green] {pl['external_urls']['spotify']}")
     if missing:
         console.print(f"[yellow]Not found on Spotify ({len(missing)}):[/yellow] " + "; ".join(missing))
+
+
+# ---- M2: training data, models, offline eval ---------------------------------
+
+@app.command()
+def collect(
+    playlists: int = typer.Option(3000, "--playlists", "-p", help="Total playlists to have on disk."),
+    per_query: int = typer.Option(50, "--per-query", help="Playlists fetched per search phrase."),
+) -> None:
+    """Gather Deezer user playlists (co-occurrence training data). Resumable."""
+    from .collect import PlaylistCollector, seed_queries
+    from .itemmodel import data_dir
+
+    s = load_settings()
+    out = data_dir(s.home) / "playlists.jsonl"
+    queries = seed_queries(_taste(s))
+    collector = PlaylistCollector(Deezer(Cache(s.cache_path)), out, per_query=per_query)
+    from rich.progress import Progress
+
+    with Progress(console=console) as bar:
+        task = bar.add_task("Collecting playlists", total=playlists)
+
+        def progress(have: int, total: int, label: str) -> None:
+            bar.update(task, completed=have, description=label[:40])
+
+        new = collector.run(queries, max_playlists=playlists, progress=progress)
+    console.print(f"[green]Collected {new} new playlists[/green] -> {out}")
+
+
+def _playlists(s: Settings):
+    from .collect import read_playlists
+    from .itemmodel import data_dir
+
+    path = data_dir(s.home) / "playlists.jsonl"
+    pls = read_playlists(path)
+    if not pls:
+        console.print(f"[red]No playlists at {path}. Run `themusic collect` first.[/red]")
+        raise typer.Exit(1)
+    return pls
+
+
+@app.command()
+def train(
+    engine: str = typer.Option("all", "--engine", "-E", help="all | als | item2vec"),
+) -> None:
+    """Train song embeddings on collected playlists + your history; saved under THEMUSIC_HOME/models."""
+    import json
+
+    from .als import save_als, train_als
+    from .collect import history_sequences
+    from .item2vec import train_item2vec
+    from .itemmodel import models_dir
+
+    s = load_settings()
+    corpus = _playlists(s)
+    try:
+        taste_profile = TasteProfile.load(s.history_path)
+        corpus = corpus + history_sequences(taste_profile)
+    except RuntimeError:
+        console.print("[yellow]No synced history; training on playlists only.[/yellow]")
+    root = models_dir(s.home)
+    # Multi-anchor exponent tuned by `themusic eval`, if it has been run.
+    tuned = json.loads((root / "eval.json").read_text()).get("anchor_p", {}) if (
+        root / "eval.json").exists() else {}
+    if engine in ("all", "als"):
+        with console.status("Training ALS..."):
+            m = train_als(corpus, log=console.log)
+        m.item_model.info["anchor_p"] = tuned.get("als", 3.0)
+        save_als(m, root / "als")
+        console.print(f"[green]ALS[/green]: {len(m.item_model)} songs -> {root / 'als'}")
+    if engine in ("all", "item2vec"):
+        with console.status("Training item2vec..."):
+            m2 = train_item2vec(corpus, log=console.log)
+        m2.info["anchor_p"] = tuned.get("item2vec", 3.0)
+        m2.save(root / "item2vec")
+        console.print(f"[green]item2vec[/green]: {len(m2)} songs -> {root / 'item2vec'}")
+
+
+@app.command(name="eval")
+def eval_cmd(
+    folds: int = typer.Option(5, "--folds", help="User-level folds (each hides 1/folds of your songs)."),
+) -> None:
+    """Offline evaluation of every engine; writes THEMUSIC_HOME/models/eval.json."""
+    import json
+
+    from .evaluate import METRIC_COLS, EvalConfig, run_eval, table_rows
+    from .itemmodel import models_dir
+
+    s = load_settings()
+    pls = _playlists(s)
+    try:
+        taste_profile: TasteProfile | None = TasteProfile.load(s.history_path)
+    except RuntimeError:
+        taste_profile = None
+    res = run_eval(pls, taste_profile, EvalConfig(user_folds=folds), log=console.log)
+    out = models_dir(s.home) / "eval.json"
+    out.write_text(json.dumps(res, indent=1))
+    titles = {
+        "continuation": f"Playlist continuation ({res['continuation']['_n']['playlists']} test playlists)",
+        "user": f"Your history, {folds}-fold 20% holdout",
+        "user_new_artists": "Your history, excluding your top artists",
+    }
+    for task, title in titles.items():
+        rows = table_rows(res, task)
+        if not rows:
+            continue
+        table = Table("engine", *METRIC_COLS, title=title)
+        for r in rows:
+            table.add_row(*r)
+        console.print(table)
+    console.print(f"multi-anchor p={res['anchor_p']}, best engine on val: {res['default_engine']}, "
+                  f"hybrid {res['best_hybrid']}. Full results: {out}")
 
 
 if __name__ == "__main__":
