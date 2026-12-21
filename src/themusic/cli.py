@@ -224,6 +224,8 @@ def train(
     engine: str = typer.Option("all", "--engine", "-E", help="all | als | item2vec"),
 ) -> None:
     """Train song embeddings on collected playlists + your history; saved under THEMUSIC_HOME/models."""
+    import json
+
     from .als import save_als, train_als
     from .collect import history_sequences
     from .item2vec import train_item2vec
@@ -237,14 +239,19 @@ def train(
     except RuntimeError:
         console.print("[yellow]No synced history; training on playlists only.[/yellow]")
     root = models_dir(s.home)
+    # Multi-anchor exponent tuned by `themusic eval`, if it has been run.
+    tuned = json.loads((root / "eval.json").read_text()).get("anchor_p", {}) if (
+        root / "eval.json").exists() else {}
     if engine in ("all", "als"):
         with console.status("Training ALS..."):
             m = train_als(corpus, log=console.log)
+        m.item_model.info["anchor_p"] = tuned.get("als", 3.0)
         save_als(m, root / "als")
         console.print(f"[green]ALS[/green]: {len(m.item_model)} songs -> {root / 'als'}")
     if engine in ("all", "item2vec"):
         with console.status("Training item2vec..."):
             m2 = train_item2vec(corpus, log=console.log)
+        m2.info["anchor_p"] = tuned.get("item2vec", 3.0)
         m2.save(root / "item2vec")
         console.print(f"[green]item2vec[/green]: {len(m2)} songs -> {root / 'item2vec'}")
 

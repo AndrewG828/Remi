@@ -23,12 +23,15 @@ from .itemmodel import ItemModel
 
 @dataclass
 class Item2VecConfig:
-    dim: int = 64
-    window: int = 10
-    negative: int = 8
-    epochs: int = 15
+    # Defaults from scripts/exp_item2vec.py (validation playlists): a window as wide as
+    # the playlist (order is mostly meaningless), more epochs, stronger downsampling
+    # of mega hits and more negatives each helped a little; dim 64 vs 128 was a wash.
+    dim: int = 128
+    window: int = 50
+    negative: int = 15
+    epochs: int = 30
     min_count: int = 2
-    sample: float = 1e-3  # downsample very frequent songs (mega hits)
+    sample: float = 1e-4  # downsample very frequent songs (mega hits)
     lr: float = 0.025
     seed: int = 7
     backend: str = "auto"  # "auto" | "gensim" | "numpy"

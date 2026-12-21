@@ -32,7 +32,8 @@ CONFIGS = {
     "w50 e30 s1e-4 d128": Item2VecConfig(window=50, epochs=30, sample=1e-4, dim=128),
     "w50 e30 s1e-4 d128 neg15": Item2VecConfig(window=50, epochs=30, sample=1e-4, dim=128, negative=15),
     "w50 e30 s1e-5 d128": Item2VecConfig(window=50, epochs=30, sample=1e-5, dim=128),
-    "numpy w50 e10 s1e-4 d128": Item2VecConfig(window=50, epochs=10, sample=1e-4, dim=128, backend="numpy"),
+    "numpy w50 e5 s1e-4 d128": Item2VecConfig(window=50, epochs=5, sample=1e-4, dim=128, backend="numpy",
+                                              lr=0.05),
 }
 only = sys.argv[1:]
 for name, cfg in CONFIGS.items():
