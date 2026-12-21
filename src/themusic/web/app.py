@@ -70,15 +70,18 @@ def create_app(services: Services, jobs: JobManager | None = None,
         if t.image_url and t.deezer_id:
             return t
         finder = getattr(services.catalog, "find_track", None)
-        if finder is None:
-            return t
         try:
-            hit = finder(t.name, t.artist)
+            hit = finder(t.name, t.artist) if finder else None
         except Exception:  # display extras are best-effort
-            return t
+            hit = None
         if hit:
             t.image_url = t.image_url or hit.image_url
             t.deezer_id = t.deezer_id or hit.deezer_id
+        if not t.image_url and services.logged_in():
+            try:
+                t.image_url = services.spotify().cover_art(t.name, t.artist)
+            except Exception:  # An unavailable cover should never fail a playlist.
+                pass
         return t
 
     def candidates_json(cands: list[Candidate], discovery: float, prompt_mode: bool, taste,

@@ -47,13 +47,22 @@ def test_find_track_matches_artist_and_title():
         assert req.url.params["limit"] == "10"  # Personal-tier max
         return httpx.Response(200, json={"tracks": {"items": [
             {"name": "Marvins Room", "uri": "spotify:track:wrong", "artists": [{"name": "Cover Band"}]},
-            {"name": "Marvins Room", "uri": "spotify:track:right", "artists": [{"name": "Drake"}]},
+            {"name": "Marvins Room", "uri": "spotify:track:right", "artists": [{"name": "Drake"}],
+             "album": {"images": [{"url": "https://img.test/right"}]}},
         ]}})
 
     sp = _client(handler)
+    assert sp.cover_art("Marvin's Room", "Drake") == "https://img.test/right"
     assert sp.find_track("Marvin's Room", "Drake") == "spotify:track:right"
     assert sp.find_track("Marvin's Room", "Drake") == "spotify:track:right"
     assert len(calls) == 1  # second lookup cached
+
+
+def test_no_art_for_loose_prefix_match():
+    item = {"name": "pressure live", "artists": [{"name": "jigitz"}], "uri": "spotify:track:live",
+            "album": {"images": [{"url": "https://img.test/live"}]}}
+    sp = _client(lambda _: httpx.Response(200, json={"tracks": {"items": [item]}}))
+    assert sp.cover_art("pressure", "jigitz") is None
 
 
 def test_create_playlist_uses_me_endpoint_and_items():

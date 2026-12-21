@@ -60,13 +60,14 @@ class TasteProfile:
         return {
             "artist_weights": self.artist_weights,
             "track_weights": self.track_weights,
-            "tracks": {k: [t.name, t.artist, t.spotify_uri] for k, t in self.tracks.items()},
+            "tracks": {k: [t.name, t.artist, t.spotify_uri, t.image_url] for k, t in self.tracks.items()},
         }
 
     @classmethod
     def from_json(cls, data: dict) -> TasteProfile:
         p = cls(artist_weights=data["artist_weights"], track_weights=data["track_weights"])
-        p.tracks = {k: Track(name=v[0], artist=v[1], spotify_uri=v[2]) for k, v in data["tracks"].items()}
+        p.tracks = {k: Track(name=v[0], artist=v[1], spotify_uri=v[2],
+                             image_url=v[3] if len(v) > 3 else None) for k, v in data["tracks"].items()}
         return p
 
     def save(self, path: Path) -> None:

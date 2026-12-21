@@ -90,7 +90,7 @@ class SpotifyClient:
         name = artist.strip().casefold()
         if not name or '"' in name:
             return []
-        key = f"sp:artist-tracks:{name}"
+        key = f"sp:artist-tracks:v2:{name}"
         rows = self.cache.get(key)
         if rows is None:
             data = self._request("GET", "/search", params={
@@ -102,34 +102,45 @@ class SpotifyClient:
                     continue
                 primary = item["artists"][0]["name"]
                 if primary.casefold() == name:
-                    rows.append(dict(name=item["name"], artist=primary, spotify_uri=item["uri"]))
+                    rows.append(dict(name=item["name"], artist=primary, spotify_uri=item["uri"],
+                                     image_url=_cover(item)))
             self.cache.set(key, rows)
         return [Track(**row) for row in rows]
 
     def find_track(self, name: str, artist: str) -> str | None:
-        """Resolve (name, artist) to a Spotify URI via search. Cached."""
-        key = f"sp:find:{norm(artist)}::{norm(name)}"
+        """Resolve a Spotify URI, allowing a loose title match for playlist saves."""
+        return self._lookup(name, artist).get("uri")
+
+    def cover_art(self, name: str, artist: str) -> str | None:
+        """Only use artwork from a matching title and artist."""
+        return self._lookup(name, artist).get("cover")
+
+    def _lookup(self, name: str, artist: str) -> dict:
+        key = f"sp:lookup:v2:{artist.casefold()}::{name.casefold()}"
         cached = self.cache.get(key)
         if cached is not None:
-            return cached or None
+            return cached
         q = f'track:"{name}" artist:"{artist}"'
         data = self._request("GET", "/search", params={"q": q, "type": "track", "limit": 10})
-        uri = ""
+        result = {}
         want_artist, want_name = norm(artist), norm(name)
-        items = (data.get("tracks") or {}).get("items", [])
+        items = [t for t in (data.get("tracks") or {}).get("items", []) if t and t.get("uri")]
+        if not want_artist or not want_name:
+            items = [t for t in items if t["name"].casefold() == name.casefold()
+                     and any(a["name"].casefold() == artist.casefold() for a in t.get("artists", []))]
         for t in items:
             artists = [norm(a["name"]) for a in t.get("artists", [])]
             if want_artist in artists and norm(t["name"]) == want_name:
-                uri = t["uri"]
+                result = {"uri": t["uri"], "cover": _cover(t)}
                 break
-        if not uri:
+        if not result:
             for t in items:  # looser: right artist, name starts the same
                 artists = [norm(a["name"]) for a in t.get("artists", [])]
                 if want_artist in artists and norm(t["name"]).startswith(want_name[:12]):
-                    uri = t["uri"]
+                    result = {"uri": t["uri"]}
                     break
-        self.cache.set(key, uri)
-        return uri or None
+        self.cache.set(key, result)
+        return result
 
     # ---- playlists -------------------------------------------------------
     def create_playlist(self, name: str, description: str = "", public: bool = False) -> dict:
@@ -143,9 +154,14 @@ class SpotifyClient:
             self._request("POST", f"/playlists/{playlist_id}/items", json={"uris": uris[i : i + 100]})
 
 
+def _cover(t: dict) -> str | None:
+    images = (t.get("album") or {}).get("images") or []
+    return next((i["url"] for i in images if i and i.get("url")), None)
+
+
 def _to_track(t: dict) -> Track:
     artist = t["artists"][0]["name"] if t.get("artists") else ""
-    return Track(name=t["name"], artist=artist, spotify_uri=t.get("uri"))
+    return Track(name=t["name"], artist=artist, spotify_uri=t.get("uri"), image_url=_cover(t))
 
 
 def _json_or_none(resp: httpx.Response) -> dict | None:

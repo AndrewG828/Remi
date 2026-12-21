@@ -39,6 +39,9 @@ def handler(req: httpx.Request) -> httpx.Response:
 
 
 class FakeSpotify:
+    def cover_art(self, name, artist):
+        return "https://img.test/spotify.jpg"
+
     def __init__(self):
         self.created = []
 
@@ -166,6 +169,18 @@ def test_taste_view(env):
     assert t["artists"][0]["name"] == "Drake" and t["artists"][0]["weight"] == 1.0
     assert t["tracks"][0]["name"] == "Fireworks" and t["tracks"][0]["image_url"]
     assert t["genres"][0]["genre"] == "rap/hip hop"
+    assert t["tracks"][0]["image_url"] == "https://img.test/Fireworks.jpg"
+    assert t["tracks"][1]["image_url"] == "https://img.test/spotify.jpg"
+    assert not t["tracks"][1]["has_preview"]
+
+
+def test_artwork_failure_keeps_tracks(env, monkeypatch):
+    def offline(*args):
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(env[2], "cover_art", offline)
+    tracks = env[0].get("/api/taste").json()["tracks"]
+    assert tracks[1]["name"] == "2AM" and not tracks[1]["image_url"]
 
 
 def test_preview_redirects_to_fresh_url(env):

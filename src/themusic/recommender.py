@@ -196,7 +196,9 @@ class Recommender:
         for track in seed_tracks:
             add(track, "spotify")
             if track.key in pool:
-                pool[track.key].track.spotify_uri = track.spotify_uri
+                match = pool[track.key].track
+                match.spotify_uri = track.spotify_uri
+                match.image_url = match.image_url or track.image_url
 
         for tag in intent.moods + intent.genres:
             for t in self.catalog.tag_top_tracks(tag, limit=cfg.tag_tracks):
