@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, LoaderCircle, RotateCcw } from "lucide-react";
 import { runJob, type Intent, type PlaylistResult, type Status, type Track } from "./api";
 import { PlaylistEditor } from "./PlaylistEditor";
@@ -67,6 +67,17 @@ export function IntentChips({ intent }: { intent: Intent }) {
   );
 }
 
+function useNarrow(query = "(max-width: 600px)") {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setNarrow(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [query]);
+  return narrow;
+}
+
 export function Create({
   state,
   setState,
@@ -89,6 +100,15 @@ export function Create({
     },
     [],
   );
+
+  const narrow = useNarrow();
+  // Grow the prompt box with its content so long prompts never scroll inside it.
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [state.prompt, narrow]);
 
   const set = (patch: Partial<CreateState>) => setState((s) => ({ ...s, ...patch }));
 
@@ -142,7 +162,7 @@ export function Create({
             ref={input}
             rows={2}
             value={state.prompt}
-            placeholder="Artists, a mood, a moment. Try “Don Toliver and Drake vibes, late night”"
+            placeholder={narrow ? "Artists, a mood, a moment" : "Artists, a mood, a moment. Try “Don Toliver and Drake vibes, late night”"}
             onChange={(e) => set({ prompt: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {

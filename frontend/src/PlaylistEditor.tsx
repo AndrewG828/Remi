@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronUp,
@@ -104,6 +104,41 @@ function PlayButton({ t, queue, className = "" }: { t: Track; queue: Track[]; cl
   );
 }
 
+/** Playlist name: wraps instead of clipping, grows with its content, Enter commits. */
+function TitleInput({ value, onChange }: { value: string; onChange: (s: string) => void }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const fit = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  };
+  useLayoutEffect(fit, [value]);
+  useLayoutEffect(() => {
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
+  return (
+    <textarea
+      id="playlist-title"
+      ref={ref}
+      rows={1}
+      className="editor__title"
+      value={value}
+      onChange={(e) => onChange(e.target.value.replace(/\n/g, " "))}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+      maxLength={100}
+      spellCheck={false}
+      data-testid="input-playlist-title"
+    />
+  );
+}
+
 interface Props {
   tracks: Track[];
   setTracks: (t: Track[]) => void;
@@ -186,14 +221,7 @@ export function PlaylistEditor({ tracks, setTracks, title, setTitle, description
           <label className="sr-only" htmlFor="playlist-title">
             Playlist name
           </label>
-          <input
-            id="playlist-title"
-            className="editor__title"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            maxLength={100}
-            data-testid="input-playlist-title"
-          />
+          <TitleInput value={title} onChange={setTitle} />
           <p className="editor__meta" data-testid="text-playlist-meta">
             {tracks.length} songs · {stats.fresh} new to you · {stats.artists} artists
           </p>
@@ -342,16 +370,6 @@ export function PlaylistEditor({ tracks, setTracks, title, setTitle, description
                 </div>
                 <div className="track__actions">
                   <button
-                    className={`icon-btn ${open === t.key ? "icon-btn--on" : ""}`}
-                    onClick={() => setOpen(open === t.key ? null : t.key)}
-                    aria-expanded={open === t.key}
-                    aria-label={`Why ${t.name}?`}
-                    title="Why this song?"
-                    data-testid={`button-why-${i}`}
-                  >
-                    <Info size={16} />
-                  </button>
-                  <button
                     className="icon-btn track__move"
                     onClick={() => move(i, i - 1)}
                     disabled={i === 0}
@@ -372,6 +390,16 @@ export function PlaylistEditor({ tracks, setTracks, title, setTitle, description
                     <ChevronDown size={16} />
                   </button>
                   <button
+                    className={`icon-btn ${open === t.key ? "icon-btn--on" : ""}`}
+                    onClick={() => setOpen(open === t.key ? null : t.key)}
+                    aria-expanded={open === t.key}
+                    aria-label={`Why ${t.name}?`}
+                    title="Why this song?"
+                    data-testid={`button-why-${i}`}
+                  >
+                    <Info size={16} />
+                  </button>
+                  <button
                     className="icon-btn"
                     onClick={() => remove(t.key)}
                     aria-label={`Remove ${t.name}`}
@@ -382,7 +410,29 @@ export function PlaylistEditor({ tracks, setTracks, title, setTitle, description
                   </button>
                 </div>
               </div>
-              {open === t.key && <Why t={t} />}
+              {open === t.key && (
+                <>
+                  <Why t={t} />
+                  <div className="track__touch-actions">
+                    <button
+                      className="btn btn--ghost btn--sm"
+                      onClick={() => move(i, i - 1)}
+                      disabled={i === 0}
+                      data-testid={`button-touch-up-${i}`}
+                    >
+                      <ChevronUp size={14} /> Move up
+                    </button>
+                    <button
+                      className="btn btn--ghost btn--sm"
+                      onClick={() => move(i, i + 1)}
+                      disabled={i === tracks.length - 1}
+                      data-testid={`button-touch-down-${i}`}
+                    >
+                      <ChevronDown size={14} /> Move down
+                    </button>
+                  </div>
+                </>
+              )}
             </li>
           ))}
         </ol>

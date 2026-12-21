@@ -8,7 +8,7 @@
   --line-strong: rgba(255, 236, 214, 0.16);
   --text: #f3eee7;
   --text-muted: #aaa196;
-  --text-faint: #7a7268;
+  --text-faint: #8f867b; /* >= 4.5:1 on every surface */
   --accent: #f2a65a;
   --accent-hover: #f6b877;
   --accent-ink: #1d1206;
@@ -548,6 +548,7 @@ h3 {
 }
 .ichip {
   display: inline-flex;
+  white-space: nowrap;
   align-items: center;
   gap: 6px;
   height: 30px;
@@ -815,7 +816,10 @@ h3 {
   border-bottom: 1px dashed transparent;
   padding: 2px 0;
   outline: none;
-  text-overflow: ellipsis;
+  display: block;
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .editor__title:hover {
   border-bottom-color: var(--line-strong);
@@ -1062,17 +1066,28 @@ h3 {
   align-items: center;
   gap: 0;
 }
-.track__move {
+.track__move,
+.track__move:disabled {
   opacity: 0;
 }
 .track:hover .track__move,
 .track__move:focus-visible {
   opacity: 1;
 }
+.track:hover .track__move:disabled {
+  opacity: 0.35;
+}
+/* Touch-only reorder controls, shown inside an expanded row. */
+.track__touch-actions {
+  display: none;
+  gap: 8px;
+  margin: -2px 8px 12px 136px;
+}
 
 /* ---- why panel -------------------------------------------------------- */
 .why {
-  margin: 0 8px 10px 108px;
+  /* line up with the track title column: 6px pad + 16 + 24 + 48 + 3 x 14px gaps */
+  margin: 0 8px 10px 136px;
   padding: 14px 16px;
   border-radius: var(--r-md);
   background: var(--surface-2);
@@ -1460,6 +1475,56 @@ h3 {
   text-align: right;
 }
 
+/* ---- mobile header (account entry when the sidebar becomes a tab bar) -- */
+.mobile-top {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 1080px;
+  margin: 0 auto 20px;
+}
+.mobile-err {
+  max-width: 1080px;
+  margin: -8px auto 16px;
+  color: var(--error);
+  font-size: 13px;
+}
+.me--compact {
+  padding: 4px 12px 4px 4px;
+  border-radius: 999px;
+  font-size: 14px;
+  min-width: 0;
+}
+.mobile-err:empty {
+  display: none;
+}
+
+/* ---- touch: no hover, so surface controls that otherwise appear on hover */
+@media (hover: none) {
+  .play-overlay {
+    opacity: 1;
+    background: rgba(10, 8, 6, 0.32);
+  }
+  .play-overlay svg {
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6));
+  }
+  .track__grip {
+    visibility: hidden;
+  }
+  .track__move {
+    display: none;
+  }
+  .track__touch-actions {
+    display: flex;
+  }
+  .card__remove,
+  .artist__go {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 /* ---- responsive ------------------------------------------------------- */
 @media (max-width: 1100px) {
   .track__main {
@@ -1524,6 +1589,10 @@ h3 {
   .mobile-top {
     display: flex;
   }
+  .mobile-top .brand {
+    display: flex;
+    padding: 0;
+  }
   .editor__head {
     flex-direction: column;
     align-items: stretch;
@@ -1562,11 +1631,26 @@ h3 {
   .track__move {
     display: none;
   }
-  .play-overlay {
-    opacity: 0;
-  }
   .why {
     margin: 0 4px 10px;
+  }
+  .track__touch-actions {
+    display: flex;
+    margin: -2px 4px 12px;
+  }
+  .chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 0 -16px;
+    padding: 0 16px;
+    scroll-padding: 0 16px;
+  }
+  .chips::-webkit-scrollbar {
+    display: none;
+  }
+  .chip {
+    flex: none;
   }
   .controls {
     gap: 20px;
@@ -1591,14 +1675,3 @@ h3 {
   }
 }
 
-/* mobile header with account */
-.mobile-top {
-  display: none;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 18px;
-}
-.mobile-top .brand {
-  display: flex;
-  padding: 0;
-}

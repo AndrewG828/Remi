@@ -137,6 +137,29 @@ export function App() {
       </aside>
 
       <main id="main" tabIndex={-1} className="main">
+        <header className="mobile-top">
+          <div className="brand" aria-label="The Music">
+            <span className="brand__dot" aria-hidden />
+            The Music
+          </div>
+          {status?.user ? (
+            <div className="me me--compact" data-testid="text-user-mobile">
+              <Cover src={status.user.image} alt="" size={28} round />
+              <span className="me__name">{status.user.name}</span>
+            </div>
+          ) : status ? (
+            <button
+              className="btn btn--primary btn--sm"
+              onClick={login}
+              disabled={loggingIn || !status.spotify_configured}
+              data-testid="button-login-mobile"
+            >
+              {loggingIn ? <LoaderCircle size={14} className="spin" /> : null}
+              {loggingIn ? "Waiting" : "Connect Spotify"}
+            </button>
+          ) : null}
+        </header>
+        {loginError && <p className="mobile-err" role="alert">{loginError}</p>}
         {statusError && (
           <div className="error-note" role="alert">
             Can't reach the local server ({statusError}). Is <code>themusic serve</code> running?
