@@ -85,6 +85,27 @@ class SpotifyClient:
         return [_to_track(i["track"]) for i in self._paged("/me/tracks", max_items=max_items)]
 
     # ---- catalog ---------------------------------------------------------
+    def artist_tracks(self, artist: str) -> list[Track]:
+        """Search, not the restricted top-tracks endpoint. Never trust a fuzzy hit."""
+        name = artist.strip().casefold()
+        if not name or '"' in name:
+            return []
+        key = f"sp:artist-tracks:{name}"
+        rows = self.cache.get(key)
+        if rows is None:
+            data = self._request("GET", "/search", params={
+                "q": f'artist:"{artist}"', "type": "track", "limit": 10,
+            })
+            rows = []
+            for item in (data.get("tracks") or {}).get("items", []):
+                if not item or not item.get("artists") or not item.get("uri"):
+                    continue
+                primary = item["artists"][0]["name"]
+                if primary.casefold() == name:
+                    rows.append(dict(name=item["name"], artist=primary, spotify_uri=item["uri"]))
+            self.cache.set(key, rows)
+        return [Track(**row) for row in rows]
+
     def find_track(self, name: str, artist: str) -> str | None:
         """Resolve (name, artist) to a Spotify URI via search. Cached."""
         key = f"sp:find:{norm(artist)}::{norm(name)}"

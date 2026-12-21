@@ -49,6 +49,14 @@ def dz():
     return Deezer(transport=httpx.MockTransport(handler), min_interval=0)
 
 
+def test_exact_artist_does_not_need_five_thousand_fans():
+    def small(req):
+        return httpx.Response(200, json={"data": [{"name": "jigitz", "nb_fan": 955}]})
+    catalog = Deezer(transport=httpx.MockTransport(small))
+    assert catalog.artist_exists("Jigitz") == "jigitz"
+    assert catalog.artist_exists("jig") is None
+
+
 def test_similar_artists_rank_to_score():
     sims = dz().similar_artists("Don Toliver")
     assert sims[0] == ("Drake", 1.0) and 0.4 <= sims[1][1] < 1.0

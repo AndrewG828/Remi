@@ -14,7 +14,7 @@ from pathlib import Path
 from ..embed import Embedder
 from ..history import TasteProfile
 from ..itemmodel import ItemModel, load_item_model
-from ..models import Candidate, Intent
+from ..models import Candidate, Intent, Track
 from ..recommender import Catalog, Recommender, Weights
 
 _lock = threading.Lock()
@@ -60,8 +60,9 @@ def build_recommender(catalog: Catalog, embedder: Embedder, taste: TasteProfile)
     return Recommender(catalog, embedder, taste, item_model=item_model())
 
 
-def playlist(catalog: Catalog, embedder: Embedder, taste: TasteProfile, intent: Intent) -> list[Candidate]:
-    return build_recommender(catalog, embedder, taste).playlist(intent)
+def playlist(catalog: Catalog, embedder: Embedder, taste: TasteProfile, intent: Intent,
+             seed_tracks: tuple[Track, ...] = ()) -> list[Candidate]:
+    return build_recommender(catalog, embedder, taste).playlist(intent, seed_tracks)
 
 
 def recommend(catalog: Catalog, embedder: Embedder, taste: TasteProfile, n: int) -> list[Candidate]:

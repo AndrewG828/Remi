@@ -12,7 +12,7 @@ from collections.abc import Callable
 
 import httpx
 
-from .models import Intent
+from .models import Intent, Track
 
 SYSTEM_PROMPT = """You turn music playlist requests into JSON. Return ONLY a JSON object with:
 - "seed_artists": list of real artist names explicitly mentioned or clearly implied (e.g. "OVO sound" -> ["Drake", "PARTYNEXTDOOR"]). Use correct spelling/capitalization.
@@ -106,6 +106,33 @@ FILLER = re.compile(
 )
 
 
+def spotify_seeds(parser, prompt: str, artists: dict[str, float], spotify) -> tuple[Intent, list[Track]]:
+    """Request-local lookups: Spotify history, live search, then the fallback catalog."""
+    known = {name.casefold(): name for name in artists}
+    found: dict[str, list[Track]] = {}
+
+    def tracks(name: str) -> list[Track]:
+        key = name.casefold()
+        if key not in found:
+            try:
+                found[key] = spotify.artist_tracks(name) if spotify else []
+            except (httpx.HTTPError, RuntimeError):
+                found[key] = []
+        return found[key]
+
+    def resolve(name: str) -> str | None:
+        if name.casefold() in known:
+            return known[name.casefold()]
+        hits = tracks(name)
+        return hits[0].artist if hits else parser.resolve(name)
+
+    if isinstance(parser, HeuristicIntentParser):
+        intent = HeuristicIntentParser(resolve).parse(prompt)
+    else:
+        intent = parser.parse(prompt)
+    return intent, [t for seed in intent.seed_artists for t in tracks(seed)]
+
+
 class HeuristicIntentParser:
     """No-LLM parser: keyword lexicons plus artist lookups for leftover phrases."""
 
@@ -140,6 +167,8 @@ class HeuristicIntentParser:
         # Whatever isn't a mood/genre/filler word may be an artist name; verify each
         # chunk with the resolver (Last.fm autocorrect fixes casing and spelling).
         leftovers = FILLER.sub(" ", text)
+        leftovers = re.sub(r"\b(new artists?|new|discover|deep cuts?|fresh|underground|"
+                           r"bangers?|my favorites?|my favourites?|mostly new)\b", " ", leftovers)
         for chunk in re.split(r",|\band\b|&|\+|/|\bx\b|\bor\b", leftovers, flags=re.I):
             chunk = re.sub(r"\s+", " ", chunk).strip(" .!?-'\"")
             if len(chunk) < 2:
@@ -156,4 +185,3 @@ class HeuristicIntentParser:
 
         return Intent(seed_artists=artists, moods=moods, genres=genres, energy=energy,
                       length=max(5, min(length, 100)), discovery=discovery, raw_prompt=prompt)
-

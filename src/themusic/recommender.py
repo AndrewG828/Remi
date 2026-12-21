@@ -119,8 +119,12 @@ class Recommender:
         return self.item_model.name if self.item_model is not None else "heuristic"
 
     # ---- public ----------------------------------------------------------
-    def playlist(self, intent: Intent) -> list[Candidate]:
-        cands, seed_sim, taste_aff = self._generate(intent)
+    def playlist(self, intent: Intent, seed_tracks: tuple[Track, ...] = ()) -> list[Candidate]:
+        if (not (intent.seed_artists or intent.moods or intent.genres or intent.energy)
+                and re.search(r"\S+\s+vibes?\s*[.!?]*$", intent.raw_prompt, re.I)
+                and not re.search(r"\b(my|new|favorites?|discover)\b", intent.raw_prompt, re.I)):
+            raise ValueError("Could not match this vibe. Check the artist spelling or add a genre.")
+        cands, seed_sim, taste_aff = self._generate(intent, seed_tracks)
         self._tag(cands)
         self._score(cands, intent, seed_sim, taste_aff)
         self._apply_emb(cands, intent, seed_sim, taste_aff)
@@ -142,7 +146,7 @@ class Recommender:
         return sequence(cands, n, self.embedder, set())
 
     # ---- stage 1: candidates --------------------------------------------
-    def _generate(self, intent: Intent):
+    def _generate(self, intent: Intent, seed_tracks: tuple[Track, ...] = ()):
         cfg = self.cfg
         excluded = {norm(a) for a in intent.exclude_artists}
         pool: dict[str, Candidate] = {}
@@ -188,6 +192,11 @@ class Recommender:
         for k, _ in artists[: cfg.max_artists]:
             for t in self.catalog.artist_top_tracks(names.get(k, k), limit=cfg.tracks_per_artist):
                 add(t, "artist")
+
+        for track in seed_tracks:
+            add(track, "spotify")
+            if track.key in pool:
+                pool[track.key].track.spotify_uri = track.spotify_uri
 
         for tag in intent.moods + intent.genres:
             for t in self.catalog.tag_top_tracks(tag, limit=cfg.tag_tracks):
@@ -328,6 +337,9 @@ class Recommender:
         return out
 
     def _emb_mix(self, intent: Intent, parts: dict[str, np.ndarray]) -> np.ndarray | None:
+        if intent.seed_artists and "seed" not in parts:
+            # A niche artist may not be in training. Don't substitute unrelated favorites.
+            return None
         e = self.cfg.emb
         mix = {"seed": e.seed_mix, "tag": e.tag_mix, "taste": e.taste_mix}
         if not intent.seed_artists:  # mood-only: the mood and your taste share the seed's role

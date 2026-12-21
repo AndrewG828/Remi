@@ -11,7 +11,7 @@ from .config import Settings, load_settings
 from .deezer import Deezer
 from .embed import make_embedder
 from .history import TasteProfile, build_from_spotify, merge_streaming_export
-from .intent import HeuristicIntentParser, LLMIntentParser
+from .intent import HeuristicIntentParser, LLMIntentParser, spotify_seeds
 from .lastfm import LastFM
 from .models import Candidate
 from .recommender import make_recommender
@@ -119,15 +119,17 @@ def playlist(
         if s.llm_api_key and s.llm_model else HeuristicIntentParser(catalog.artist_exists)
     )
     with console.status("Understanding your prompt..."):
-        intent = parser.parse(prompt)
+        taste_profile = _taste(s)
+        client = _spotify(s, cache) if s.spotify_client_id and s.token_path.exists() else None
+        intent, seeds = spotify_seeds(parser, prompt, taste_profile.artist_weights, client)
     if length:
         intent.length = length
     console.print(f"[dim]Seeds: {intent.seed_artists or '-'} | moods: {intent.moods or '-'} | "
                   f"genres: {intent.genres or '-'} | energy: {intent.energy or '-'} | "
                   f"{intent.length} songs[/dim]")
-    rec = _recommender(s, catalog, _taste(s), engine)
+    rec = _recommender(s, catalog, taste_profile, engine)
     with console.status("Finding and ranking songs (first run is slower while caches fill)..."):
-        tracks = rec.playlist(intent)
+        tracks = rec.playlist(intent, tuple(seeds))
     _show(tracks, explain)
     if save:
         _save(s, cache, intent.title or prompt[:60], f"The Music: {prompt}", tracks, public)

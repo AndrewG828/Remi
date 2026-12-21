@@ -47,10 +47,14 @@ numbers so the math is easy to follow. Real models use 64 numbers per song inste
 
 - **Spotify** provides your listening history (top tracks and artists, recent plays, saved songs, and
   optionally your full streaming export). That becomes your taste profile. Spotify is also where
-  generated playlists get saved.
-- **Deezer** provides everything else: track and artist metadata, popularity, related artists,
+  generated playlists get saved. For artist prompts, the default parser checks your synced
+  artists first, then searches Spotify for tracks with an exact primary artist match when
+  signed in. Those tracks join the candidate pool, not necessarily the final playlist.
+- **Deezer** provides additional track and artist metadata, popularity, related artists,
   album genres, and about 3,200 public playlists (`themusic collect`) that the models learn from.
-  Its API is free and needs no account.
+  Its API is free and needs no account. An exact artist name no longer needs a minimum fan count.
+  If none of the requested artists have learned vectors, the app skips the learned similarity
+  score instead of substituting your general listening preferences.
 
 Why not Spotify for all of it? In Nov 2024 Spotify closed `/recommendations`, audio features and
 related artists to new apps. Last.fm API keys now need a paid Pro plan, so Last.fm is optional only.

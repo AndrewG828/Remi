@@ -11,6 +11,34 @@ def _client(handler):
     return SpotifyClient(lambda: "tok", transport=httpx.MockTransport(handler))
 
 
+def test_seed_search_only_accepts_exact_primary_and_caches():
+    from themusic.intent import HeuristicIntentParser, spotify_seeds
+
+    calls = []
+
+    def search(req):
+        calls.append(req.url.path)
+        assert req.url.params["q"] == 'artist:"jigitz"'
+        rows = [{"name": "car crash", "artists": [{"name": a}], "uri": "spotify:track:1"}
+                for a in ["jigitz", "jigitz tribute", "Another artist"]]
+        return httpx.Response(200, json={"tracks": {"items": rows}})
+
+    sp = _client(search)
+    for history in [{}, {"jigitz": 2.0}]:
+        intent, tracks = spotify_seeds(HeuristicIntentParser(), "Jigitz vibes", history, sp)
+        assert intent.seed_artists == ["jigitz"]
+        assert [t.artist for t in tracks] == ["jigitz"]
+    assert calls == ["/v1/search"]
+
+
+def test_seed_survives_spotify_outage():
+    from themusic.intent import HeuristicIntentParser, spotify_seeds
+
+    sp = _client(lambda _: httpx.Response(503))
+    intent, tracks = spotify_seeds(HeuristicIntentParser(), "Jigitz vibes", {"jigitz": 1}, sp)
+    assert intent.seed_artists == ["jigitz"] and not tracks
+
+
 def test_find_track_matches_artist_and_title():
     calls = []
 

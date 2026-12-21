@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from ..history import build_from_spotify
+from ..intent import spotify_seeds
 from ..models import Candidate, Intent, Track, norm
 from . import engine
 from .jobs import Job, JobManager
@@ -193,9 +194,13 @@ def create_app(services: Services, jobs: JobManager | None = None,
                           "synced_at": services.history_mtime()}}
 
     # ---- intent ------------------------------------------------------------
+    def parse_prompt(prompt, taste):
+        client = services.spotify() if services.auth and services.logged_in() else None
+        return spotify_seeds(services.parser, prompt, taste.artist_weights, client)
+
     @app.post("/api/intent")
     def intent(body: PromptIn) -> dict:
-        i = services.parser.parse(body.prompt)
+        i, _ = parse_prompt(body.prompt, services.taste())
         if body.length:
             i.length = body.length
         if body.discovery is not None:
@@ -207,16 +212,16 @@ def create_app(services: Services, jobs: JobManager | None = None,
     def playlist(body: PromptIn) -> dict:
         def run(job: Job) -> dict:
             job.update(0.02, "Understanding your prompt")
-            i = services.parser.parse(body.prompt)
+            taste = services.taste()
+            i, tracks = parse_prompt(body.prompt, taste)
             if body.length:
                 i.length = body.length
             if body.discovery is not None:
                 i.discovery = body.discovery
             job.meta["intent"] = intent_json(i)
-            taste = services.taste()
             job.update(0.05, "Loading the ranking model")
             cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
-            cands = engine.playlist(cat, services.embedder, taste, i)
+            cands = engine.playlist(cat, services.embedder, taste, i, tuple(tracks))
             return {"intent": intent_json(i),
                     "tracks": candidates_json(cands, i.discovery, True, taste, job)}
 

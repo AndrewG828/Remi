@@ -52,6 +52,21 @@ def test_engine_property_and_default_weights():
     assert rec.cfg.weights == Weights.with_model() and rec.cfg.weights.pop == 0
 
 
+def test_missing_seed_vector_does_not_fill_playlist_with_unrelated_history():
+    rec = Recommender(fake_lastfm(), HashingEmbedder(), _taste(), item_model=_model())
+    seed = Track("car crash", "jigitz", spotify_uri="spotify:track:test")
+    out = rec.playlist(Intent(seed_artists=["jigitz"], discovery=1), (seed,))
+    assert [c.track.spotify_uri for c in out] == [seed.spotify_uri]
+
+
+def test_unrecognized_artist_vibes_does_not_silently_become_for_you():
+    import pytest
+
+    rec = Recommender(fake_lastfm(), HashingEmbedder(), _taste())
+    with pytest.raises(ValueError, match="artist spelling"):
+        rec.playlist(Intent(raw_prompt="zzzunknown vibes", discovery=1))
+
+
 def test_without_model_scores_match_m1():
     intent = Intent(moods=["late night"], length=8)
     a = Recommender(fake_lastfm(), HashingEmbedder(), _taste()).playlist(intent)

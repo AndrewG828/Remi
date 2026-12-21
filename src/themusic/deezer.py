@@ -70,6 +70,8 @@ class Deezer:
 
     def artist_exists(self, name: str, min_fans: int = 5000) -> str | None:
         a = self._artist(name)
+        if a and a["name"].casefold() == name.casefold():
+            return a["name"]
         return a["name"] if a and a.get("nb_fan", 0) >= min_fans else None
 
     def similar_artists(self, artist: str, limit: int = 20) -> list[tuple[str, float]]:
