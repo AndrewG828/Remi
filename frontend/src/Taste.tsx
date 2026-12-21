@@ -72,7 +72,7 @@ export function Taste({
               <RefreshCw size={16} className={sync ? "spin" : ""} /> {sync ? "Syncing" : "Sync from Spotify"}
             </button>
           ) : (
-            <button className="btn btn--primary" onClick={onLogin} data-testid="button-taste-login">
+            <button className="btn btn--primary hide-narrow" onClick={onLogin} data-testid="button-taste-login">
               Connect Spotify
             </button>
           )}

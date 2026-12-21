@@ -1518,10 +1518,8 @@ h3 {
   .track__touch-actions {
     display: flex;
   }
-  .card__remove,
-  .artist__go {
+  .card__remove {
     opacity: 1;
-    transform: none;
   }
 }
 
@@ -1592,6 +1590,10 @@ h3 {
   .mobile-top .brand {
     display: flex;
     padding: 0;
+  }
+  /* the mobile header already offers Connect Spotify */
+  .hide-narrow {
+    display: none;
   }
   .editor__head {
     flex-direction: column;

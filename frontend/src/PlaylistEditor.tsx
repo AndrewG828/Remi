@@ -34,15 +34,22 @@ function sourceLabel(s: string): string {
 
 function Why({ t }: { t: Track }) {
   const c = t.contributions || {};
-  const pos = FEATURES.map((f) => ({ ...f, v: c[f.key] ?? 0 })).filter((f) => f.v > 0.005);
-  const neg = FEATURES.map((f) => ({ ...f, v: c[f.key] ?? 0 })).filter((f) => f.v < -0.005);
+  const pos = FEATURES.map((f) => ({ ...f, v: c[f.key] ?? 0 })).filter(
+    (f) => f.v > 0.005,
+  );
+  const neg = FEATURES.map((f) => ({ ...f, v: c[f.key] ?? 0 })).filter(
+    (f) => f.v < -0.005,
+  );
   const adjust = c.adjust ?? 0;
   const total = pos.reduce((a, f) => a + f.v, 0) || 1;
   return (
     <div className="why" data-testid={`panel-why-${t.key}`}>
       <div className="why__bar" aria-hidden>
         {pos.map((f) => (
-          <span key={f.key} style={{ width: `${(f.v / total) * 100}%`, background: f.color }} />
+          <span
+            key={f.key}
+            style={{ width: `${(f.v / total) * 100}%`, background: f.color }}
+          />
         ))}
       </div>
       <dl className="why__list">
@@ -79,13 +86,23 @@ function Why({ t }: { t: Track }) {
         </div>
       </dl>
       {t.sources && t.sources.length > 0 && (
-        <p className="why__sources">Found via {t.sources.map(sourceLabel).join(", ")}</p>
+        <p className="why__sources">
+          Found via {t.sources.map(sourceLabel).join(", ")}
+        </p>
       )}
     </div>
   );
 }
 
-function PlayButton({ t, queue, className = "" }: { t: Track; queue: Track[]; className?: string }) {
+function PlayButton({
+  t,
+  queue,
+  className = "",
+}: {
+  t: Track;
+  queue: Track[];
+  className?: string;
+}) {
   const { toggle, isCurrent, playing } = usePlayer();
   const active = isCurrent(t) && playing;
   if (!t.has_preview) return null;
@@ -105,7 +122,13 @@ function PlayButton({ t, queue, className = "" }: { t: Track; queue: Track[]; cl
 }
 
 /** Playlist name: wraps instead of clipping, grows with its content, Enter commits. */
-function TitleInput({ value, onChange }: { value: string; onChange: (s: string) => void }) {
+function TitleInput({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (s: string) => void;
+}) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const fit = () => {
     const el = ref.current;
@@ -150,13 +173,25 @@ interface Props {
   eyebrow: string;
 }
 
-export function PlaylistEditor({ tracks, setTracks, title, setTitle, description, status, onLogin, eyebrow }: Props) {
+export function PlaylistEditor({
+  tracks,
+  setTracks,
+  title,
+  setTitle,
+  description,
+  status,
+  onLogin,
+  eyebrow,
+}: Props) {
   const [view, setView] = useState<"list" | "grid">("list");
   const [open, setOpen] = useState<string | null>(null);
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [overKey, setOverKey] = useState<string | null>(null);
   const [isPublic, setPublic] = useState(false);
-  const [saving, setSaving] = useState<{ progress: number; message: string } | null>(null);
+  const [saving, setSaving] = useState<{
+    progress: number;
+    message: string;
+  } | null>(null);
   const [saved, setSaved] = useState<SaveResult | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const { toggle, current, playing } = usePlayer();
@@ -193,7 +228,11 @@ export function PlaylistEditor({ tracks, setTracks, title, setTitle, description
           name: title.trim() || "The Music",
           description,
           public: isPublic,
-          tracks: tracks.map(({ name, artist, spotify_uri }) => ({ name, artist, spotify_uri })),
+          tracks: tracks.map(({ name, artist, spotify_uri }) => ({
+            name,
+            artist,
+            spotify_uri,
+          })),
         },
         (j) => setSaving({ progress: j.progress, message: j.message }),
       );
@@ -211,7 +250,10 @@ export function PlaylistEditor({ tracks, setTracks, title, setTitle, description
   return (
     <section className="editor" aria-label="Playlist">
       <header className="editor__head">
-        <div className={`mosaic mosaic--${Math.min(covers.length, 4)}`} aria-hidden>
+        <div
+          className={`mosaic mosaic--${Math.min(covers.length, 4)}`}
+          aria-hidden
+        >
           {covers.map((t) => (
             <Cover key={t.key} src={t.image_url} alt="" />
           ))}
@@ -223,7 +265,8 @@ export function PlaylistEditor({ tracks, setTracks, title, setTitle, description
           </label>
           <TitleInput value={title} onChange={setTitle} />
           <p className="editor__meta" data-testid="text-playlist-meta">
-            {tracks.length} songs · {stats.fresh} new to you · {stats.artists} artists
+            {tracks.length} songs · {stats.fresh} new to you · {stats.artists}{" "}
+            artists
           </p>
           <div className="editor__actions">
             <button
@@ -250,20 +293,31 @@ export function PlaylistEditor({ tracks, setTracks, title, setTitle, description
                   {saving ? "Saving" : "Save to Spotify"}
                 </button>
                 <label className="switch" data-testid="toggle-public">
-                  <input type="checkbox" checked={isPublic} onChange={(e) => setPublic(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={isPublic}
+                    onChange={(e) => setPublic(e.target.checked)}
+                  />
                   <span className="switch__track" aria-hidden />
                   <span>Public</span>
                 </label>
               </>
             ) : (
-              <button className="btn btn--primary" onClick={onLogin} data-testid="button-connect-to-save">
+              <button
+                className="btn btn--primary"
+                onClick={onLogin}
+                data-testid="button-connect-to-save"
+              >
                 Connect Spotify to save
               </button>
             )}
             <div className="seg" role="group" aria-label="View">
               <button
                 className={view === "list" ? "on" : ""}
-                onClick={() => setView("list")}
+                onClick={() => {
+                  setView("list");
+                  setOpen(null);
+                }}
                 aria-label="List view"
                 aria-pressed={view === "list"}
                 data-testid="button-view-list"
@@ -272,7 +326,10 @@ export function PlaylistEditor({ tracks, setTracks, title, setTitle, description
               </button>
               <button
                 className={view === "grid" ? "on" : ""}
-                onClick={() => setView("grid")}
+                onClick={() => {
+                  setView("grid");
+                  setOpen(null);
+                }}
                 aria-label="Grid view"
                 aria-pressed={view === "grid"}
                 data-testid="button-view-grid"
@@ -293,11 +350,18 @@ export function PlaylistEditor({ tracks, setTracks, title, setTitle, description
             {saved.missing.length > 0 && (
               <span className="saved__missing">
                 {" "}
-                {saved.missing.length} couldn't be matched: {saved.missing.join("; ")}
+                {saved.missing.length} couldn't be matched:{" "}
+                {saved.missing.join("; ")}
               </span>
             )}
           </div>
-          <a className="btn btn--ghost btn--sm" href={saved.url} target="_blank" rel="noreferrer" data-testid="link-spotify-playlist">
+          <a
+            className="btn btn--ghost btn--sm"
+            href={saved.url}
+            target="_blank"
+            rel="noreferrer"
+            data-testid="link-spotify-playlist"
+          >
             Open in Spotify <ExternalLink size={14} />
           </a>
         </div>
@@ -351,7 +415,13 @@ export function PlaylistEditor({ tracks, setTracks, title, setTitle, description
                 <div className="track__text">
                   <div className="track__name">{t.name}</div>
                   <div className="track__artist">
-                    {t.known ? <span className="badge badge--known">In your library</span> : <span className="badge">New</span>}
+                    {t.known ? (
+                      <span className="badge badge--known">
+                        In your library
+                      </span>
+                    ) : (
+                      <span className="badge">New</span>
+                    )}
                     <span>{t.artist}</span>
                   </div>
                 </div>
@@ -362,10 +432,17 @@ export function PlaylistEditor({ tracks, setTracks, title, setTitle, description
                     </span>
                   ))}
                 </div>
-                <div className="track__score" title={`Score ${(t.score ?? 0).toFixed(2)}`}>
+                <div
+                  className="track__score"
+                  title={`Score ${(t.score ?? 0).toFixed(2)}`}
+                >
                   <span className="mono">{(t.score ?? 0).toFixed(2)}</span>
                   <span className="meter" aria-hidden>
-                    <span style={{ width: `${Math.max(4, ((t.score ?? 0) / maxScore) * 100)}%` }} />
+                    <span
+                      style={{
+                        width: `${Math.max(4, ((t.score ?? 0) / maxScore) * 100)}%`,
+                      }}
+                    />
                   </span>
                 </div>
                 <div className="track__actions">
@@ -439,18 +516,32 @@ export function PlaylistEditor({ tracks, setTracks, title, setTitle, description
       ) : (
         <ul className="grid" data-testid="grid-tracks">
           {tracks.map((t, i) => (
-            <li key={t.key} className={`card ${current?.key === t.key ? "card--current" : ""}`} data-testid={`card-track-${i}`}>
+            <li
+              key={t.key}
+              className={`card ${current?.key === t.key ? "card--current" : ""}`}
+              data-testid={`card-track-${i}`}
+            >
               <div className="card__art">
                 <Cover src={t.image_url} alt="" />
                 <PlayButton t={t} queue={tracks} className="play-overlay--lg" />
-                <button className="card__remove icon-btn" onClick={() => remove(t.key)} aria-label={`Remove ${t.name}`} data-testid={`button-card-remove-${i}`}>
+                <button
+                  className="card__remove icon-btn"
+                  onClick={() => remove(t.key)}
+                  aria-label={`Remove ${t.name}`}
+                  data-testid={`button-card-remove-${i}`}
+                >
                   <X size={14} />
                 </button>
                 {!t.known && <span className="card__new">New</span>}
               </div>
               <div className="card__name">{t.name}</div>
               <div className="card__artist">{t.artist}</div>
-              <button className="card__why" onClick={() => setOpen(open === t.key ? null : t.key)} aria-expanded={open === t.key} data-testid={`button-card-why-${i}`}>
+              <button
+                className="card__why"
+                onClick={() => setOpen(open === t.key ? null : t.key)}
+                aria-expanded={open === t.key}
+                data-testid={`button-card-why-${i}`}
+              >
                 <span className="mono">{(t.score ?? 0).toFixed(2)}</span> why?
               </button>
               {open === t.key && <Why t={t} />}
