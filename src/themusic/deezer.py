@@ -1,0 +1,132 @@
+"""Deezer public API catalog: related artists, top tracks, genres and mood playlists.
+
+Free and keyless (quota: 50 requests / 5 seconds). Replaces Last.fm, whose API
+now requires a paid Pro subscription.
+
+Vibe signal: instead of crowd tags, we search user-made Deezer playlists for the
+mood ("late night vibes") and treat membership in those playlists as a tag.
+A track that appears in many "late night" playlists *is* a late-night track
+according to thousands of listeners. That's collaborative tagging via co-occurrence.
+"""
+
+from __future__ import annotations
+
+import time
+from collections import Counter
+from typing import Any
+
+import httpx
+
+from .cache import Cache
+from .models import Track, norm
+
+API = "https://api.deezer.com"
+
+
+class Deezer:
+    def __init__(self, cache: Cache | None = None, transport: httpx.BaseTransport | None = None,
+                 min_interval: float = 0.11):
+        self.cache = cache or Cache()
+        self._http = httpx.Client(base_url=API, timeout=20, transport=transport)
+        self._min_interval = min_interval
+        self._last = 0.0
+        self._genres: dict[int, str] | None = None
+
+    def _get(self, path: str, **params: Any) -> dict:
+        key = "dz:" + path + "?" + "&".join(f"{k}={norm(str(v))}" for k, v in sorted(params.items()))
+        cached = self.cache.get(key)
+        if cached is not None:
+            return cached
+        for attempt in range(4):
+            wait = self._min_interval - (time.time() - self._last)
+            if wait > 0:
+                time.sleep(wait)
+            self._last = time.time()
+            resp = self._http.get(path, params=params)
+            resp.raise_for_status()
+            data = resp.json()
+            err = data.get("error") if isinstance(data, dict) else None
+            if err:
+                if err.get("code") == 4:  # quota exceeded: back off
+                    time.sleep(1.0 * (attempt + 1))
+                    continue
+                if err.get("code") == 800:  # no data
+                    data = {}
+                    break
+                raise RuntimeError(f"Deezer {path} failed: {err.get('message')}")
+            break
+        self.cache.set(key, data)
+        return data
+
+    # ---- artists ---------------------------------------------------------
+    def _artist(self, name: str) -> dict | None:
+        data = self._get("/search/artist", q=name, limit=5)
+        items = data.get("data", [])
+        want = norm(name)
+        for a in items:
+            if norm(a["name"]) == want:
+                return a
+        return items[0] if items and want in norm(items[0]["name"]) else None
+
+    def artist_exists(self, name: str, min_fans: int = 5000) -> str | None:
+        a = self._artist(name)
+        return a["name"] if a and a.get("nb_fan", 0) >= min_fans else None
+
+    def similar_artists(self, artist: str, limit: int = 20) -> list[tuple[str, float]]:
+        a = self._artist(artist)
+        if not a:
+            return []
+        rel = self._get(f"/artist/{a['id']}/related", limit=limit).get("data", [])
+        n = max(len(rel), 1)
+        # Deezer returns related artists ranked but unscored; turn rank into a 1.0 -> 0.4 score.
+        return [(r["name"], round(1.0 - 0.6 * i / n, 3)) for i, r in enumerate(rel[:limit])]
+
+    def artist_top_tracks(self, artist: str, limit: int = 10) -> list[Track]:
+        a = self._artist(artist)
+        if not a:
+            return []
+        rows = self._get(f"/artist/{a['id']}/top", limit=limit).get("data", [])
+        return [_track(r) for r in rows]
+
+    def artist_tags(self, artist: str, limit: int = 5) -> list[str]:
+        """Genres of the artist's recent albums (e.g. 'rap/hip hop', 'r&b')."""
+        a = self._artist(artist)
+        if not a:
+            return []
+        albums = self._get(f"/artist/{a['id']}/albums", limit=10).get("data", [])
+        genres = self._genre_names()
+        counts = Counter(genres[g] for al in albums if (g := al.get("genre_id")) in genres)
+        return [g for g, _ in counts.most_common(limit)]
+
+    def _genre_names(self) -> dict[int, str]:
+        if self._genres is None:
+            rows = self._get("/genre").get("data", [])
+            self._genres = {r["id"]: r["name"].lower() for r in rows if r["id"] != 0}
+        return self._genres
+
+    # ---- moods via playlists --------------------------------------------
+    def tag_top_tracks(self, tag: str, limit: int = 60, playlists: int = 5) -> list[Track]:
+        """Tracks that recur across user playlists matching the mood/genre phrase."""
+        found = self._get("/search/playlist", q=tag, limit=playlists * 2).get("data", [])
+        # Prefer playlists that actually have the phrase in the title and a decent size.
+        want = norm(tag)
+        found.sort(key=lambda p: (want not in norm(p.get("title", "")), -min(p.get("nb_tracks", 0), 300)))
+        counts: Counter[str] = Counter()
+        tracks: dict[str, Track] = {}
+        for p in found[:playlists]:
+            rows = self._get(f"/playlist/{p['id']}/tracks", limit=100).get("data", [])
+            for r in rows:
+                t = _track(r)
+                counts[t.key] += 1
+                tracks.setdefault(t.key, t)
+        # Rank by how many playlists agree, then by Deezer popularity.
+        ranked = sorted(tracks.values(), key=lambda t: (-counts[t.key], -t.listeners))
+        return ranked[:limit]
+
+    def track_tags(self, artist: str, track: str, limit: int = 12) -> list[str]:
+        return []  # Deezer has no per-track tags; mood tags come from playlist membership.
+
+
+def _track(r: dict) -> Track:
+    return Track(name=r.get("title_short") or r["title"], artist=r["artist"]["name"],
+                 listeners=int(r.get("rank", 0)))
