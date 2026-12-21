@@ -34,6 +34,8 @@ class Services:
     llm: bool = False
     _embedder: Embedder | None = field(default=None, repr=False)
     _me: dict | None = field(default=None, repr=False)
+    _me_error: tuple[str, float] | None = field(default=None, repr=False)
+    me_error_ttl: float = 60.0
 
     @property
     def embedder(self) -> Embedder:
@@ -42,12 +44,23 @@ class Services:
         return self._embedder
 
     def me(self) -> dict | None:
-        if self._me is None and self.logged_in():
+        """The Spotify profile, cached. Failures are cached briefly too, so a broken
+        token or a Spotify outage doesn't turn every /api/status poll into a request."""
+        if self._me is not None or not self.logged_in():
+            return self._me
+        if self._me_error and time.time() - self._me_error[1] < self.me_error_ttl:
+            raise RuntimeError(self._me_error[0])
+        try:
             self._me = self.spotify().me()
+        except Exception as e:
+            self._me_error = (str(e), time.time())
+            raise
+        self._me_error = None
         return self._me
 
     def forget_me(self) -> None:
         self._me = None
+        self._me_error = None
 
     def taste(self) -> TasteProfile:
         try:

@@ -160,7 +160,7 @@ def serve(
     console.print(f"[green]The Music is running at {url}[/green]  (Ctrl+C to stop)")
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
-    uvicorn.run(create_app(default_services()), host=host, port=port, log_level="warning")
+    uvicorn.run(create_app(default_services(), warm=True), host=host, port=port, log_level="warning")
 
 
 def _show(tracks: list[Candidate], explain: bool) -> None:

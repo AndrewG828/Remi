@@ -54,7 +54,9 @@ def track_json(t: Track) -> dict:
 
 
 def create_app(services: Services, jobs: JobManager | None = None,
-               static_dir: Path | None = STATIC_DIR) -> FastAPI:
+               static_dir: Path | None = STATIC_DIR, warm: bool = False) -> FastAPI:
+    """Build the app. `warm=True` precomputes the taste view in the background so the
+    first visit to "Your taste" doesn't wait on ~50 cold Deezer lookups."""
     app = FastAPI(title="The Music", docs_url="/api/docs", openapi_url="/api/openapi.json")
     jobs = jobs or JobManager()
     previews = PreviewCache()
@@ -131,9 +133,27 @@ def create_app(services: Services, jobs: JobManager | None = None,
                         "synced_at": services.history_mtime()},
         }
 
+    # The taste view is a pure function of the profile, but cold it costs ~50 Deezer
+    # lookups (~7s). It stays a plain GET rather than a job so it never queues behind a
+    # playlist on the single job worker; instead it's memoized per profile version and
+    # warmed at startup.
+    taste_memo: dict[tuple, dict] = {}
+    taste_lock = threading.Lock()
+
+    def taste_fingerprint(taste) -> tuple:
+        return (services.history_mtime(), len(taste.tracks), len(taste.artist_weights))
+
     @app.get("/api/taste")
     def taste_view(artists: int = 24, tracks: int = 20, genres: int = 12) -> dict:
         taste = services.taste()
+        key = (artists, tracks, genres, *taste_fingerprint(taste))
+        with taste_lock:  # one computation at a time; concurrent callers reuse it
+            if key not in taste_memo:
+                taste_memo.clear()
+                taste_memo[key] = compute_taste_view(taste, artists, tracks, genres)
+            return taste_memo[key]
+
+    def compute_taste_view(taste, artists: int, tracks: int, genres: int) -> dict:
         norm_w = taste.normalized_artists()
         info = getattr(services.catalog, "artist_info", None)
         top_artists = []
@@ -232,6 +252,8 @@ def create_app(services: Services, jobs: JobManager | None = None,
             saved = sp.saved_tracks()
             profile = build_from_spotify(top_tracks, top_artists, recent, saved)
             services.save_taste(profile)
+            with taste_lock:
+                taste_memo.clear()
             return {"tracks": len(profile.tracks), "artists": len(profile.artist_weights),
                     "top_artists": profile.top_artists(10)}
 
@@ -306,6 +328,15 @@ def create_app(services: Services, jobs: JobManager | None = None,
         threading.Thread(target=run, daemon=True).start()
         ready.wait(5)
         return dict(login_state)
+
+    if warm:
+        def warm_taste() -> None:
+            try:
+                taste_view()
+            except Exception:  # best-effort; the request path will retry
+                pass
+
+        threading.Thread(target=warm_taste, daemon=True, name="warm-taste").start()
 
     # ---- frontend ----------------------------------------------------------
     if static_dir and (static_dir / "index.html").exists():

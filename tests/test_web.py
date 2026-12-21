@@ -164,3 +164,35 @@ def test_preview_redirects_to_fresh_url(env):
 def test_validation_and_unknown_job(env):
     assert env[0].post("/api/playlist", json={"prompt": ""}).status_code == 422
     assert env[0].get("/api/jobs/nope").status_code == 404
+
+
+def test_status_caches_spotify_profile_errors_briefly(env):
+    client, _, sp, _ = env
+    services = client.app.state.services
+    calls = []
+
+    def broken_me():
+        calls.append(1)
+        raise RuntimeError("token revoked")
+
+    sp.me = broken_me
+    for _ in range(3):
+        s = client.get("/api/status").json()
+        assert s["user"] is None and s["user_error"] == "token revoked"
+    assert len(calls) == 1  # later polls reuse the cached failure
+    services.forget_me()  # e.g. after a fresh login
+    client.get("/api/status")
+    assert len(calls) == 2
+
+
+def test_taste_view_is_memoized_until_the_profile_changes(env):
+    client, _, _, store = env
+    services = client.app.state.services
+    calls = []
+    real = services.catalog.artist_tags
+    services.catalog.artist_tags = lambda *a, **k: calls.append(a) or real(*a, **k)
+    first = client.get("/api/taste").json()
+    n = len(calls)
+    assert n > 0 and client.get("/api/taste").json() == first and len(calls) == n
+    store["taste"].add(Track("Wish", "Trippie Redd"), 1.0)
+    assert client.get("/api/taste").json()["stats"]["tracks"] == 3 and len(calls) > n
