@@ -25,7 +25,7 @@ import numpy as np
 from .history import TasteProfile
 from .models import Track, norm
 
-ENGINES = ("item2vec", "als")
+ENGINES = ("als", "item2vec")  # "auto" picks the first trained one (ALS wins offline eval)
 
 
 def data_dir(home: Path) -> Path:
@@ -193,14 +193,62 @@ class ItemModel:
         n = np.linalg.norm(acc)
         return (acc / n).astype(np.float32) if n > 0 else None
 
+    def taste_anchors(self, taste: TasteProfile, max_anchors: int = 150,
+                      exclude: set[str] | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """Your history as (anchors, weights): one vector per known song, heaviest first.
+
+        Songs outside the vocabulary are represented by their artist's vector at
+        half weight. Used for multi-anchor scoring, which keeps each corner of a
+        varied taste instead of averaging it into one (drifting) direction.
+        """
+        exclude = exclude or set()
+        rows: list[tuple[float, np.ndarray]] = []
+        for k, w in taste.track_weights.items():
+            if w <= 0 or k in exclude:
+                continue
+            if k in self.index:
+                rows.append((w, self.vectors[self.index[k]]))
+            else:
+                t = taste.tracks.get(k)
+                if (v := self.vector(k, t.artist if t else None)) is not None:
+                    rows.append((0.5 * w, v))
+        rows.sort(key=lambda r: -r[0])
+        rows = rows[:max_anchors]
+        if not rows:
+            return np.zeros((0, self.dim), np.float32), np.zeros(0, np.float32)
+        return (np.stack([v for _, v in rows]).astype(np.float32),
+                np.array([w for w, _ in rows], np.float32))
+
+    def anchor_scores(self, anchors: np.ndarray, weights: np.ndarray | None = None, p: float = 3.0,
+                      targets: np.ndarray | None = None) -> np.ndarray:
+        """Multi-anchor similarity: sum_h w_h * max(0, cos(target, anchor_h))^p / sum_h w_h.
+
+        With p > 1 a song scores high when it is very close to *some* anchor,
+        rather than vaguely close to the average of all of them. `targets`
+        defaults to every song in the vocabulary.
+        """
+        t = self.vectors if targets is None else targets
+        a = np.atleast_2d(np.asarray(anchors, np.float32))
+        if a.shape[0] == 0 or t.shape[0] == 0:
+            return np.zeros(t.shape[0], np.float32)
+        w = np.ones(a.shape[0], np.float32) if weights is None else np.asarray(weights, np.float32)
+        sims = np.maximum(t @ a.T, 0.0) ** p
+        return (sims @ w / max(float(w.sum()), 1e-9)).astype(np.float32)
+
     def track(self, i: int) -> Track:
         title, artist, rank = self.meta[i]
         return Track(name=title, artist=artist, listeners=int(rank))
 
     def neighbors(self, query: np.ndarray, k: int = 100, exclude: set[str] | None = None,
-                  exclude_artists: set[str] | None = None, min_count: int = 1) -> list[tuple[Track, float]]:
-        """Top-k songs by cosine similarity to `query` (a unit vector)."""
-        sims = self.vectors @ query
+                  exclude_artists: set[str] | None = None, min_count: int = 1,
+                  weights: np.ndarray | None = None, p: float = 3.0) -> list[tuple[Track, float]]:
+        """Top-k songs by similarity to `query`.
+
+        `query` is a unit vector (cosine) or an (h, d) stack of anchors, in which
+        case songs are ranked by `anchor_scores(query, weights, p)`.
+        """
+        q = np.asarray(query, np.float32)
+        sims = self.vectors @ q if q.ndim == 1 else self.anchor_scores(q, weights, p)
         if min_count > 1:
             sims = np.where(self.counts >= min_count, sims, -np.inf)
         order = np.argsort(-sims)
@@ -223,10 +271,12 @@ class ItemModel:
         directory.mkdir(parents=True, exist_ok=True)
         akeys = sorted(self.artist_vectors)
         tkeys = sorted(self.tag_vectors)
+        def stack(d: dict[str, np.ndarray], ks: list[str]) -> np.ndarray:
+            return np.array([d[k] for k in ks], np.float32).reshape(-1, self.dim)
+
         np.savez_compressed(
             directory / "vectors.npz", vectors=self.vectors, counts=self.counts,
-            artist_vectors=np.array([self.artist_vectors[a] for a in akeys], np.float32).reshape(-1, self.dim),
-            tag_vectors=np.array([self.tag_vectors[t] for t in tkeys], np.float32).reshape(-1, self.dim),
+            artist_vectors=stack(self.artist_vectors, akeys), tag_vectors=stack(self.tag_vectors, tkeys),
         )
         (directory / "meta.json").write_text(json.dumps({
             "name": self.name, "keys": self.keys, "meta": self.meta, "artists": akeys, "tags": tkeys,

@@ -65,7 +65,8 @@ def read_playlists(path: Path) -> list[Playlist]:
     return out
 
 
-def history_sequences(taste: TasteProfile, chunk: int = 50, exclude: set[str] | None = None) -> list[Playlist]:
+def history_sequences(taste: TasteProfile, chunk: int = 50,
+                      exclude: set[str] | None = None) -> list[Playlist]:
     """Your own listening as pseudo-playlists.
 
     The synced profile keeps tracks in insertion order (short-term top tracks,
@@ -173,7 +174,8 @@ class PlaylistCollector:
             for qi, q in enumerate(queries):
                 if len(have) >= max_playlists:
                     break
-                todo = [p for p in self.search(q) if str(p["id"]) not in have and str(p["id"]) not in seen_bad]
+                skip = have | seen_bad
+                todo = [p for p in self.search(q) if str(p["id"]) not in skip]
                 todo = todo[: max_playlists - len(have)]
                 for p, tracks in zip(todo, pool.map(lambda p: self.tracks(str(p["id"])), todo), strict=True):
                     pid = str(p["id"])

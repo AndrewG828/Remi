@@ -4,16 +4,22 @@ Two tasks, both scored with recall@K and NDCG@K over the full song vocabulary:
 
 1. Playlist continuation. Hold out ~10% of collected playlists. For each,
    show the model a random half and rank every other song; the hidden half is
-   the ground truth. Half of the held-out playlists ("val") tune the hybrid
-   ranker's weights, the other half ("test") are reported.
-2. User-level. Hide your short-term top tracks (the first ones the synced
-   profile recorded) and predict them from the rest of your history, excluding
-   songs you already know.
+   the ground truth. Half of the held-out playlists ("val") tune the
+   multi-anchor exponent and the hybrid weights, the other half ("test") are
+   reported.
+2. User-level. 5 folds: each hides a random 20% of your profile's songs and
+   predicts them from the other 80% (models are retrained per fold so the
+   hidden songs never appear in the history pseudo-playlists). Reported twice:
+   all hidden songs, and "new artists" only, where songs by your top artists
+   are removed from both the hidden set and the ranking, i.e. can it find
+   songs you like by artists you don't already play the most?
 
-Engines: popularity, the M1 signals (artist affinity + popularity: the parts of
-the M1 ranker that don't need prompt text or live related-artist lookups),
-implicit ALS, item2vec, and the hybrid (item2vec + artist affinity + a little
-popularity) that the Recommender uses when a model is trained.
+Engines: popularity; the M1 signals (artist affinity + popularity: the parts
+of the M1 ranker that don't need prompt text or live related-artist lookups);
+implicit ALS with fold-in; ALS and item2vec item vectors with *multi-anchor*
+scoring (what the Recommender uses); the item2vec centroid (the first M2 try);
+and the hybrid (multi-anchor similarity + artist affinity + popularity) with
+weights tuned on validation playlists.
 """
 
 from __future__ import annotations
@@ -23,7 +29,7 @@ import math
 import random
 from collections import defaultdict
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 import numpy as np
 
@@ -32,10 +38,17 @@ from .collect import Playlist, history_sequences
 from .history import TasteProfile
 from .item2vec import Item2VecConfig, train_item2vec
 from .itemmodel import ItemModel, artist_of
+from .models import norm
 
 M1_TASTE, M1_POP = 0.6, 0.15  # the M1 Weights.taste / Weights.pop
-ENGINES_ORDER = ["popularity", "m1_taste_pop", "als", "item2vec", "hybrid"]
+ENGINES_ORDER = ["popularity", "m1_taste_pop", "als", "als_knn", "item2vec", "item2vec_knn", "hybrid"]
+ENGINE_LABELS = {
+    "popularity": "popularity", "m1_taste_pop": "M1 taste + popularity", "als": "ALS (fold-in)",
+    "als_knn": "ALS multi-anchor", "item2vec": "item2vec centroid", "item2vec_knn": "item2vec multi-anchor",
+    "hybrid": "hybrid (tuned)",
+}
 METRIC_COLS = ("recall@10", "ndcg@10", "recall@50", "ndcg@50")
+P_GRID = (1.0, 2.0, 3.0, 5.0)
 
 
 @dataclass
@@ -43,7 +56,8 @@ class EvalConfig:
     test_frac: float = 0.1
     max_test: int = 600
     hide_frac: float = 0.5
-    holdout: int = 50  # user-level: number of short-term top tracks to hide
+    user_folds: int = 5  # user-level: k folds, each hiding 1/k of your songs
+    top_artists: int = 10  # "new artists" view excludes these
     ks: tuple[int, ...] = (10, 50)
     seed: int = 7
 
@@ -59,7 +73,7 @@ class HybridWeights:
         return f"emb={self.emb:g},taste={self.taste:g},pop={self.pop:g}"
 
 
-GRID = [HybridWeights(1.0, t, p) for t in (0.0, 0.15, 0.3, 0.6) for p in (0.0, 0.05, 0.15, 0.3)]
+GRID = [HybridWeights(1.0, t, p) for t in (0.0, 0.1, 0.2, 0.4) for p in (0.0, 0.02, 0.05, 0.15)]
 
 
 def _test_bucket(pid: str, frac: float) -> bool:
@@ -83,7 +97,7 @@ def metrics(scores: np.ndarray, hidden: set[int], exclude: Sequence[int], ks: Se
     top = top[np.argsort(-s[top])]
     out = {}
     for k in ks:
-        hits = [1.0 if int(i) in hidden else 0.0 for i in top[:k]]
+        hits = [1.0 if int(i) in hidden and np.isfinite(s[i]) else 0.0 for i in top[:k]]
         out[f"recall@{k}"] = sum(hits) / len(hidden)
         dcg = sum(h / math.log2(r + 2) for r, h in enumerate(hits))
         idcg = sum(1 / math.log2(r + 2) for r in range(min(k, len(hidden))))
@@ -96,15 +110,28 @@ def _mm(x: np.ndarray) -> np.ndarray:
     return (x - lo) / (hi - lo) if hi > lo else np.zeros_like(x)
 
 
-class Scorer:
-    """Scores every vocabulary song for a query (seed songs + weights) under each engine."""
+@dataclass
+class Query:
+    """What an engine sees: known songs (vocab indices + weights), artist weights, anchors."""
 
-    def __init__(self, i2v: ItemModel, als: ALSModel):
+    idx: list[int]
+    w: list[float]
+    artist_w: dict[str, float]
+    anchors: dict[str, tuple[np.ndarray, np.ndarray]] = field(default_factory=dict)  # engine -> (A, w)
+
+
+class Scorer:
+    """Scores every vocabulary song for a query under each engine."""
+
+    def __init__(self, i2v: ItemModel, als: ALSModel, p: dict[str, float] | None = None,
+                 hybrid_engine: str = "als"):
         if als.item_model.keys != i2v.keys:
             raise ValueError("models must share a vocabulary")
         self.i2v, self.als = i2v, als
-        logs = np.log1p(i2v.counts.astype(float))
-        self.pop = _mm(logs)
+        self.models = {"item2vec": i2v, "als": als.item_model}
+        self.p = dict(p or {"item2vec": 3.0, "als": 3.0})  # multi-anchor exponent per engine
+        self.hybrid_engine = hybrid_engine
+        self.pop = _mm(np.log1p(i2v.counts.astype(float)))
         self.artist = [artist_of(k) for k in i2v.keys]
         self.by_artist: dict[str, list[int]] = defaultdict(list)
         for i, a in enumerate(self.artist):
@@ -118,23 +145,31 @@ class Scorer:
                 aff[idx] = w / top
         return aff
 
-    def all(self, idx: Sequence[int], w: Sequence[float], artist_w: dict[str, float],
-            emb_query: np.ndarray | None, hybrids: Sequence[HybridWeights]) -> dict[str, np.ndarray]:
-        aff = self.artist_affinity(artist_w)
-        if emb_query is None:
-            emb_query = np.average(self.i2v.vectors[list(idx)], axis=0, weights=w)
-            emb_query = emb_query / (np.linalg.norm(emb_query) or 1.0)
-        emb = self.i2v.vectors @ emb_query
-        u = self.als.fold_in(idx, np.asarray(w) / max(w))
+    def knn(self, engine: str, q: Query, p: float | None = None) -> np.ndarray:
+        m = self.models[engine]
+        a, w = q.anchors.get(engine) or (m.vectors[q.idx], np.asarray(q.w, np.float32))
+        return m.anchor_scores(a, w, self.p[engine] if p is None else p)
+
+    def all(self, q: Query, hybrids: Sequence[HybridWeights] = (),
+            p_grid: Sequence[float] = ()) -> dict[str, np.ndarray]:
+        aff = self.artist_affinity(q.artist_w)
+        w = np.asarray(q.w, float)
+        centroid = np.average(self.i2v.vectors[q.idx], axis=0, weights=w)
+        centroid /= np.linalg.norm(centroid) or 1.0
         out = {
             "popularity": self.pop,
             "m1_taste_pop": M1_TASTE * aff + M1_POP * self.pop,
-            "als": self.als.scores(u),
-            "item2vec": emb,
+            "als": self.als.scores(self.als.fold_in(q.idx, w / w.max())),
+            "item2vec": self.i2v.vectors @ centroid,
+            "als_knn": self.knn("als", q),
+            "item2vec_knn": self.knn("item2vec", q),
         }
-        emb_mm = _mm(emb)
+        for p in p_grid:
+            for e in self.models:
+                out[f"{e}_knn[p={p:g}]"] = self.knn(e, q, p)
+        emb = _mm(out[f"{self.hybrid_engine}_knn"])
         for h in hybrids:
-            out[f"hybrid[{h.label}]"] = h.emb * emb_mm + h.taste * aff + h.pop * self.pop
+            out[f"hybrid[{h.label}]"] = h.emb * emb + h.taste * aff + h.pop * self.pop
         return out
 
 
@@ -143,7 +178,7 @@ def _mean(rows: list[dict]) -> dict:
 
 
 def continuation(scorer: Scorer, test: Sequence[Playlist], cfg: EvalConfig,
-                 hybrids: Sequence[HybridWeights]) -> dict[str, dict]:
+                 hybrids: Sequence[HybridWeights] = (), p_grid: Sequence[float] = ()) -> dict[str, dict]:
     rng = random.Random(cfg.seed)
     idx_of = scorer.i2v.index
     per: dict[str, list[dict]] = defaultdict(list)
@@ -158,7 +193,8 @@ def continuation(scorer: Scorer, test: Sequence[Playlist], cfg: EvalConfig,
         aw: dict[str, float] = defaultdict(float)
         for i in seen:
             aw[scorer.artist[i]] += 1.0
-        for name, s in scorer.all(seen, [1.0] * len(seen), aw, None, hybrids).items():
+        q = Query(seen, [1.0] * len(seen), dict(aw))
+        for name, s in scorer.all(q, hybrids, p_grid).items():
             per[name].append(metrics(s, hidden, seen, cfg.ks))
         n += 1
     out: dict[str, dict] = {k: _mean(v) for k, v in per.items()}
@@ -166,11 +202,27 @@ def continuation(scorer: Scorer, test: Sequence[Playlist], cfg: EvalConfig,
     return out
 
 
-def user_holdout(taste: TasteProfile, n: int) -> tuple[TasteProfile, list[str]]:
-    """Split the profile: first `n` recorded tracks (short-term top) vs. the rest.
+def user_folds(taste: TasteProfile, k: int, seed: int) -> list[tuple[TasteProfile, list[str]]]:
+    """k random folds over your profile's songs: (profile without the fold, hidden keys).
 
     Artist weights are rebuilt from the remaining tracks only, so nothing leaks.
     """
+    keys = list(taste.tracks)
+    random.Random(seed).shuffle(keys)
+    out = []
+    for f in range(k):
+        held = keys[f::k]
+        hs = set(held)
+        train = TasteProfile()
+        for key in taste.tracks:
+            if key not in hs:
+                train.add(taste.tracks[key], taste.track_weights.get(key, 0.0))
+        out.append((train, held))
+    return out
+
+
+def user_holdout(taste: TasteProfile, n: int) -> tuple[TasteProfile, list[str]]:
+    """Split the profile: first `n` recorded tracks (short-term top) vs. the rest."""
     keys = list(taste.tracks)
     train = TasteProfile()
     for k in keys[n:]:
@@ -179,18 +231,46 @@ def user_holdout(taste: TasteProfile, n: int) -> tuple[TasteProfile, list[str]]:
 
 
 def user_level(scorer: Scorer, train: TasteProfile, held: Sequence[str], cfg: EvalConfig,
-               hybrids: Sequence[HybridWeights]) -> dict[str, dict]:
+               hybrids: Sequence[HybridWeights], top_artists: set[str]) -> dict[str, dict]:
+    """Metrics for one fold: {"all": {engine: m}, "new_artists": {engine: m}, "_n": counts}."""
     idx_of = scorer.i2v.index
     hidden = {idx_of[k] for k in held if k in idx_of}
     known = [(idx_of[k], w) for k, w in train.track_weights.items() if k in idx_of and w > 0]
+    counts = {"hidden": len(held), "hidden_in_vocab": len(hidden), "history_in_vocab": len(known)}
     if not hidden or not known:
-        return {"_n": {"hidden_in_vocab": len(hidden), "history_in_vocab": len(known)}}
-    idx, w = zip(*known, strict=True)
-    query = scorer.i2v.taste_vector(train)
-    scores = scorer.all(list(idx), list(w), train.normalized_artists(), query, hybrids)
-    out: dict[str, dict] = {name: metrics(s, hidden, idx, cfg.ks) for name, s in scores.items()}
-    out["_n"] = {"hidden": len(held), "hidden_in_vocab": len(hidden), "history_in_vocab": len(known)}
+        return {"_n": counts}
+    idx, w = (list(x) for x in zip(*known, strict=True))
+    q = Query(idx, w, train.normalized_artists(),
+              anchors={e: m.taste_anchors(train) for e, m in scorer.models.items()})
+    scores = scorer.all(q, hybrids)
+    out: dict[str, dict] = {"all": {n: metrics(s, hidden, idx, cfg.ks) for n, s in scores.items()}}
+    top_idx = [i for a in top_artists for i in scorer.by_artist.get(a, [])]
+    new_hidden = {i for i in hidden if scorer.artist[i] not in top_artists}
+    counts["hidden_new_artists"] = len(new_hidden)
+    if new_hidden:
+        excl = sorted(set(idx) | set(top_idx))
+        out["new_artists"] = {n: metrics(s, new_hidden, excl, cfg.ks) for n, s in scores.items()}
+    out["_n"] = counts
     return out
+
+
+def _fold_mean(folds: list[dict], view: str) -> dict:
+    rows = [f[view] for f in folds if view in f]
+    if not rows:
+        return {}
+    out: dict = {}
+    for name in rows[0]:
+        vals = [r[name] for r in rows]
+        out[name] = {m: float(np.mean([v[m] for v in vals])) for m in vals[0]}
+        out[name]["_std"] = {m: float(np.std([v[m] for v in vals])) for m in vals[0]}
+    out["_n"] = {"folds": len(rows), **{k: int(sum(f["_n"].get(k, 0) for f in folds))
+                                         for k in folds[0]["_n"]}}
+    return out
+
+
+def train_models(corpus: Sequence[Playlist], i2v_cfg: Item2VecConfig, als_cfg: ALSConfig,
+                 log: Callable[[str], None]) -> tuple[ItemModel, ALSModel]:
+    return train_item2vec(corpus, i2v_cfg, log), train_als(corpus, als_cfg, log)
 
 
 def run_eval(playlists: Sequence[Playlist], taste: TasteProfile | None, cfg: EvalConfig | None = None,
@@ -201,44 +281,59 @@ def run_eval(playlists: Sequence[Playlist], taste: TasteProfile | None, cfg: Eva
     train, test = split(playlists, cfg.test_frac)
     test = test[: cfg.max_test]
     val, test = test[::2], test[1::2]
-    user_train, held = (user_holdout(taste, cfg.holdout) if taste and taste.tracks
-                        else (TasteProfile(), []))
-    corpus = train + history_sequences(user_train)
-    log(f"train playlists={len(train)} (+{len(corpus) - len(train)} from your history), "
-        f"val={len(val)}, test={len(test)}, user hidden={len(held)}")
+    taste = taste or TasteProfile()
     i2v_cfg = i2v_cfg or Item2VecConfig()
     als_cfg = als_cfg or ALSConfig(min_count=i2v_cfg.min_count)
-    scorer = Scorer(train_item2vec(corpus, i2v_cfg, log), train_als(corpus, als_cfg, log))
+    corpus = train + history_sequences(taste)
+    log(f"train playlists={len(train)} (+{len(corpus) - len(train)} from your history), "
+        f"val={len(val)}, test={len(test)}, profile songs={len(taste.tracks)}")
+    scorer = Scorer(*train_models(corpus, i2v_cfg, als_cfg, log))
 
-    log("tuning hybrid weights on validation playlists...")
-    val_res = continuation(scorer, val, cfg, GRID)
+    log("tuning the multi-anchor exponent and hybrid weights on validation playlists...")
+    val_res = continuation(scorer, val, cfg, p_grid=P_GRID)
 
-    def objective(h: HybridWeights) -> float:
-        m = val_res[f"hybrid[{h.label}]"]
+    def obj(m: dict) -> float:
         return m["ndcg@10"] + m["ndcg@50"]
 
-    best = max(GRID, key=objective)
-    log(f"best hybrid on val: {best.label}")
+    best_p = {e: max(P_GRID, key=lambda p, e=e: obj(val_res[f"{e}_knn[p={p:g}]"])) for e in scorer.models}
+    scorer.p = best_p
+    best_engine = max(best_p, key=lambda e: obj(val_res[f"{e}_knn[p={best_p[e]:g}]"]))
+    scorer.hybrid_engine = best_engine
+    val_h = continuation(scorer, val, cfg, hybrids=GRID)
+    best = max(GRID, key=lambda h: obj(val_h[f"hybrid[{h.label}]"]))
+    log(f"val: p={best_p}, engine={best_engine}, hybrid {best.label}")
 
     def tidy(res: dict) -> dict:
-        out = {k: v for k, v in res.items() if not k.startswith("hybrid")}
+        out = {k: v for k, v in res.items() if not k.startswith("hybrid") and "[" not in k}
         if f"hybrid[{best.label}]" in res:
             out["hybrid"] = res[f"hybrid[{best.label}]"]
         return out
 
     cont = continuation(scorer, test, cfg, [best])
-    usr = user_level(scorer, user_train, held, cfg, [best]) if held else {}
+
+    folds = []
+    top = {norm(a) for a in taste.top_artists(cfg.top_artists)}
+    for f, (u_train, held) in enumerate(user_folds(taste, cfg.user_folds, cfg.seed) if taste.tracks else []):
+        log(f"user fold {f + 1}/{cfg.user_folds}: retraining without {len(held)} hidden songs...")
+        fs = Scorer(*train_models(train + history_sequences(u_train), i2v_cfg, als_cfg, lambda _m: None),
+                    p=best_p, hybrid_engine=best_engine)
+        r = user_level(fs, u_train, held, cfg, [best], top)
+        folds.append({k: (tidy(v) if k != "_n" else v) for k, v in r.items()})
+
     return {
         "config": asdict(cfg), "item2vec_config": asdict(i2v_cfg), "als_config": asdict(als_cfg),
         "vocab": len(scorer.i2v), "train_playlists": len(corpus),
-        "best_hybrid": asdict(best),
+        "anchor_p": best_p, "default_engine": best_engine, "best_hybrid": asdict(best),
+        "top_artists": sorted(top),
         "continuation": tidy(cont),
-        "user": tidy(usr),
-        "val_grid": {h.label: val_res[f"hybrid[{h.label}]"] for h in GRID},
+        "user": _fold_mean(folds, "all"),
+        "user_new_artists": _fold_mean(folds, "new_artists"),
+        "val_p": {k: v for k, v in val_res.items() if "[p=" in k},
+        "val_grid": {h.label: val_h[f"hybrid[{h.label}]"] for h in GRID},
     }
 
 
 def table_rows(results: dict, task: str) -> list[list[str]]:
     res = results.get(task, {})
-    return [[name] + [f"{res[name][c]:.3f}" for c in METRIC_COLS]
+    return [[ENGINE_LABELS.get(name, name)] + [f"{res[name][c]:.3f}" for c in METRIC_COLS]
             for name in ENGINES_ORDER if res.get(name)]
