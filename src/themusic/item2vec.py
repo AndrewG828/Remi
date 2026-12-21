@@ -155,7 +155,19 @@ def _train_numpy(sentences: list[list[int]], counts: np.ndarray, cfg: Item2VecCo
             sig = 1.0 / (1.0 + np.exp(-np.clip(score, -10, 10)))
             g = (labels - sig) * lr  # gradient ascent on log-likelihood
             loss -= float(np.log(np.where(labels > 0, sig, 1 - sig) + 1e-7).sum())
-            np.add.at(w_in, c, np.einsum("bk,bkd->bd", g, v))
-            np.add.at(w_out, targets, g[:, :, None] * u[:, None, :])
+            # Summed minibatch updates for a song that appears many times in one batch
+            # act like one huge step (and diverge on small vocabularies). Scale each
+            # row's total by 1/sqrt(occurrences): a middle ground between plain
+            # summing (sequential SGD's speed) and averaging (stable but slow).
+            _scaled_add(w_in, c, np.einsum("bk,bkd->bd", g, v))
+            _scaled_add(w_out, targets.ravel(), (g[:, :, None] * u[:, None, :]).reshape(-1, d))
         log(f"  epoch {epoch + 1}/{cfg.epochs} loss/pair={loss / max(len(center), 1):.3f}")
     return w_in
+
+
+def _scaled_add(w: np.ndarray, rows: np.ndarray, updates: np.ndarray) -> None:
+    """w[r] += sum of updates for r / sqrt(#updates for r)."""
+    uniq, inv, cnt = np.unique(rows, return_inverse=True, return_counts=True)
+    acc = np.zeros((len(uniq), w.shape[1]), w.dtype)
+    np.add.at(acc, inv, updates)
+    w[uniq] += acc / np.sqrt(cnt)[:, None].astype(w.dtype)

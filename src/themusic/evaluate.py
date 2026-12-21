@@ -292,15 +292,15 @@ def run_eval(playlists: Sequence[Playlist], taste: TasteProfile | None, cfg: Eva
     log("tuning the multi-anchor exponent and hybrid weights on validation playlists...")
     val_res = continuation(scorer, val, cfg, p_grid=P_GRID)
 
-    def obj(m: dict) -> float:
-        return m["ndcg@10"] + m["ndcg@50"]
+    def obj(m: dict | None) -> float:  # None when no validation playlist qualified
+        return m["ndcg@10"] + m["ndcg@50"] if m else 0.0
 
-    best_p = {e: max(P_GRID, key=lambda p, e=e: obj(val_res[f"{e}_knn[p={p:g}]"])) for e in scorer.models}
+    best_p = {e: max(P_GRID, key=lambda p, e=e: obj(val_res.get(f"{e}_knn[p={p:g}]"))) for e in scorer.models}
     scorer.p = best_p
-    best_engine = max(best_p, key=lambda e: obj(val_res[f"{e}_knn[p={best_p[e]:g}]"]))
+    best_engine = max(best_p, key=lambda e: obj(val_res.get(f"{e}_knn[p={best_p[e]:g}]")))
     scorer.hybrid_engine = best_engine
     val_h = continuation(scorer, val, cfg, hybrids=GRID)
-    best = max(GRID, key=lambda h: obj(val_h[f"hybrid[{h.label}]"]))
+    best = max(GRID, key=lambda h: obj(val_h.get(f"hybrid[{h.label}]")))
     log(f"val: p={best_p}, engine={best_engine}, hybrid {best.label}")
 
     def tidy(res: dict) -> dict:
@@ -329,7 +329,7 @@ def run_eval(playlists: Sequence[Playlist], taste: TasteProfile | None, cfg: Eva
         "user": _fold_mean(folds, "all"),
         "user_new_artists": _fold_mean(folds, "new_artists"),
         "val_p": {k: v for k, v in val_res.items() if "[p=" in k},
-        "val_grid": {h.label: val_h[f"hybrid[{h.label}]"] for h in GRID},
+        "val_grid": {h.label: val_h.get(f"hybrid[{h.label}]") for h in GRID},
     }
 
 

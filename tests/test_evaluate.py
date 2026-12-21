@@ -1,0 +1,53 @@
+import numpy as np
+
+from themusic.als import ALSConfig
+from themusic.evaluate import EvalConfig, metrics, run_eval, split, table_rows, user_folds
+from themusic.history import TasteProfile
+from themusic.item2vec import Item2VecConfig
+
+from .synthetic import NIGHT, corpus
+
+
+def test_metrics_perfect_and_miss():
+    s = np.array([0.9, 0.8, 0.1, 0.0, 0.5])
+    m = metrics(s, hidden={0, 1}, exclude=[], ks=(2,))
+    assert m["recall@2"] == 1.0 and abs(m["ndcg@2"] - 1.0) < 1e-9
+    m = metrics(s, hidden={3}, exclude=[0], ks=(2,))
+    assert m["recall@2"] == 0.0 and m["ndcg@2"] == 0.0
+    m = metrics(s, hidden={4}, exclude=[0, 1], ks=(1,))  # excluded songs don't take slots
+    assert m["recall@1"] == 1.0
+
+
+def test_split_is_deterministic():
+    pls = corpus(200)
+    a, b = split(pls, 0.2)
+    a2, b2 = split(list(reversed(pls)), 0.2)
+    assert {p.id for p in b} == {p.id for p in b2} and len(a) + len(b) == 200 and 0 < len(b) < 80
+
+
+def test_user_folds_partition_without_leaks():
+    taste = TasteProfile()
+    for i, t in enumerate(NIGHT):
+        taste.add(t, 1.0 + i)
+    folds = user_folds(taste, 4, seed=1)
+    held = [k for _, h in folds for k in h]
+    assert sorted(held) == sorted(taste.tracks)
+    for train, h in folds:
+        assert not set(h) & set(train.track_weights)
+
+
+def test_run_eval_end_to_end_numpy():
+    taste = TasteProfile()
+    for t in NIGHT[:12]:
+        taste.add(t, 1.0)
+    res = run_eval(corpus(160, size=12), taste, EvalConfig(test_frac=0.25, user_folds=3, top_artists=1),
+                   Item2VecConfig(dim=8, epochs=3, window=8, sample=0, lr=0.1, backend="numpy"),
+                   ALSConfig(factors=8, iterations=3, backend="numpy"))
+    cont = res["continuation"]
+    assert cont["_n"]["playlists"] > 0
+    assert cont["als"]["recall@10"] > cont["popularity"]["recall@10"]
+    assert res["default_engine"] in ("als", "item2vec") and set(res["anchor_p"]) == {"als", "item2vec"}
+    assert res["user"]["_n"]["folds"] == 3
+    assert "hybrid" in res["user"] and "new_artists" not in res["user"]
+    rows = table_rows(res, "continuation")
+    assert rows[0][0] == "popularity" and len(rows[0]) == 5

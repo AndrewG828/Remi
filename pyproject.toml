@@ -18,9 +18,16 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Real semantic embeddings for prompt matching. Without this, a hashing
-# embedder is used (works, but only matches on shared words).
-ml = ["sentence-transformers>=3.0"]
+# Real semantic embeddings for prompt matching (without it a hashing embedder is
+# used) and fast trainers for the learned song embeddings (without them, numpy
+# implementations of item2vec and ALS are used). Core install and CI are numpy-only.
+ml = [
+  "sentence-transformers>=3.0",
+  "gensim>=4.3",
+  "implicit>=0.7",
+  "scipy>=1.11",
+  "threadpoolctl>=3.1",
+]
 dev = ["pytest>=8.0", "ruff>=0.5"]
 
 [project.scripts]
