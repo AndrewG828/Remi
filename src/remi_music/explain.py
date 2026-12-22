@@ -14,7 +14,7 @@ from .models import Facets, Intent, Track, norm
 
 _LANGUAGE = {code: name.capitalize() for name, code in reversed(LANGUAGES.items())}
 _SMALL = frozenset("a an and at by for from in of on or the to with".split())
-_VOCALS = {"i": "Instrumental", "f": "Women singing", "m": "Men singing"}
+_VOCALS = {"i": "Instrumental", "v": "Sung", "f": "Women singing", "m": "Men singing"}
 _TAKE = {"duet": "Duets", "cover": "Covers", "live": "Live recordings", "remix": "Remixes"}
 _FROM = {"producer": "Produced by", "sound": "With", "list": "List"}
 # How genres are written. The song facts keep them in lower case.
@@ -108,8 +108,12 @@ def _skipped(i: Intent) -> list[str]:
     topics = [f"songs about {t}" for t in (*f.avoid_topics, *f.avoid_about)]
     languages = [_LANGUAGE.get(x, x) for x in f.avoid_languages]
     moods = ["ballads" if c == "ballad" else c for c in f.avoid_cues]
-    genres = map(genre, f.avoid_genres)
-    return [*i.exclude_artists, *genres, *moods, *topics, *languages, *map(title, f.avoid_sets)]
+    genres = map(genre, [*f.avoid_genres, *f.avoid_styles])
+    takes = [_TAKE.get(t, "Acoustic versions").lower() for t in f.avoid_takes]
+    years = [f"{a}s" if (a % 10, b - a) == (0, 9) else f"{a}" if a == b else f"{a}–{b}"
+             for a, b in f.avoid_eras]
+    named = [*i.exclude_artists, *genres, *years, *moods, *topics]
+    return [*named, *languages, *takes, *map(title, f.avoid_sets)]
 
 
 def title(name: str) -> str:

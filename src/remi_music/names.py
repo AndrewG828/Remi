@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from .atlas import Atlas
+from .wording import SKIP, STOP, phrases, styles
 
 MARK = 0xE000  # private-use characters stand in for names, so title words can't be read as instructions
 _LETTERS = str.maketrans({"ø": "o", "æ": "ae", "ß": "ss", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "œ": "oe", "ı": "i",
@@ -22,13 +23,23 @@ _EXTRA = re.compile(r"\s*[\[(](?:feat(?:uring)?|ft|with|from|prod)\b[^\])]*[\])]
 _BEFORE = re.compile(r"(?:\b(?:like|by|from|of|and|or|with|without|to|plus|skip|except|avoid|out|no|not|some|more|my|x|vs|both|half|mix|"
                      r"featuring|feat|include|including|than|love|early|late|old|new|classic|minus|between|especially|as|play|if)|[,&+/(:;\"-])\s*$", re.I)
 _AFTER = re.compile(r"^\s*(?:for|songs?|tracks?|music|type|vibes?|and|or|x|when|while|on|during|but|mix|playlist|radio|deep|hits|style|with|to|in|at|"
-                    r"albums?|era|ballads?|bangers|meets?|only|without|if|after|before|as|that|who|from|covers?|because)\b|^\s*(?:[,&+/):;.!?-]|$)", re.I)
-_CUE = re.compile(r"\b(?:like|similar to|vein of|style of|spirit of|vibes? (?:of|as)|(?:feel|sound|energy|mood|vibe) (?:as|of|to)|close to|as good as|"
+                    r"albums?|era|ballads?|bangers|meets?|only|without|if|after|before|as|that|who|from|covers?|because|greatest|best|biggest|top|"
+                    r"classics|discography|essentials)\b|^\s*(?:[,&+/):;.!?-]|$)", re.I)
+_MUSIC = (r"(?:songs?|tracks?|tunes?|music|playlists?|mix|hits|albums?|bangers|ballads|classics|anthems|vibes?|stuff|anything|everything|something|"
+          r"nothing|ones?|cuts?)")
+_CUE = re.compile(r"\b(?:(?<!would )(?<!'d )(?<!’d )like|similar to|vein of|style of|spirit of|vibes? (?:of|as)|(?:feel|sound|energy|mood|vibe) (?:as|of|to)|close to|as good as|"
                   r"reminds? me of|love|loved|songs? (?:to|as)|goes (?:well )?with|based on|inspired by|along the lines of|same (?:\w+ )?as|(?:into|obsessed with)|"
                   r"if i like|built around|start(?:ing)? (?:from|with)|play|hear(?:ing)?)\s+$", re.I)
-_LIKE = re.compile(r"\b(?:like|than|similar to|close to|vein of|style of|spirit of|sounds? of|reminds? me of|inspired by|influenced by|fans? of|along the lines of|"
+_LIKE = re.compile(r"\b(?:(?<!would )(?<!'d )(?<!’d )like|than|similar to|close to|vein of|style of|spirit of|sounds? of|reminds? me of|inspired by|influenced by|fans? of|along the lines of|"
                    r"(?:vibes?|feel|energy|mood) (?:of|as)|same \w+ as|if (?:i|you) (?:like|love))\s+(?:(?:early|late|old|new|classic|the|some|more|90s|80s)\s+)*$", re.I)
 _BY = re.compile(r"\s+by\s+$", re.I)
+_MORE = re.compile(r"\b(?:more|others?|something|stuff|artists?|songs?|music) (?:like|similar to) (?:that|this|them|these|those)\b", re.I)
+_MINE = re.compile(r"\b(?:the|a|an|my|our|your|his|her|their|this|find(?:ing)?|reach(?:ing)?)\s+$", re.I)  # "back to the future"
+_PLACE = re.compile(r"\b(?:in|through|across|around|near|into|leaving|visiting|throughout|"
+                    r"(?<!listen )(?<!listening )(?<!similar )(?<!close )(?<!next )to)\s+$", re.I)  # "a drive through Texas"
+_REFUSED = re.compile(r"\b(?:no|without|except(?: for)?|minus|skip|avoid|not)\s+$", re.I)
+_ENDS = re.compile(r"\s*(?:$|[,.;:!?\n]|(?:please|and|or|but|just|for|in)\b)", re.I)
+_PROPER = re.compile(r"\s+(?!(?:The|And|For|Or|With|Songs?|Mix|I|But|When|In|On|At|To|From|Type|Vibes?)\b)[A-Z][a-z]")
 _NEXT = re.compile(r"\s*(?:,\s*(?:(?:and|or)\b)?|[&+/]|\b(?:and|or|plus)\b)\s*", re.I)
 _QUOTED = re.compile(r"[\"“]([^\"“”]{2,80})[\"”]")
 _COMPARED = re.compile("(?:" + _CUE.pattern.replace("$", "") + r")((?:(?:(?:mr|mrs|ms|dr|st|jr|vs)\.|[^\s.;!?\"“”]+)\s*){1,9})", re.I)
@@ -120,7 +131,7 @@ class Names:
         shout = prompt.isupper()
         plain = prompt == prompt.lower() or shout
         titled = sum(w[:1].isupper() for w in prompt.split()) > 0.8 * max(1, len(prompt.split())) and len(prompt.split()) > 3
-        found: list[tuple[int, int, int, bool]] = []  # word span, artist, confident
+        found: list[tuple[int, int, int, bool | None]] = []  # word span, artist, confident (None: only after "by" or "like")
         i = 0
         while i < len(words):
             for n in range(min(self.longest, len(words) - i), 0, -1):
@@ -132,17 +143,23 @@ class Names:
                 artist, common = hit
                 lo, hi = where[words[i][0]], where[words[i + n - 1][1] - 1] + 1
                 raw = prompt[lo:hi]
-                sure = not common
+                nickname = n < len(tokens(self.atlas.artists[artist].name)) and not flat[i:i + n] == [*tokens(self.atlas.artists[artist].name)][1:]
+                nickname = nickname and not re.search(r"['’]s$", raw)
+                sure = not (common or _MINE.search(prompt[:lo]) and n == 1 or nickname and _PROPER.match(prompt[hi:]))
                 if common and not plain and not titled:
                     capital = all(w[:1].isupper() or w[:1].isdigit() for w in re.findall(r"\w+", raw) if w not in ("and", "the", "of"))
                     # Any sentence starts with a capital, so the first word needs a follower that fits a name.
                     first = lo == 0 or prompt[:lo].rstrip().endswith((".", "!", "?"))
-                    sure = capital and (not first or (n > 1 or raw.isupper()) or bool(_AFTER.match(prompt[hi:])))
+                    sure = capital and (not first or (n > 1 or raw.isupper()) or bool(_AFTER.match(prompt[hi:]))) and not (
+                        _MINE.search(prompt[:lo]) or _PLACE.search(prompt[:lo]))
                 if common and (re.search(r"(?:^|\s)(?!(?:The|And|Like|By|For|With|Or|Play|Some|More|Need|Give|Songs?|Music|Mix|If|I|Want|Something|Anything|Stuff|Tracks?)\b)[A-Z][\w'.-]*\s$", prompt[:lo])
                                or re.match(r"\s(?!(?:The|And|For|Or|With|Songs?|Mix|I)\b)[A-Z][a-z]", prompt[hi:])) and not titled:
                     sure = False
+                listed = styles().at(flat, i)  # "santa songs" and "chicago house" are sounds
                 if n == 1 and len(raw) <= 2 and raw.islower() or self._setting(artist):
                     sure = False
+                if listed and listed[0] > n:
+                    sure = None
                 found.append((i, i + n, artist, sure))
                 i += n - 1
                 break
@@ -164,8 +181,10 @@ class Names:
                 r"\s*(?:[,&+/x]|and|or|vs\.?|,\s*and)\s*", prompt[min(hi, span(g[0], g[1])[1]):max(lo, span(g[0], g[1])[0])], re.I)
                 for g in sure)
             counted = (not self._setting(f[2]) and _BEFORE.search(before or ",")
-                       and re.match(r"\s+(?:songs|tracks|type|vibes|albums|discography|deep cuts)\b", after, re.I))
-            if strong or joined or counted:
+                       and re.match(r"\s+(?:songs|tracks|type|vibes|albums|discography|deep cuts|greatest hits|best|classics|essentials)\b", after, re.I))
+            name = prompt[lo:hi]
+            refused = (_REFUSED.search(before) and _ENDS.match(after) and not self._setting(f[2]) and name not in styles() and name not in phrases())
+            if strong or f[3] is not None and (joined or counted or refused):
                 sure.append(f)
         mentions = []
         for a, b, artist, _ in sorted(sure):
@@ -173,13 +192,9 @@ class Names:
             if re.match(r"'?s?\s+(?:birthday|party|wedding|house|graduation)\b", prompt[hi:], re.I) and re.search(r"\bfor\s+$", prompt[:lo], re.I):
                 continue
             mentions.append(self._credit(prompt, lo, hi, artist, words, where, a))
-        for k in range(1, len(mentions)):  # "like Metallica and Slayer"
-            if mentions[k - 1].like and not mentions[k].title and re.fullmatch(
-                    r"\s*(?:,|and|or|&|\+|,\s*and)\s*(?:the\s+)?", prompt[mentions[k - 1].end:mentions[k].start], re.I):
-                mentions[k] = replace(mentions[k], like=True)
-        return self._titles_alone(prompt, [m for k, m in enumerate(mentions)
-                                           if not any(o.start <= m.start and m.end <= o.end for o in mentions[:k] + mentions[k + 1:]
-                                                      if (o.end - o.start) > (m.end - m.start))])
+        return share_likes(prompt, self._titles_alone(prompt, [
+            m for k, m in enumerate(mentions)
+            if not any(o.start <= m.start and m.end <= o.end for o in mentions[:k] + mentions[k + 1:] if (o.end - o.start) > (m.end - m.start))]))
 
     def _credit(self, prompt: str, lo: int, hi: int, artist: int, words: list, where: list[int], first: int) -> Mention:
         """Extend "TITLE by ARTIST" to cover the title."""
@@ -205,20 +220,23 @@ class Names:
                     start -= 1
                 return Mention(start, hi, name, artist, self.atlas.titles[song], song)
         left = prompt[:by.start()]
+        if m := re.search(r"\b(?:inspired|influenced)$", left, re.I):
+            return Mention(m.start(), hi, name, artist, like=True)
         quote = re.search(r"[\"“']([^\"“”]+)[\"”']$", left)
         if quote:
             start = quote.start()
-        elif re.search(r"\b(?:songs?|tracks?|music|stuff|anything|something|nothing|ones?|hits|albums?|bangers|ballads|classics|cuts?|"
-                       r"some|more|most(?:ly)?|few|all|only|just|lots|plenty)$", left, re.I):
+        elif re.search(rf"\b(?:{_MUSIC}|some|more|most(?:ly)?|few|all|only|just|lots|plenty|not|isn't|aren't|wasn't|is|are|was|were|made|sung|"
+                       r"recorded|performed|written|produced|released)$", left, re.I):
             start = None  # "love songs, nothing by X"
         else:  # a title nobody here knows starts after the last comma or comparison
             clause = max((m.end() for m in re.finditer(r"[,;:.!?\n]\s*", left)), default=0)
             cues = [clause + m.end() for m in re.finditer(_CUE.pattern.replace("$", ""), left[clause:], re.I)]
             start = max(cues, default=clause if len(left[clause:].split()) <= 8 else None)
         title = left[start:].strip(" \"'“”‘’") if start is not None else ""
-        if not title or re.fullmatch(r"(?:any|some|more|the|a|an|other)?\s*(?:songs?|tracks?|music|stuff|anything|something|nothing|ones?|hits|albums?)", title, re.I):
+        if not title:
             return Mention(lo, hi, name, artist)
-        if not quote and self.ordinary and self.ordinary(title) and title[1:] == title[1:].lower():
+        everyday = title[1:] == title[1:].lower() and (re.search(rf"\b{_MUSIC}\b", title, re.I) or self.ordinary and self.ordinary(title))
+        if not quote and everyday:
             return Mention(lo, hi, name, artist, like=bool(_LIKE.search(prompt[:start])))  # "party rap by X"
         return Mention(start, hi, name, artist, title)
 
@@ -268,11 +286,28 @@ class Names:
             if covered and not (size >= 2 and capital and all(at <= m.start and m.end <= end for m in covered)
                                 and len(tokens(raw)) > max(len(tokens(prompt[m.start:m.end])) for m in covered)):
                 continue  # an artist's name, unless it's only part of the title ("Pink + White")
+            after = prompt[end:]
+            if size == 1 and not quoted and (_PROPER.match(after) or re.match(rf"\s+{_MUSIC}\b", after, re.I)):
+                continue  # "like Girl Ray", "play Christmas music"
             famous = capital and self.atlas.pop[song] > (.6 if len(raw) > 3 else .75)
             if quoted or famous or (size >= 2 and (capital or size >= 3)):
                 owner = int(self.atlas.owner[song])
                 return Mention(at, end, self.atlas.artists[owner].name, owner, self.atlas.titles[song], song)
         return None
+
+
+def share_likes(prompt: str, mentions: list[Mention]) -> list[Mention]:
+    """"Like Metallica and Slayer" compares to both, and so does "like Creep and Radiohead"."""
+    out = list(mentions)
+    if _MORE.search(prompt):  # "I love Clairo, more like that please"
+        out = [m if m.title or m.collection else replace(m, like=True) for m in out]
+    for k in range(1, len(out)):
+        one, other = out[k - 1], out[k]
+        compared = one.like or one.title and _LIKE.search(prompt[:one.start])
+        if compared and not other.title and not other.collection and re.fullmatch(
+                r"\s*(?:,|and|or|&|\+|,\s*and)\s*(?:the\s+)?", prompt[one.end:other.start], re.I):
+            out[k] = replace(other, like=True)
+    return out
 
 
 @dataclass(frozen=True)
@@ -281,42 +316,80 @@ class Guess:
 
     name: str
     like: bool
-    negative: bool
+    start: int
+    end: int
 
 
 _CLAUSE = re.compile(r"\s*(?:[,;:.!?()\n\"“”]|\b(?:and|or|but|for|with|while|when|to|that|in|on|at|from|x|vs|because|so|then|plus|minus|not|no)\b)", re.I)
-_CAPITALS = re.compile(r"(?<![\w'])[A-Z0-9][\w$'’.&-]*(?:\s+(?:(?:of|the|and|&)\s+)?[A-Z0-9][\w$'’.&-]*)*")
-_WITHOUT = re.compile(r"\b(?:no|not|without|except|skip|avoid|minus|nothing (?:by|from|like))\s+(?:\w+\s+){0,2}$", re.I)
+_CREDIT = re.compile(r"\b(?:by|(?<!would )(?<!'d )(?<!’d )like|similar to|vein of|style of|spirit of|fans? of|inspired by|reminds? me of)\s+"
+                     r"(?!(?:a|an|my|i|you|it|this|that|when|we)\b)", re.I)
+_ALSO = re.compile(r"\s*(?:,\s*(?:(?:and|or)\b)?|&|\b(?:and|or)\b)\s*(?!the\b)", re.I)
+_CAPITALS = re.compile(r"(?<![\w'])[A-Z0-9][\w$'’.&!-]*(?:\s+(?:(?:of|the|and the|&)\s+)?[A-Z0-9][\w$'’.&!-]*)*")
+_SENTENCE = re.compile(r"(?<=[a-z]{2})(?<!\b[Mm]r)(?<!\b[Dd]r)(?<!\b[Ss]t)(?<!\bft)(?<!\bvs)[.!]\s+")
+_FIRST = STOP | SKIP - {"the"} | {"play", "add", "queue", "put", "include", "no", "not", "without", "skip", "avoid", "except", "mostly", "maybe"}
 
 
 def guesses(prompt: str, mentions: list[Mention], everyday: Container[str], explained: Callable[[str], bool]) -> list[Guess]:
     """Possible names, most likely first: credited or compared to, quoted, then capitalized."""
     taken = [(m.start, m.end) for m in mentions]
+    shout = prompt == prompt.upper() or prompt.istitle() and len(prompt.split()) > 4  # capitals say nothing here
     found: dict[str, Guess] = {}
 
-    def add(lo: int, hi: int, evidence: bool) -> None:
-        text = prompt[lo:hi].strip(" .,!?\"'“”")
+    def add(lo: int, hi: int, evidence: bool) -> bool:
+        while lo < hi and prompt[lo] in " .,!?\"'“”":
+            lo += 1
+        while lo < hi and prompt[hi - 1] in " .,!?\"'“”":
+            hi -= 1
+        text = prompt[lo:hi]
         words = tokens(text)
-        if not words or len(words) > 5 or any(a < hi and lo < b for a, b in taken) or explained(text):
-            return
-        if not evidence and len(words) == 1 and words[0] in everyday or words[0] in ("a", "an", "my", "the") and len(words) == 1:
-            return
-        before = prompt[:lo]
-        found.setdefault(" ".join(words), Guess(text, bool(_LIKE.search(before)), bool(_WITHOUT.search(before))))
+        if not words or len(words) > 5 or any(a < hi and lo < b for a, b in taken) or all(re.fullmatch(r"\d+s?", w) for w in words):
+            return False
+        named = evidence and not shout and all(w[:1].isupper() for w in re.findall(r"[^\W\d_]+", text))  # "by Garage Heroes"
+        if explained(text) and not named or len(words) == 1 and (words[0] in SKIP or not evidence and words[0] in everyday):
+            return False
+        found.setdefault(" ".join(words), Guess(text, bool(_LIKE.search(prompt[:lo])), lo, hi))
+        return True
 
-    for m in re.finditer(r"\b(?:by|like|similar to|vein of|style of|spirit of|fans? of|inspired by|reminds? me of)\s+(?!(?:a|an|my|i|you|it|this|that|when|we)\b)", prompt, re.I):
-        stop = _CLAUSE.search(prompt, m.end())
-        add(m.end(), stop.start() if stop else len(prompt), True)
+    for m in _CREDIT.finditer(prompt):
+        at = m.end()
+        while True:
+            stop = _CLAUSE.search(prompt, at)
+            stop = stop.start() if stop else len(prompt)
+            known = next((b for a, b in taken if a <= at < b), None)
+            if known is None and not add(at, stop, True):
+                break
+            more = _ALSO.match(prompt, known or stop)  # "like Orville Peck, Colter Wall and Drake"
+            if more is None or more.end() >= len(prompt):
+                break
+            at = more.end()
     for m in re.finditer(r"[\"“]([^\"“”]{2,60})[\"”]", prompt):
         add(*m.span(1), True)
-    if prompt != prompt.upper():
-        for m in _CAPITALS.finditer(prompt):
+    for m in _CAPITALS.finditer("" if shout else prompt):
+        for lo, hi in _pieces(prompt, m.start(), m.end(), taken):
             # Any sentence starts with a capital, so its first word is no evidence.
-            first = not prompt[:m.start()].strip() or prompt[:m.start()].rstrip()[-1] in ".!?"
-            lo = m.start() + (len(m[0].split()[0]) if first and len(m[0].split()) > 1 and tokens(m[0].split()[0])[0] in everyday else 0)
-            if not (first and lo == m.start() and len(m[0].split()) == 1):
-                add(lo, m.end(), False)
+            first = not prompt[:lo].strip() or prompt[:lo].rstrip()[-1] in ".!?"
+            words = prompt[lo:hi].split()
+            while first and len(words) > 1 and (tokens(words[0]) or ("",))[0] in _FIRST:
+                lo += prompt[lo:hi].index(words[1], len(words[0]))
+                words = words[1:]
+            if first and len(words) > 1 and tokens(words[0])[0] in everyday and explained(words[0]):
+                lo += prompt[lo:hi].index(words[1], len(words[0]))
+            if not (first and len(words) == 1 and lo == m.start()):
+                add(lo, hi, False)
     return list(found.values())
+
+
+def _pieces(prompt: str, lo: int, hi: int, taken: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """A run of capitalized words, cut where a sentence ends and around names already known."""
+    cuts = [(m.start(), m.end()) for m in _SENTENCE.finditer(prompt, lo, hi)]
+    cuts += [(max(a, lo), min(b, hi)) for a, b in taken if a < hi and lo < b]
+    out = []
+    for a, b in [*sorted(cuts), (hi, hi)]:
+        if lo < a:
+            out.append((lo, a))
+        lo = max(lo, b)
+    joined = re.compile(r"\s*(?:(?:and|or|&)\s+)?(.*?)(?:\s+(?:and|or|&))?\s*", re.I | re.S)
+    return [(a + m.start(1), a + m.end(1)) for a, b in out if (m := joined.fullmatch(prompt[a:b])) and m[1]]
 
 
 def mask(prompt: str, mentions: list[Mention]) -> str:

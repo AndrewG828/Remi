@@ -40,9 +40,11 @@ def sets(tmp_path, monkeypatch):
     monkeypatch.setattr(songsets, "files", lambda package: tmp_path)
     songsets.song_sets.cache_clear()
     songsets.by_name.cache_clear()
+    songsets._table.cache_clear()
     yield Matcher(a)
     songsets.song_sets.cache_clear()
     songsets.by_name.cache_clear()
+    songsets._table.cache_clear()
 
 
 def facets(matcher: Matcher, prompt: str) -> Facets:
@@ -105,6 +107,7 @@ def test_title_words(sets):
 def test_every_shipped_collection_reads_back():
     songsets.song_sets.cache_clear()
     songsets.by_name.cache_clear()
+    songsets._table.cache_clear()
     table = songsets.by_name()
     assert table, "resources/collections.tsv is missing or empty"
     kinds = {"film", "show", "game", "event", "producer", "sound", "list"}

@@ -10,8 +10,9 @@ import pytest
 
 from remi_music import atlas, vocab
 from remi_music.atlas import Atlas, load_atlas
-from remi_music.facets import phrases, read, schools, styles, topics
+from remi_music.facets import read
 from remi_music.models import Track
+from remi_music.wording import phrases, schools, styles, topics
 
 from .sample import sample_matcher
 
@@ -231,8 +232,8 @@ def test_shipped_rows_have_known_marks_and_no_spotify_data():
 
 
 def test_shipped_styles_and_schools_use_known_genres():
-    assert all(style.labels and set(style.labels) <= set(vocab.GENRES) for style in styles().values())
-    assert {style.school for style in styles().values()} - {""} <= set(schools())
+    assert all(style.labels and set(style.labels) <= set(vocab.GENRES) for style in styles().names.values())
+    assert {style.school for style in styles().names.values()} - {""} <= set(schools())
     for name, school in schools().items():
         assert school.name in schools() and set(school.labels) <= set(vocab.GENRES), name
         assert school.years is None or 1900 <= school.years[0] <= school.years[1] < 2100, name
@@ -240,22 +241,20 @@ def test_shipped_styles_and_schools_use_known_genres():
 
 
 def test_shipped_phrases_and_topics_use_known_labels(full):
-    for words, phrase in phrases().items():
+    for words, phrase in phrases().names.items():
         assert phrase.cues and set(phrase.cues) <= set(vocab.CUES), words
         assert set(phrase.topics) <= set(topics()), words
         assert phrase.energy is None or 1 <= phrase.energy[0] <= phrase.energy[1] <= 9, words
     for cues in (vocab.CUE_TOPICS, vocab.CUE_OFF_TOPICS):
         assert {topic for about in cues.values() for topic in about} <= set(topics())
-    for name, subjects in topics().items():
-        assert all(0 < weight <= 1 for weight in subjects.values()), name
-        fit = full.subject_fit(np.array([subjects.get(s, 0) for s in full.subjects]))
+    for name, topic in topics().items():
+        assert all(0 < weight <= 1 for weight in topic.subjects.values()), name
+        fit = full.subject_fit(np.array([topic.subjects.get(s, 0) for s in full.subjects]))
         assert (fit >= 0.5).sum() >= 10, name  # there are songs to answer "songs about ..."
 
 
 def test_every_label_can_be_asked_for_by_name():
-    unread = {genre for genre in vocab.GENRES if genre not in read(f"{genre} playlist")[0].genres}
-    # Two are left out until they are fixed: Indian "indi-pop" and 70s "afrobeat" share their stems and win.
-    assert unread <= {"other", "indie pop", "afrobeats"}
+    assert {genre for genre in vocab.GENRES if genre not in read(f"{genre} playlist")[0].genres} <= {"other"}
     for cue in vocab.CUES:
         facets = read(f"{cue} playlist")[0]
         assert cue in facets.cues or facets.genres, cue  # "holiday" is a genre too

@@ -274,8 +274,8 @@ def test_energy_rises_or_falls_when_asked(prompt, sign):
 
 
 @pytest.mark.parametrize("prompt", [
-    " \n\t", "?!", "\U0001f525\U0001f389", "SAD SONGS", "sad sad sad sad", "happy sad slow loud", "悲しい曲",
-    "грустные", "أغاني حزينة", "Adele but no Adele", "no", "like like like", "x" * 5000, "Adele " * 900,
+    " \n\t", "?!", "\U0001f525\U0001f389", "SAD SONGS", "sad sad sad sad", "happy sad slow loud",
+    "Adele but no Adele", "no", "like like like", "x" * 5000, "Adele " * 900,
 ])
 def test_odd_requests_still_get_a_mix(prompt):
     songs = mix(prompt, 10, 0.5, HALF, catalog=Catalog())

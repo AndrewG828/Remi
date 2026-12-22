@@ -11,8 +11,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from importlib.resources import files
 
-from .facets import shape, styles
 from .names import Mention, Names
+from .wording import SKIP, Table, explained, split, styles
 
 ORIGINS = frozenset({"film", "show", "game"})  # their songs come first, similar ones fill the rest
 _WORK = (r"(?:movies?|films?|trilogy|franchise|saga|(?:tv\s+)?(?:shows?|series)|sitcom|musical|(?:video\s+)?games?|anime|"
@@ -42,35 +42,42 @@ class SongSet:
 
 
 @lru_cache(maxsize=1)
-def song_sets() -> dict[tuple[str, ...], SongSet]:
-    """Every collection by the shape of each of its names."""
-    table: dict[tuple[str, ...], SongSet] = {}
+def song_sets() -> list[tuple[list[str], SongSet]]:
+    """Every collection with its names."""
+    out: list[tuple[list[str], SongSet]] = []
     names, kind, songs = [], "", []
-
-    def close() -> None:
-        if songs:
-            found = SongSet(names[0], kind, tuple(songs))
-            for name in names:
-                if key := shape(_TOKEN.findall(name.lower())):
-                    table.setdefault(key, found)
-
     source = files("remi_music") / "resources" / "collections.tsv"
-    if source.is_file():
-        with source.open(encoding="utf-8") as lines:
-            for line in lines:
-                first, _, second = line.rstrip("\n").partition("\t")
-                if line.startswith("@"):
-                    close()
-                    names, kind, songs = first[1:].split("|"), second, []
-                elif second:
-                    songs.append((first, second))
-        close()
-    return table
+    lines = source.read_text(encoding="utf-8").splitlines() if source.is_file() else []
+    for line in [*lines, "@"]:
+        first, _, second = line.partition("\t")
+        if line.startswith("@"):
+            if songs:
+                out.append((names, SongSet(names[0], kind, tuple(songs))))
+            names, kind, songs = first[1:].split("|"), second, []
+        elif second:
+            songs.append((first, second))
+    return out
+
+
+@lru_cache(maxsize=1)
+def _table() -> Table[tuple[SongSet, str]]:
+    """Collections by name, each with the small word a one-word name needs: "The Office" isn't "office"."""
+    rows = []
+    for names, found in reversed(song_sets()):  # the first collection with a name keeps it
+        for name in names:
+            words = _words(name)
+            alone = len(words) == 2 and words[0] in SKIP
+            rows.append((" ".join(words), (found, words[0] if alone else "")))
+    return Table(rows)
 
 
 @lru_cache(maxsize=1)
 def by_name() -> dict[str, SongSet]:
-    return {s.name: s for s in song_sets().values()}
+    return {found.name: found for _, found in reversed(song_sets())}
+
+
+def _words(text: str) -> list[str]:
+    return [w for m in _TOKEN.finditer(text.lower()) for w in split(m[0].replace("’", "'"))]
 
 
 def kind(name: str) -> str:
@@ -79,18 +86,19 @@ def kind(name: str) -> str:
 
 def scan(prompt: str, names: Names) -> list[Mention]:
     """The collections a request names, each with the words around it that say so ("the ... soundtrack")."""
-    table = song_sets()
-    longest = max(map(len, table), default=0) + 3
-    words = [(m.start(), m.end(), m[0].lower()) for m in _TOKEN.finditer(prompt)]
+    tokens = [(m.start(), m.end(), *_words(m[0])) for m in _TOKEN.finditer(prompt)]
+    words = [word for *_, word in tokens]
     found, i = [], 0
-    while i < len(words):
-        for n in range(min(longest, len(words) - i), 0, -1):
-            span = [w for *_, w in words[i:i + n]]
-            hit = table.get(shape(span)) if shape(span[:1]) and shape(span[-1:]) else None
-            if hit and (mention := _named(prompt, words[i][0], words[i + n - 1][1], hit, names)):
+    while i < len(tokens):
+        hit = _table().at(words, i) if words[i] not in SKIP else None
+        if hit:
+            n, (songs, article) = hit
+            spelled = n > 1 or songs.kind == "sound" or f"{article} {words[i]}".strip() in _table().names
+            if article and article != (words[i - 1:i] or [""])[0]:
+                spelled = False
+            if spelled and (mention := _named(prompt, tokens[i][0], tokens[i + n - 1][1], songs, names)):
                 found.append(mention)
                 i += n - 1
-                break
         i += 1
     return found
 
@@ -101,7 +109,10 @@ def _named(prompt: str, lo: int, hi: int, hit: SongSet, names: Names) -> Mention
     artist, like = names.find(raw) is not None, bool(_LIKE.search(before))
     if hit.kind in ORIGINS:
         work = _WORK_BEFORE.search(before)
-        told = _WORK_AFTER.match(after) or not artist and _HEARD_AFTER.match(after)
+        told = _WORK_AFTER.match(after)
+        if not (work or told) and raw == raw.lower() and explained(raw):
+            return None  # "music for the office"
+        told = told or not artist and _HEARD_AFTER.match(after)
         if not (work or told or not artist and _FROM.search(before)):
             vibe = _VIBE.match(after)
             proper = raw[:1].isupper() and not prompt.istitle() and not prompt.isupper()
@@ -116,7 +127,7 @@ def _named(prompt: str, lo: int, hi: int, hit: SongSet, names: Names) -> Mention
             return None
         lo, hi = made.start() if made else lo, hi + told.end() if told else hi
     elif hit.kind == "sound":
-        if shape(_TOKEN.findall(raw.lower())) in styles() and not _WITH.search(before):
+        if raw in styles() and not _WITH.search(before):
             return None
     elif len(raw.split()) == 1 and not _LISTED.match(after):
         return None

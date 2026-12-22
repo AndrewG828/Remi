@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import fields, replace
 
 from . import vocab
-from .facets import move
+from .degrees import move
 from .models import Ask, Facets, Intent, norm
 
 ARROW = "→"
@@ -33,8 +33,8 @@ _DATED = re.compile(r"^\d0s\s+")
 _LIKE = re.compile(r"\b(?:like|similar)\b", re.I)
 # These settings hold one value, so a new one takes the old one's place.
 _SINGLE = ("vocals", "take", "popularity", "arc", "minutes", "seconds", "titled")
-_LISTS = ("avoid_topics", "avoid_about", "avoid_languages", "avoid_sets", "like_sets", "sets", "about",
-          "words")
+_LISTS = ("avoid_topics", "avoid_about", "avoid_languages", "avoid_eras", "avoid_takes", "avoid_styles",
+          "avoid_sets", "like_sets", "sets", "about", "words")
 
 
 def split(prompt: str) -> tuple[str, list[str]]:

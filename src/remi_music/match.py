@@ -17,10 +17,11 @@ import numpy as np
 
 from . import followup, songsets, vocab
 from .atlas import GENRE_WEIGHTS, Atlas, load_atlas
-from .facets import explained, read, schools, topics
-from .intent import LENGTH
+from .facets import read
+from .lengths import songs_asked
 from .models import Ask, Facets, Intent, Track, norm
-from .names import Names, guesses, tokens
+from .names import Mention, Names, guesses, mask, share_likes, tokens
+from .wording import explained, schools, topics
 
 # How much each kind of evidence counts. Fitted on graded development requests; see docs/atlas.md.
 WEIGHTS = {
@@ -115,12 +116,18 @@ class Matcher:
         return i
 
     def _read(self, prompt: str, find_artist: Callable[[str], str | None] | None) -> Intent:
-        """`find_artist` is asked about at most three names the atlas doesn't have."""
+        """`find_artist` is asked about at most four names the atlas doesn't have."""
         words, text = songsets.titled(prompt)
         listed = songsets.scan(text, self.names)
         named = [m for m in self.names.scan(text)
                  if not any(s.start < m.end and m.start < s.end for s in listed)]
         mentions = sorted([*named, *listed], key=lambda m: m.start)
+        if find_artist:  # first, so that "Sleepy Hallow" isn't also read as sleepy
+            for guess in guesses(text, mentions, self.words, explained)[:4]:
+                free = all(guess.end <= m.start or m.end <= guess.start for m in mentions)
+                if free and (name := find_artist(guess.name)):
+                    mentions.append(Mention(guess.start, guess.end, name, like=guess.like))
+            mentions = share_likes(text, sorted(mentions, key=lambda m: m.start))
         f, skipped = read(text, mentions)
         f.titled = words
         i = Intent(raw_prompt=prompt, facets=f)
@@ -136,18 +143,12 @@ class Matcher:
             if m.title:
                 song = Track(m.title, m.name) if m.song is None else self.atlas.track(m.song)
                 i.reference_tracks.append(song)
-        if find_artist:
-            for guess in guesses(text, mentions, self.words, explained)[:3]:
-                if name := find_artist(guess.name):
-                    (i.exclude_artists if guess.negative else i.seed_artists).append(name)
-                    if guess.like:
-                        f.like.append(name)
         i.seed_artists = list(dict.fromkeys(i.seed_artists))
         i.moods = [c for c, w in sorted(f.cues.items(), key=lambda x: -x[1]) if w >= 0.5]
         i.genres = list(dict.fromkeys(ask.style or ask.genres[0] for ask in f.asks))
         i.energy = followup.level(f.energy)
-        if count := LENGTH.search(prompt.lower()):
-            i.length = max(5, min(int(count[1]), 100))
+        if count := songs_asked(mask(text, mentions)):
+            i.length = count
         elif f.minutes:
             i.length = max(5, min(round(f.minutes / 3.6), 100))
         i.discovery = 0.8 if _NEW.search(prompt) else 0.2 if _FAMILIAR.search(prompt) else 0.5
@@ -478,7 +479,7 @@ class Matcher:
     def topic(self, name: str) -> np.ndarray:
         """How well each lyric subject in the atlas fits a topic."""
         if name not in self._topics:
-            wanted = topics()[name]
+            wanted = topics()[name].subjects
             parts = [(set(s.split()), w) for s, w in wanted.items() if s not in _VAGUE]
 
             def fit(subject: str) -> float:
@@ -498,7 +499,8 @@ class Matcher:
         fits = [w * self.atlas.subject_fit(self.topic(name)) for name, w in f.topics.items()]
         if f.about:
             said, words = self._theme(f.about, self.words), {*f.about}
-            same = (k for k, t in enumerate(f.topics) if any(words <= {*s.split()} for s in topics()[t]))
+            same = (k for k, t in enumerate(f.topics)
+                    if any(words <= {*s.split()} for s in topics()[t].subjects))
             if (k := next(same, None)) is None:
                 fits.append(said)
             else:
@@ -555,8 +557,12 @@ class Matcher:
             ok &= np.isin(a.language, f.languages)
         if f.avoid_languages:
             ok &= ~np.isin(a.language, f.avoid_languages)
+        for era in f.avoid_eras:
+            ok &= self._era(era) == 0
         if f.vocals == "i":
             ok &= a.instrumental
+        elif f.vocals == "v":
+            ok &= ~a.instrumental
         elif f.vocals:
             ok &= (a.vocal == f.vocals) & ~a.instrumental
         if f.acoustic:
@@ -565,10 +571,15 @@ class Matcher:
             ok &= ~a.explicit
         if f.take:
             ok &= self._takes(f.take)
+        for take in f.avoid_takes:
+            ok &= ~(a.acoustic if take == "acoustic" else self._takes(take))
         if f.seconds:
             ok &= (a.seconds >= f.seconds[0]) & (a.seconds <= f.seconds[1])
         for genre in f.avoid_genres:
             ok &= a.genre_fit([genre]) < 0.75
+        for style in f.avoid_styles:
+            known = [j for x in schools()[style].artists if (j := self.names.find(x)) is not None]
+            ok &= ~(np.isin(a.owner, known) & (a.genre_fit(list(schools()[style].labels)) > 0.5))
         if f.avoid_about:
             ok &= self._theme(f.avoid_about, self.words) == 0
         if f.avoid_topics:

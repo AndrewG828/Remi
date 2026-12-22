@@ -13,7 +13,6 @@
 5k	running,uplifting	7-9	
 80th birthday	family,nostalgic	3-6	time,family,memories
 9 to 5	work		work
-a levels	study,focus	3-5	
 abrasive	aggressive,gritty	7-9	
 abs	workout	7-9	
 academic weapon	study,confident	4-6	success
@@ -132,6 +131,8 @@ balcony	chill,sunset	3-5
 ballet	calm,romantic	2-5	
 balletcore	dreamy,soft,romantic	2-4	
 ballroom dancing	romantic,smooth	4-6	
+banger	hype,party	7-9	
+bangers	hype,party	7-9	
 bank holiday	summer,happy	5-7	
 bank holiday weekend	summer,party	6-8	
 baptism	church,hopeful,spiritual	2-6	faith
@@ -850,6 +851,8 @@ feeling numb	moody,atmospheric	2-4	mental health
 feeling sad	sad,melancholy		breakup,loneliness,mental health
 feeling sexy	sensual,confident	4-7	self-love,sex
 feeling stuck	hopeful,moody	3-6	escape,hope,life
+felices	happy	5-8	
+feliz	happy	5-8	
 female rage	aggressive,empowering	7-9	anger,independence,revenge
 femme fatale	sensual,dark,confident	4-6	sex,independence
 feral	aggressive,energetic	7-9	
@@ -1110,6 +1113,7 @@ gymnastics	energetic,confident	7-9
 hackathon	focus,energetic	5-7	
 had an argument	moody,calm	3-6	regret,anger
 hairbrush microphone	singalong,playful	6-8	
+half marathon training	running,empowering	7-9	resilience
 halftime show	stadium,danceable	7-9	
 halloween	dark,playful	5-8	horror
 halloween party	party,dark,playful	7-9	horror
@@ -1124,6 +1128,7 @@ happy hour	happy,smooth	5-7	drinking
 happy sad	bittersweet,danceable	4-7	
 happy tears	hopeful,bittersweet	3-6	gratitude,love
 hard	intense,aggressive	7-9	
+hard bars	hype,confident	6-9	
 hard hitting	intense,hype	7-9	
 hard times	hopeful,empowering	3-6	resilience,hope,comfort
 harder	intense,energetic	7-9	
@@ -1320,6 +1325,7 @@ journal	calm,soft	1-3	life
 journaling	calm,dreamy,soft	1-3	
 journalling	calm,soft	1-3	
 joy	happy,uplifting	5-8	joy
+joyeuses	happy	5-8	
 joyful	happy,celebration	6-9	joy
 joyous	happy,celebration	6-9	joy,celebration
 joyride	rebellious,driving	7-9	driving,freedom,rebellion
@@ -1581,8 +1587,6 @@ miscarriage	sad,soft	1-3	grief,comfort
 miserable	sad,dark		mental health,loneliness
 miss my friends	nostalgic,bittersweet	3-5	friendship,long distance,memories
 miss my mom	nostalgic,soft	2-4	mothers,grief,long distance
-missing her	lonely,heartbreak	2-4	long distance,breakup,loneliness
-missing him	lonely,heartbreak	2-4	long distance,breakup,loneliness
 missing home	nostalgic,lonely	1-4	homesick
 missing my boyfriend	lonely,romantic	2-4	long distance,love
 missing my dog	sad,nostalgic,soft	1-3	grief,animals
@@ -1637,6 +1641,7 @@ mountaineering	epic,intense	6-9
 mountains	travel,uplifting	4-7	nature
 mournful	sad,melancholy	1-3	grief
 mourning	sad,soft	1-3	grief
+movie marathon	cozy,chill	2-5	
 movie montage	uplifting,epic	5-8	
 movie night	cozy,night,chill	2-4	
 movie scene	epic,atmospheric	3-7	
@@ -1673,6 +1678,7 @@ neon	night drive,danceable	4-7
 neon lights	night drive,club	4-7	night,the city
 nervous	calm,hopeful	2-5	
 netflix and chill	sensual,date night	2-4	sex
+netflix marathon	cozy,chill	2-5	
 networking event	smooth,work	4-6	
 never give up	empowering,uplifting	6-8	resilience
 new apartment	hopeful,happy	4-6	graduation
@@ -1815,6 +1821,10 @@ pancake breakfast	sunday morning,family,happy	3-6
 panic attack	calm,soft	1-2	comfort,mental health
 panic cleaning	energetic,cleaning	7-9	
 paperwork	focus,work	3-5	
+para bailar	danceable,party	6-9	
+para dormir	sleep,calm	1-2	
+para estudiar	study,focus	2-4	
+para llorar	sad	1-4	breakup
 parade	celebration,uplifting	6-8	celebration
 paragliding	dreamy,epic	4-7	
 parkour	energetic,rebellious	7-9	
@@ -1893,7 +1903,10 @@ post breakup glow up	moving on,confident	6-8	moving on,self-love,independence
 post workout	chill,uplifting	3-5	
 potluck	happy,family	4-6	
 pottery	calm,dreamy	2-4	
+potty training	playful,happy	4-7	
 pounding drums	intense,epic,energetic	7-9	
+pour danser	danceable,party	6-9	
+pour dormir	sleep,calm	1-2	
 pouring rain	rainy,melancholy	2-5	rain
 powder day	energetic,uplifting	7-9	
 power cut	cozy,atmospheric	2-4	
@@ -2048,8 +2061,11 @@ romance novel	romantic,soft	2-4	love
 romantic dinner	romantic,dinner,date night	2-4	love
 romantic evening	romantic,date night	2-4	love
 romantic getaway	romantic,travel	3-5	love,escape
+romanticas	romantic	2-5	love
 romanticize my life	dreamy,happy	3-6	
+romantiques	romantic	2-5	love
 romcom	romantic,happy,playful	4-7	love,crush
+románticas	romantic	2-5	love
 rooftop bar	rooftop,smooth	4-6	
 rooftop party	rooftop,party	5-8	
 rootsy	campfire,gritty	3-6	
@@ -2187,6 +2203,7 @@ skydiving	epic,energetic	8-9	freedom
 skyrim	epic,atmospheric	3-6	fantasy
 slay	confident,playful	6-8	self-love
 sledding	playful,winter	6-8	
+sleep training	sleep,calm	1-2	
 sleeper train	dreamy,sleep	1-3	
 sleeping in	sunday morning,cozy	1-3	
 sleepover	girls night,playful	5-8	friendship
@@ -2228,6 +2245,7 @@ snowy	winter,cozy	1-4	winter
 snowy night	winter,dreamy,calm	1-3	winter
 snuggling	cozy,love	1-3	love
 soaking in the tub	bath,relax		
+soap opera marathon	cozy,chill	2-5	
 soaring	epic,uplifting	5-8	freedom
 sobriety	hopeful,empowering	3-6	drugs,resilience
 soccer	stadium,hype	7-9	fighting
@@ -2445,7 +2463,9 @@ texting my ex	moody,heartbreak	3-6	breakup,regret
 thank you mom	family,soft	3-5	mothers,gratitude
 thanksgiving	family,holiday,autumn	3-6	gratitude,family
 thanksgiving dinner	dinner,family,autumn	3-5	gratitude,family
-that girl	confident,happy	5-7	self-love
+that girl aesthetic	confident,happy	4-7	self-love
+that girl energy	confident,happy	5-7	self-love
+that girl era	confident,happy	5-7	self-love
 the lake	calm,summer	2-6	summer,nature
 the olympics	epic,stadium	6-9	fighting,success
 the sims	playful,chill	4-6	
@@ -2488,6 +2508,9 @@ train	travel,dreamy	2-6
 train ride	travel,dreamy	2-6	
 train station	travel,bittersweet	3-5	leaving,travel
 train window	travel,melancholy,dreamy	2-4	
+training	workout		
+training for a half marathon	running,empowering	7-9	resilience
+training for a marathon	running,empowering	7-9	resilience
 training montage	workout,epic,empowering		resilience,fighting
 training my dog	happy,focus	4-6	
 training session	workout		
@@ -2502,6 +2525,8 @@ trekking	travel,epic	5-7
 triathlon	running,epic	7-9	resilience
 trick or treating	playful,dark	5-7	horror
 trippy	atmospheric,dreamy	2-6	
+triste	sad,melancholy	1-4	
+tristes	sad,melancholy	1-4	
 triumphant	epic,celebration	6-9	success,fighting
 trivia night	playful,happy	5-7	
 tropical	beach,summer	5-8	summer
@@ -2521,6 +2546,7 @@ turning 30	celebration,nostalgic,confident	5-8	time,growing up,celebration
 turning 40	celebration,nostalgic	5-8	time,celebration,life
 turning 50	celebration,nostalgic	5-8	time,celebration,life
 turning the page	hopeful,bittersweet	4-6	graduation,moving on,hope
+tv marathon	cozy,chill	2-5	
 twilight	dreamy,atmospheric,sunset	2-4	
 two step	line dance,danceable	5-7	
 two step lesson	line dance,danceable	5-7	dancing,country life
@@ -2553,7 +2579,7 @@ up all night thinking	late night,melancholy	2-4	night,life,regret
 upbeat	happy,uplifting	6-8	
 uplifting	uplifting	5-8	hope,joy,resilience
 uptempo	danceable,energetic	7-9	
-vacation	summer,happy	5-7	summer,travel,escape
+vacation	summer,happy	5-7	summer,travel
 vacuuming	cleaning,energetic	7-9	
 vaisakhi	celebration,danceable	6-9	celebration,faith
 valentine's day	romantic,love	3-5	love
@@ -2677,6 +2703,9 @@ wine and cheese	smooth,dinner,romantic	3-5
 wine bar	smooth,date night,dinner	2-5	
 wine night	smooth,late night,cozy	3-5	
 wine tasting	smooth,dinner	3-5	
+winning	celebration,confident	6-9	success
+winning season	celebration,hype	7-9	success
+winning streak	celebration,confident	7-9	success
 winter	winter	2-5	winter
 winter blues	winter,melancholy	2-4	winter,loneliness,mental health
 winter formal	danceable,romantic,winter	4-7	love,dancing

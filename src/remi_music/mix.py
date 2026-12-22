@@ -13,11 +13,11 @@ import httpx
 import numpy as np
 
 from . import vocab
-from .facets import schools
 from .match import WEIGHTS, Matcher, Request
 from .models import Candidate, Track, norm
 from .names import tokens
 from .songsets import ORIGINS, kind
+from .wording import schools
 
 # Songs known only by their artist are estimates, so a described song wins a close call.
 _ESTIMATE = -0.6

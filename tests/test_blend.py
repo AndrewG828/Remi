@@ -219,7 +219,7 @@ def test_unknown_names_cost_few_lookups_and_an_outage_costs_only_the_name():
     matcher, catalog, taste = sample_matcher(), Mock(spec=["artist_exists"]), TasteProfile()
     catalog.artist_exists.return_value = None
     language.read("songs like Qwo Zub, Vex Oolu, Jaxo Pim, Zorb Nix and Quu Fex", matcher, catalog, taste)
-    assert 0 < catalog.artist_exists.call_count <= 3
+    assert 0 < catalog.artist_exists.call_count <= 4
     catalog.artist_exists.side_effect = httpx.ConnectError("offline")
     assert "sad" in language.read("sad songs like Qwo Zub", matcher, catalog, taste).moods
     catalog.reset_mock()

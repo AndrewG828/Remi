@@ -147,6 +147,7 @@ arabic pop	arabic pop
 arabic songs	arabic pop
 arena rock	classic rock
 argentine tango	tango
+aria	opera
 arias	opera
 art pop	art pop
 art rock	progressive rock
@@ -455,6 +456,8 @@ country pop	country pop
 country radio	modern country
 country rap	country rap
 country rap crossover	country rap
+country road trip	country
+country road trip songs	country
 country rock	country rock
 country singers	country
 country songs	country
@@ -837,6 +840,8 @@ hiphop	hip-hop
 hispanic music	latin
 holiday	holiday
 holiday music	holiday
+holiday party	holiday
+holiday season	holiday
 holiday songs	holiday
 holy hip hop	christian hip-hop
 hong kong pop	cantopop
@@ -854,6 +859,7 @@ house set	house
 house tracks	house
 houston rap	southern hip-hop
 hybrid trap	bass music
+hymn	worship
 hymns	worship
 hyper pop	hyperpop
 hyperpop	hyperpop
@@ -1273,6 +1279,7 @@ nineties country	90s country
 nineties r&b	90s rnb
 nintendo music	video game music
 no wave	new wave
+nocturne	piano
 nocturnes	piano
 noise kpop	k-pop dance
 noise rock	indie rock
@@ -1363,6 +1370,7 @@ phonk	phonk
 piano	piano
 piano ballad	pop ballad
 piano ballads	pop ballad
+piano bar	piano
 piano covers	piano
 piano house	classic house
 piano instrumental	piano
@@ -1559,6 +1567,7 @@ rock'n'roll	rock and roll
 rockabilly	rock and roll
 rocking country	country rock
 rocksteady	reggae
+roller disco	disco
 romani music	balkan
 romantic classical	romantic era
 romantic era	romantic era
@@ -1589,6 +1598,10 @@ samba	samba
 samba enredo	samba
 samba music	samba
 sanremo	italian pop
+santa baby	holiday
+santa claus songs	holiday
+santa music	holiday
+santa songs	holiday
 sax ballads	smooth jazz
 scandi pop	nordic pop
 scandinavian pop	nordic pop
@@ -1655,6 +1668,7 @@ soft rock	soft rock
 soft-rock	soft rock
 solo piano	piano
 son cubano	salsa
+sonata	classical
 sonatas	classical
 songs for kids	children's
 songs from movies	soundtrack
@@ -1724,6 +1738,7 @@ swamp rock	southern rock
 swedish pop	nordic pop
 swing	swing
 swing dance	swing
+swing dancing	swing
 swing jazz	swing
 swing music	swing
 symphonic	orchestral
@@ -1864,6 +1879,8 @@ vocal trance	trance
 vocaloid	j-pop
 vogue beats	classic house
 wall of sound guitars	shoegaze
+waltz	classical
+waltzes	classical
 warehouse techno	techno
 warped tour	pop punk
 weird pop	art pop

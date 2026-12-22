@@ -73,7 +73,7 @@ class Facets:
     energy: tuple[float, float] | None = None  # 1-9
     era: tuple[int, int] | None = None
     languages: list[str] = field(default_factory=list)
-    vocals: str | None = None  # "i" (instrumental), "f" or "m"
+    vocals: str | None = None  # "i" (instrumental), "v" (sung), "f" or "m"
     acoustic: bool = False
     clean: bool = False
     take: str | None = None  # "cover", "live", "remix" or "duet": only that kind of recording
@@ -89,6 +89,9 @@ class Facets:
     avoid_topics: list[str] = field(default_factory=list)
     avoid_about: list[str] = field(default_factory=list)
     avoid_languages: list[str] = field(default_factory=list)
+    avoid_eras: list[tuple[int, int]] = field(default_factory=list)
+    avoid_takes: list[str] = field(default_factory=list)  # as in `take`, or "acoustic"
+    avoid_styles: list[str] = field(default_factory=list)  # as in `Ask.style`
     words: list[str] = field(default_factory=list)  # content words nothing else explained
     like: list[str] = field(default_factory=list)  # artists to sound like, rather than play
     sets: list[str] = field(default_factory=list)  # entries in resources/collections.tsv: "from Shrek"
