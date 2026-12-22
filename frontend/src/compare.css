@@ -1,0 +1,88 @@
+.ab { margin-top: 6px; font-size: 14px; }
+.ab-actions, .ab-heading, .ab-track, .ab-recent, .ab h3 {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.ab-actions { justify-content: flex-end; gap: 4px; }
+.ab-actions button, .ab-keep {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 42px; padding-inline: 12px; border-radius: 24px;
+  font-weight: 600; color: var(--text-muted);
+}
+.ab-actions button:first-child { color: var(--accent); }
+.ab-actions button:hover:enabled, .ab-keep:hover:enabled { background: var(--surface-2); }
+.ab-panel {
+  margin-top: 10px; padding: clamp(14px, 3cqw, 28px);
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-lg);
+  overflow-wrap: anywhere;
+}
+.ab-heading { margin-bottom: 8px; }
+.ab-heading h2 { font-size: 24px; letter-spacing: -.035em; scroll-margin-top: 80px; }
+.ab h3 { font-size: 16px; font-weight: 620; }
+.ab h3 span, .ab p, .ab-track div span, .ab-recent span, .ab-score div span {
+  color: var(--text-muted); font-weight: 400;
+}
+.ab p { margin: 6px 0 10px; }
+.ab .ab-prompt, .ab .ab-match, .ab-result > h3 { color: var(--accent); }
+.ab-result { scroll-margin: 80px; }
+.ab-pair {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(16px, 4cqw, 42px); margin-top: 20px;
+}
+.ab-pair h3 { padding-bottom: 10px; }
+.ab-pair h3 span { font-size: 13px; }
+.ab-track, .ab-recent { border-top: 1px solid var(--line); padding-block: 9px; }
+.ab-track > div, .ab-recent > div { flex: 1; min-width: 0; }
+.ab-track > div > *, .ab-recent span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ab-track > div span, .ab-recent span { font-size: 13px; }
+.ab-play { position: relative; flex: none; }
+.ab-play .cover { display: grid; }
+.ab-play span {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  border-radius: var(--r-sm); background: #0007; color: white;
+}
+.ab-play:hover:enabled span { color: var(--accent); background: #000a; }
+.ab-keep { font-size: 13px; padding-inline: 8px; gap: 4px; min-width: 70px; }
+.ab-keep[aria-pressed="true"], .ab-switch button[aria-pressed="true"] {
+  background: var(--accent-soft); color: var(--accent);
+}
+.ab-keep:disabled { opacity: .8; }
+.ab-vote { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line-strong); }
+.ab-vote h3 { justify-content: center; }
+.ab-vote > div:last-child {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+  max-width: 460px; margin: 12px auto 0;
+}
+.ab-vote .btn { padding-inline: 4px; }
+.ab-vote .btn:hover:enabled { background: var(--accent); color: var(--accent-ink); }
+.ab-score {
+  margin-block: 16px; padding: 16px; background: var(--bg);
+  border-radius: var(--r-md); font-variant-numeric: tabular-nums;
+}
+.ab-score h3 { margin-bottom: 10px; }
+.ab-score > div {
+  display: grid; grid-template-columns: 1.5fr .6fr 1fr; gap: 6px;
+  text-align: right; border-bottom: 1px solid var(--line); padding-block: 7px;
+}
+.ab-score > div > :first-child { text-align: left; }
+.ab-score p { margin-bottom: 0; }
+.ab-recent { padding-block: 14px; }
+.ab-recent:first-of-type { margin-top: 10px; }
+.ab-switch { display: none; }
+@container (max-width: 660px) {
+  .ab-switch {
+    display: flex; margin-top: 16px; background: var(--bg); border-radius: 24px;
+    padding: 3px; position: sticky; top: 8px; z-index: 1;
+  }
+  .ab-switch button { flex: 1; border-radius: inherit; min-height: 42px; font-size: 13px; font-weight: 600; }
+  .ab-pair { display: block; margin-top: 12px; }
+  .ab-pair section[data-active="false"], .ab-pair h3 { display: none; }
+}
+@container (max-width: 365px) {
+  .ab-actions { justify-content: space-between; }
+  .ab-actions button { padding-inline: 4px; font-size: 13px; }
+  .ab-heading h2 { font-size: 20px; }
+  .ab-score { padding: 10px; font-size: 13px; }
+  .ab-score h3 { font-size: 14px; }
+  .ab-vote .btn { font-size: 13px; }
+  .ab-recent { flex-wrap: wrap; }
+}

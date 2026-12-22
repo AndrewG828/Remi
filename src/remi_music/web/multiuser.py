@@ -27,8 +27,8 @@ FLOW_TTL = 600
 SESSION_TTL = 7 * 86400
 GUEST_TTL = 365 * 86400
 GUEST_ROUTES = {
-    "GET": {"status", "search", "playlists", "feedback"},
-    "POST": {"intent", "playlist", "playlists", "refresh", "artwork", "feedback"},
+    "GET": {"status", "search", "playlists", "feedback", "evals"},
+    "POST": {"intent", "playlist", "playlists", "refresh", "artwork", "feedback", "evals", "evals/vote"},
 }
 
 

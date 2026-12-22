@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, ArrowUpRight, ChevronLeft, ChevronRight, LoaderCircle, RotateCcw, Shuffle } from "lucide-react";
 import { runJob, type Intent, type MixStarters, type PlaylistResult, type Status, type Track } from "./api";
 import { PlaylistEditor } from "./PlaylistEditor";
+import { CompareMixes } from "./CompareMixes";
 import { WelcomeMix } from "./WelcomeMix";
 import { ErrorNote, Progress, SkeletonRows, pct, type JobProgress } from "./ui";
 
@@ -334,6 +335,8 @@ export function Create({
           )}
         </div>
         </div>
+        {!job && <CompareMixes prompt={state.prompt} length={state.length}
+          discovery={status?.guest ? 1 : state.discovery} starters={state.starters} />}
       </section>
 
       {state.intent && <IntentChips intent={state.intent} guest={status?.guest} />}

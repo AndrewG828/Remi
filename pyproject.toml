@@ -37,6 +37,7 @@ remi = "remi_music.cli:app"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/remi_music"]
+artifacts = ["src/remi_music/web/static/**"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

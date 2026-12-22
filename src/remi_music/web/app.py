@@ -20,7 +20,8 @@ from ..config import load_settings
 from ..intent import HeuristicIntentParser, LLMIntentParser, spotify_seeds
 from ..models import Candidate, Intent, Track, norm
 from ..spotify.usage import SpotifyUsage
-from . import engine, language, prompt_match, scenes, search
+from . import engine, eval_ranker, language, prompt_match, scenes, search
+from .evaluations import Evaluations, Replay, Vote
 from .feedback import Feedback, register_feedback
 from .jobs import Job, JobManager
 from .library import Library, account_path, local_index
@@ -136,6 +137,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
     usage = getattr(services, "usage", None) or SpotifyUsage()
     home = services.library_home or load_settings().home
     playlists = PlaylistStore(home)
+    evaluations = Evaluations(home)
     ranking = engine.Ranking(home)
     app.state.ranking = ranking
     login_state: dict[str, Any] = {"status": "idle", "error": None, "url": None}
@@ -483,6 +485,47 @@ def create_app(services: Services, jobs: JobManager | None = None,
         target = int(intent.length * intent.discovery + 0.5)
         ratio = (target - fresh) / remaining if remaining else 0
         return replace(intent, length=remaining, discovery=max(0.0, min(1.0, ratio)))
+
+    @app.get("/api/evals")
+    def eval_history(response: Response):
+        response.headers["Cache-Control"] = "private, no-store"
+        return evaluations.history(playlist_owner())
+
+    @app.post("/api/evals/vote")
+    def eval_vote(body: Vote):
+        return evaluations.vote(playlist_owner(), body)
+
+    @app.post("/api/evals")
+    def compare_mixes(body: Replay | PromptIn):
+        owner = playlist_owner()
+        if isinstance(body, Replay):
+            body = PromptIn.model_validate(evaluations.replay(owner, body.replay_id))
+
+        def run(job: Job):
+            job.update(0.02, "Understanding your prompt")
+            taste = services.taste()
+            i, seeds = parse_prompt(body, taste)
+            if not prompt_match.has_direction(i) and not (
+                taste.artist_weights and prompt_match.personal_request(i)
+            ):
+                raise ValueError("Try naming a song, artist or mood to compare.")
+            # Compare recommendations only. Search picks inform both sides but
+            # never count as songs the algorithm found or inflate keep rates.
+            i.length = min(10, body.length or i.length)
+            if body.discovery is not None:
+                i.discovery = body.discovery
+            cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
+            rec = ranking.build_recommender(cat, services.embedder, taste)
+            lib = library()
+            sides = eval_ranker.compare(rec, i, tuple(seeds), lib.contains if lib else None,
+                                        pinned=body.picks(), less_keys=feedback.keys(owner))
+            job.update(0.95, "Preparing your blind comparison")
+            # No scores, sources, feature weights or algorithm labels before the vote.
+            rows = [[track_json(c.track) for c in side] for side in sides]
+            settings = dict(body.model_dump(), length=i.length, discovery=i.discovery)
+            return evaluations.create(owner, settings, ranking.engine_name(), *rows)
+
+        return {"job_id": jobs.submit("eval", run).id}
 
     @app.post("/api/playlist")
     def playlist(body: PromptIn) -> dict:

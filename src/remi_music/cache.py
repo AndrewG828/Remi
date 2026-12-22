@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -12,14 +13,16 @@ from typing import Any
 class Cache:
     def __init__(self, path: Path | str = ":memory:", ttl_seconds: int = 7 * 24 * 3600):
         self.ttl = ttl_seconds
-        # Each independent cache write is one atomic statement across worker threads.
+        # Catalog workers share one connection; fence SQLite, not network or JSON work.
+        self._lock = threading.Lock()
         self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, ts REAL NOT NULL)"
         )
 
     def get(self, key: str) -> Any | None:
-        row = self._db.execute("SELECT v, ts FROM kv WHERE k = ?", (key,)).fetchone()
+        with self._lock:
+            row = self._db.execute("SELECT v, ts FROM kv WHERE k = ?", (key,)).fetchone()
         if row is None:
             return None
         value, ts = row
@@ -28,7 +31,9 @@ class Cache:
         return json.loads(value)
 
     def set(self, key: str, value: Any) -> None:
-        self._db.execute(
-            "INSERT OR REPLACE INTO kv (k, v, ts) VALUES (?, ?, ?)",
-            (key, json.dumps(value), time.time()),
-        )
+        payload = json.dumps(value)
+        with self._lock:
+            self._db.execute(
+                "INSERT OR REPLACE INTO kv (k, v, ts) VALUES (?, ?, ?)",
+                (key, payload, time.time()),
+            )

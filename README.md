@@ -31,6 +31,25 @@ Why not Spotify's recommendations? Spotify closed `/recommendations`, `/audio-fe
 `/audio-analysis` and related-artists to new apps in Nov 2024, so this project builds its own
 signals from Deezer's free public API and your listening history. Only Personal-tier endpoints are used.
 
+### Compare mixes
+
+In Create, enter a prompt and choose **Compare mixes**. Both methods rank the same
+candidate pool with the same Discovery target, exclusions and feedback. The test
+compares up to ten recommendations per side, excluding your selected starting
+tracks. The current scorer competes with one that removes the popularity bonus,
+reduces the artist bonus, rewards reference and mood matches, and softens repeats.
+
+Mark songs you'd keep, then vote A, B or Tie to reveal the randomized assignment.
+Shared songs count for both sides. Identical ordered lists only accept a tie.
+Keep is an evaluation mark, not a library save or training signal. Each test gets
+one vote. The scoreboard counts rated tests, including reruns, not unique listeners.
+
+**Recent tests** lists the last 20 prompts. Rerun uses the original request with
+today's catalog, taste and ranking code, not a frozen copy of the old candidate pool.
+The local account's `evaluations.sqlite3` stores requests, ordered results, method
+versions and votes separately from playlists. Baseline and challenger share one
+retrieval pass; this tests ranking, not the quality of different catalogs.
+
 ### Roadmap
 
 - **M1 (done):** data pipeline, baseline hybrid ranker, prompt to playlist CLI, saving to Spotify.
