@@ -355,7 +355,7 @@ export function App({ initialStatus }: { initialStatus: Status }) {
             Can't reach the local server ({statusError}). Is <code>remi serve</code> running?
           </div>
         )}
-        <MusicSearch active={tab === "search"} key={status?.user?.id || "guest"} paused={!!cooldown} guest={guest}
+        <MusicSearch active={tab === "search"} key={`search:${status?.user?.id || "guest"}`} paused={!!cooldown} guest={guest}
           request={searchRequest}
           busy={!!create.job} onMix={startFrom} onOpen={id => { setOpenPlaylist(id); setTab("playlists"); }} />
         {tab === "create" && <Create state={create} setState={setCreate} status={status} onLogin={login}
@@ -363,7 +363,7 @@ export function App({ initialStatus }: { initialStatus: Status }) {
           welcome={welcome && !sync && !status.profile.synced_at && !status.profile.artists && !create.prompt}
           onDismiss={dismissWelcome} cooldown={cooldown} checking={!spotify.usage && !spotify.failed}
           onFirstSync={() => { dismissWelcome(); setTab("taste"); void syncSpotify("full"); }} />}
-        {tab === "playlists" && <Playlists key={status?.user?.id} status={status} onLogin={login} initialId={openPlaylist}
+        {tab === "playlists" && <Playlists key={`playlists:${status?.user?.id}`} status={status} onLogin={login} initialId={openPlaylist}
           onEdit={({ id, title, tracks }) => {
             setCreate(s => s.playlistId === id ? { ...s, title, tracks } : s);
             setForYou(s => s.playlistId === id ? { ...s, title, tracks } : s);

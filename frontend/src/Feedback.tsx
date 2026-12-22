@@ -92,7 +92,7 @@ export function FeedbackList() {
   const { choices, saving, update, notice } = useFeedback();
   return (
     <details className="song-feedback panel">
-      <summary>Play less often{choices && ` (${choices.length})`}</summary>
+      <summary>Play less often{choices?.length ? ` (${choices.length})` : null}</summary>
       {notice}
       {choices && <>
         <p role="status">{choices.length

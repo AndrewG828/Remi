@@ -75,6 +75,14 @@ export function Taste({
 
   const showIntro = empty && !error;
   const showUsageFirst = spotify.failed || spotify.cooldown || syncing;
+  const preferences = (
+    <section aria-labelledby="preferences-h" className="panel taste-preferences">
+      <div className="section-head">
+        <h2 id="preferences-h">Preferences</h2>
+      </div>
+      <FeedbackList key={status?.user?.id} />
+    </section>
+  );
   return (
     <div className="view taste-view">
       <div className="view__head">
@@ -122,7 +130,6 @@ export function Taste({
         </div>
       )}
 
-      <FeedbackList key={status?.user?.id} />
       {data && !empty && (
         <>
           <section aria-labelledby="top-artists-h">
@@ -186,7 +193,8 @@ export function Taste({
                 })}
               </ol>
             </section>
-            <section aria-labelledby="genres-h" className="panel">
+            {preferences}
+            <section aria-labelledby="genres-h" className="panel taste-genres">
               <div className="section-head">
                 <h2 id="genres-h">Genre mix</h2>
               </div>
@@ -208,7 +216,8 @@ export function Taste({
           </div>
         </>
       )}
-      {status?.user && <Library key={status.user.id} />}
+      {(showIntro || error) && preferences}
+      {status?.user && <Library key={`library:${status.user.id}`} />}
       <div className="taste-sync">
         {status?.logged_in && !firstSync && (
           <p>Quick sync checks your last 50 plays and new saves every 6 hours while the app is open, or when you return if overdue. Full sync also updates rankings and reflects removals.</p>

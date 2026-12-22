@@ -74,6 +74,10 @@
 .taste-view .artist__name { font-weight: 600; font-size: 15px; }
 .taste-view .artist__rank { font-variant-numeric: tabular-nums; color: var(--text); }
 .taste-view .taste-split { gap: clamp(24px, 5vw, 64px); }
+@media (min-width: 861px) {
+  .taste-view .taste-split { row-gap: 28px; grid-template-rows: auto 1fr; }
+  .taste-split > :first-child { grid-row: span 2; }
+}
 .taste-view .panel {
   min-width: 0;
   padding: 20px 0 0;
@@ -83,6 +87,9 @@
   background: transparent;
 }
 .taste-view .genre__name { overflow-wrap: anywhere; }
+.taste-preferences .section-head { margin-bottom: 4px; }
+.taste-preferences .song-feedback.panel { padding: 0; border: 0; }
+.taste-preferences .song-feedback summary { font-size: 16px; min-height: 44px; }
 .taste-view .genre__row { gap: 10px; }
 .taste-view .taste-sync:empty { display: none; }
 .taste-view .taste-sync > p { max-width: 72ch; line-height: 1.5; }
