@@ -36,12 +36,15 @@ def handler(req: httpx.Request) -> httpx.Response:
     if path == "/search/playlist":
         return httpx.Response(200, json={"data": [
             {"id": 10, "title": "late night vibes", "nb_tracks": 100},
-            {"id": 11, "title": "gym", "nb_tracks": 100}]})
+            {"id": 11, "title": "Late Night Drive", "nb_tracks": 100},
+            {"id": 12, "title": "gym", "nb_tracks": 200}]})
     if path == "/playlist/10/tracks":
         return httpx.Response(200, json={"data": [_row("Fireworks", "Drake"),
                                                   _row("Perfect", "Ed Sheeran", 900_000)]})
     if path == "/playlist/11/tracks":
         return httpx.Response(200, json={"data": [_row("Fireworks", "Drake")]})
+    if path == "/playlist/12/tracks":
+        return httpx.Response(200, json={"data": [_row("Perfect", "Ed Sheeran", 900_000)]})
     return httpx.Response(200, json={"error": {"code": 800, "message": "no data"}})
 
 

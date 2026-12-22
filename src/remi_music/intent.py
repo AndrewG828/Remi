@@ -116,11 +116,58 @@ GENRE_LEXICON = {
     "dancehall": "dancehall", "dance hall": "dancehall", "amapiano": "amapiano",
     "afrobeat": "afrobeat", "garage": "garage", "dnb": "drum and bass", "grime": "grime",
     "shoegaze": "shoegaze", "acoustic": "acoustic", "phonk": "phonk", "salsa": "salsa",
+    "d&b": "drum and bass", "drum & bass": "drum and bass", "drum n bass": "drum and bass",
+    "drum and bass": "drum and bass", "drum 'n' bass": "drum and bass",
+    "electronica": "electronic", "electronic dance music": "electronic", "ukg": "uk garage",
+    "k pop": "k-pop", "korean pop": "k-pop", "k-r&b": "k-rnb", "krnb": "k-rnb",
+    "k r&b": "k-rnb", "korean r&b": "k-rnb", "k-hip hop": "k-hip-hop", "khiphop": "k-hip-hop",
+    "k-hip-hop": "k-hip-hop", "k-rnb": "k-rnb", "k hip hop": "k-hip-hop", "k hip-hop": "k-hip-hop",
+    "k-hiphop": "k-hip-hop", "korean hip hop": "k-hip-hop", "korean hip-hop": "k-hip-hop",
+    "reggaetón": "reggaeton", "reggaeton latino": "reggaeton", "regional mexicano": "regional mexican",
+    "alt rock": "alternative rock", "alt-rock": "alternative rock", "pop-punk": "pop punk",
+    "rock en español": "latin rock", "rock and roll": "rock", "rock & roll": "rock",
+    "pop country": "country pop", "alt-country": "alternative country", "alt country": "alternative country",
+    "honky-tonk": "honky tonk", "americana": "americana", "grunge": "grunge", "emo": "emo",
+    "post-punk": "post-punk", "post punk": "post-punk", "metalcore": "metalcore",
+    "nu metal": "nu metal", "heavy metal": "heavy metal", "thrash metal": "thrash metal",
+    "dream pop": "dream pop", "indie pop": "indie pop", "synthpop": "synthpop",
 }
+# Keep the precise tag for subgenre catalogs and a parent for broader catalog labels.
+_FAMILIES = {
+    "house": ("deep house", "tech house", "progressive house", "afro house", "tropical house",
+              "bass house", "future house", "melodic house", "electro house", "slap house", "acid house"),
+    "techno": ("melodic techno", "hard techno", "acid techno", "minimal techno"),
+    "electronic": ("future bass", "trance", "psytrance", "hardstyle", "big room", "uk garage",
+                   "breakbeat", "electro", "melodic dubstep", "liquid drum and bass"),
+    "country": ("country pop", "outlaw country", "modern country", "classic country", "country rock",
+                "alternative country", "traditional country", "bro country", "red dirt", "honky tonk",
+                "bluegrass", "country rap", "country folk", "texas country"),
+    "k-pop": ("k-pop girl groups", "k-pop boy groups", "k-pop ballads", "k-pop dance"),
+    "latin": ("latin pop", "latin trap", "latin rock", "bachata", "merengue", "cumbia", "dembow",
+              "regional mexican", "corridos tumbados", "corridos", "banda", "norteño", "urbano latino"),
+    "rock": ("alternative rock", "classic rock", "hard rock", "soft rock", "indie rock", "garage rock",
+             "punk rock", "progressive rock", "psychedelic rock", "pop rock", "southern rock", "emo rock"),
+    "punk": ("pop punk",),
+}
+_PARENT = {tag: parent for parent, tags in _FAMILIES.items() for tag in tags}
+GENRE_LEXICON.update({tag: tag for tag in _PARENT})
+for _tag in _FAMILIES["k-pop"]:
+    for _prefix in ("kpop", "k pop", "k-pop"):
+        _alias = _tag.replace("k-pop", _prefix)
+        GENRE_LEXICON[_alias] = GENRE_LEXICON[_alias.removesuffix("s")] = _tag
 NEGATION = re.compile(
-    r"\b(?:not(?! only\b)|no|without|except|exclude|excluding|avoid|skip|less|minus|"
-    r"(?:don't|do not) (?:want|include|play)|nothing (?:too|like)|leave out)\b"
+    r"\b(?:(?:don't|dont|do not|never) (?:want|include|play|add|use|put|give me)|"
+    r"not(?! only\b)|no|without|except|exclude|excluding|avoid|skip|less|minus|"
+    r"nothing|leave out|stay away from|steer clear of|other than|free of)\b"
 )
+_LEAVE_OUT = re.compile(r"\bleave (?!out\b)([^,;\n]+?) out\b", re.I)
+
+
+def normalize_request(text: str) -> str:
+    text = text.translate(str.maketrans("“”‘’\x00", "\"\"'' "))
+    return _LEAVE_OUT.sub(r"leave out \1", text)
+
+
 LENGTH = re.compile(r"\b(\d{1,3})[\s-]*(?:songs?|tracks?|tunes?)\b")
 JOIN = re.compile(r"(\b(?:and|or|x)\b|[&+])")
 MAX_LOOKUPS = 8
@@ -135,35 +182,74 @@ FILLER = re.compile(
     r"feels?|energy|mix|style|kinda|can|could|you|play|recommend|more|something|inspired|based on|"
     r"including|include|from|around|plus|but|also|artists?|looking|listen|my|by|mostly|really|"
     r"new|discover|deep cuts?|fresh|underground|bangers?|favou?rites?|familiar|top|throwbacks?|"
-    r"bit|too|much|leaning|touch of|alongside)\b"
+    r"bit|too|much|leaning|touch of|alongside|anything|any|stuff|hear|just|at all|"
+    r"featuring|sounding|heavy on|sprinkle in|throw in|add|kind of)\b(?!\$)"
 )
 
 
 def _strip_titles(text: str) -> str:
     """Keep request context and primary credits, not tags embedded in song titles."""
-    text = re.sub(r"\((?:feat(?:uring)?|ft)\b[^)]*\)", "", text)
-    text = re.sub(r"""(?:"[^"]*"|(?<!\w)'[^']*')(?=\s+by\b)""", " like ", text)
+    text = re.sub(r"\((?:feat(?:uring)?|ft)\b[^)]*\)", "", text, flags=re.I)
+    text = re.sub(r"""(?:"[^"]*"|(?<!\w)'[^']*')(?=\s+by\b)""", " like ", text, flags=re.I)
+    # "Without anything by ..." is an exclusion, not a title and a positive credit.
+    text = re.sub(r"\b(anything|something|nothing|stuff|music|songs?|tracks?|inspired)\s+by\b", r"\1 ", text, flags=re.I)
     clauses = []
     for clause in re.split(r"[,;\n]", text):
-        parts = re.split(r"\bby\s+", clause)
+        parts = re.split(r"\bby\s+", clause, flags=re.I)
         if len(parts) == 1:
             clauses.append(clause)
             continue
         # Preserve modifiers before "like TITLE by ..." or "songs by ...".
-        prefix = re.search(r"^.*?\b(?:like|similar to|inspired|based on)\b", parts[0])
+        prefix = re.search(r"^.*?\b(?:like|similar to|inspired|based on)\b", parts[0], re.I)
         if not prefix:
-            prefix = re.search(r"^.*\b(?:songs?|tracks?|playlist|mix)\b", parts[0])
+            prefix = re.search(r"^.*\b(?:songs?|tracks?|playlist|mix)\b", parts[0], re.I)
         context = prefix[0] if prefix else ""
-        if NEGATION.search(context):
+        if NEGATION.search(context.lower()):
             parts[1] = context + " " + parts[1]
         else:
             clauses.append(context)
         for credit in parts[1:-1]:
             # In "A and B and TITLE by C", A and B may be one artist.
-            chunks = re.split(r"\s+(and|&|\+|plus)\s+", credit)
+            chunks = re.split(r"\s+(and|&|\+|plus)\s+", credit, flags=re.I)
             clauses.append(" ".join(chunks[:-2]) if len(chunks) > 1 else credit)
         clauses.append(parts[-1])
     return ",".join(clauses)
+
+
+_TAGS = sorted(MOOD_LEXICON.keys() | GENRE_LEXICON.keys(), key=len, reverse=True)
+TAG_PATTERN = re.compile(rf"\b(?:{'|'.join(map(re.escape, _TAGS))})\b", re.I)
+_PROPER = r"[A-Z0-9][\w$'’.-]*"
+_NAME = re.compile(
+    rf'(?<!\w)(?:"[^"]+"|{_PROPER}(?:,\s+[Tt]he)?(?:[ \t]+{_PROPER})+'
+    r'|(?<=like )the \w+)'
+)
+
+
+def _protect_names(text: str, lookup: Callable[[str], str | None]) -> tuple[str, dict[str, str]]:
+    """Shield confirmed names before removing context words. Plain names need no extra lookup."""
+    protected = {}
+
+    def replace(match: re.Match) -> str:
+        raw = match[0]
+        value = raw.strip('"').lower()
+        if not ("," in raw or '"' in raw or FILLER.search(value) or TAG_PATTERN.search(value) or NEGATION.search(value)):
+            return raw
+        # A capitalized request or genre alone is not evidence of an artist.
+        if not raw.startswith('"'):
+            remainder = FILLER.sub("", TAG_PATTERN.sub("", value)).strip()
+            explicit = re.search(r"\b(?:like|by|include|without|avoid|skip)\s+$", text[:match.start()], re.I)
+            if NEGATION.match(value) and not explicit:
+                return raw
+            if not remainder and (not explicit or TAG_PATTERN.fullmatch(value)):
+                return raw
+        name = lookup(value)
+        if not name or name.casefold() != value.casefold().rstrip("!?"):
+            return raw
+        marker = f"\x00{len(protected)}\x00"
+        protected[marker] = name
+        return marker
+
+    return _NAME.sub(replace, text), protected
 
 
 def _extract_tags(text: str, lexicon: dict[str, str]) -> tuple[str, list[str]]:
@@ -209,7 +295,21 @@ class HeuristicIntentParser:
         self.resolve = artist_resolver or (lambda _: None)
 
     def parse(self, prompt: str) -> Intent:
-        text = _strip_titles(prompt.lower().replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"'))
+        cache: dict[str, str | None] = {}
+
+        def lookup(candidate: str) -> str | None:
+            candidate = " ".join(candidate.split()).strip(" !?-'\"():")
+            if not candidate.endswith(".."):
+                candidate = candidate.strip(".")
+            if not candidate or candidate == "the" or not any(c.isalnum() for c in candidate):
+                return None
+            if candidate not in cache and len(cache) < MAX_LOOKUPS and len(candidate) <= 100:
+                cache[candidate] = self.resolve(candidate)
+            return cache.get(candidate)
+
+        text = _strip_titles(normalize_request(prompt))
+        text, protected = _protect_names(text, lookup)
+        text = text.lower()
         count = LENGTH.search(text)
         length = int(count[1]) if count else 25
         text = LENGTH.sub(",", text)
@@ -219,8 +319,9 @@ class HeuristicIntentParser:
             positive.append(head)
             negative.extend(excluded)
         text = ",".join(positive)
-        leftovers, moods = _extract_tags(text, MOOD_LEXICON)
-        leftovers, genres = _extract_tags(leftovers, GENRE_LEXICON)
+        leftovers, genres = _extract_tags(text, GENRE_LEXICON)
+        genres = list(dict.fromkeys([*genres, *(_PARENT[g] for g in genres if g in _PARENT)]))
+        leftovers, moods = _extract_tags(leftovers, MOOD_LEXICON)
         flat = set(moods) | set(re.findall(r"\w+", text))
         energy = None
         if flat & ENERGY_WORDS["high"]:
@@ -230,22 +331,13 @@ class HeuristicIntentParser:
 
         # Verify compound names intact before interpreting conjunctions as lists.
         # The resolver can involve a network request, including for misses.
-        cache: dict[str, str | None] = {}
-
-        def lookup(candidate: str) -> str | None:
-            candidate = " ".join(candidate.split()).strip(" .!?-'\"():")
-            if not candidate or candidate == "the" or not any(c.isalnum() for c in candidate):
-                return None
-            if candidate not in cache and len(cache) < MAX_LOOKUPS and len(candidate) <= 100:
-                cache[candidate] = self.resolve(candidate)
-            return cache.get(candidate)
-
         def names(value: str) -> list[str]:
             result = []
+            value = re.sub(r"(\x00\d+\x00)", r",\1,", value)
             value = re.sub(r"\b(?:feat(?:uring)?|ft)\b\.?", ",", value)
             for chunk in FILLER.sub(",", value).split(","):
                 chunk = re.sub(r"^\s*(?:and\b|or\b|[+&/])|(?:\b(?:and|or)|[+&/])\s*$", "", chunk)
-                name = lookup(chunk)
+                name = protected.get(chunk.strip()) or lookup(chunk)
                 if name:
                     result.append(name)
                     continue

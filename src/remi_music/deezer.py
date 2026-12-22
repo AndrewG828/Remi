@@ -24,6 +24,13 @@ from .models import Track, norm
 
 API = "https://api.deezer.com"
 
+# Playlist titles use compact spellings as well as punctuation-separated words.
+_GENRE_FORMS = {
+    "hip hop": "hiphop", "lo fi": "lofi", "k pop": "kpop", "r b": "rnb", "r and b": "rnb",
+    "dance hall": "dancehall", "drum and bass": "dnb", "drum bass": "dnb", "edm": "electronic",
+}
+_GENRE_PATTERN = re.compile(r"\b(?:" + "|".join(_GENRE_FORMS) + r")\b")
+
 
 def _full_name(value: str) -> str:
     """Unlike discovery keys, retain punctuation, scripts and qualifiers."""
@@ -56,7 +63,7 @@ class Deezer:
         else:
             key = "dz:" + path + "?" + "&".join(f"{k}={norm(str(v))}" for k, v in sorted(params.items()))
         cached = self.cache.get(key)
-        if cached is not None:
+        if cached is not None and not cached.get("error"):  # Ignore legacy cached quota failures.
             return cached
         for attempt in range(4):
             with self._pace:
@@ -69,7 +76,7 @@ class Deezer:
             data = resp.json()
             err = data.get("error") if isinstance(data, dict) else None
             if err:
-                if err.get("code") == 4 and not interactive:  # back off outside interactive search
+                if err.get("code") == 4 and not interactive and attempt < 3:
                     time.sleep(1.0 * (attempt + 1))
                     continue
                 if err.get("code") == 800:  # no data
@@ -194,20 +201,35 @@ class Deezer:
                     scores[t.key] += 1 + 0.25 / abs(i - anchor)
         return [found[key] for key, _ in scores.most_common(limit)]
 
+    @classmethod
+    def _chart_phrase(cls, value: str) -> str:
+        return _GENRE_PATTERN.sub(lambda m: _GENRE_FORMS[m[0]], cls._phrase(value))
+
     def tag_top_tracks(self, tag: str, limit: int = 60, playlists: int = 5) -> list[Track]:
         """Tracks that recur across user playlists matching the mood/genre phrase."""
+        want = self._chart_phrase(tag)
+        if not want or limit <= 0 or playlists <= 0:
+            return []
         found = self._get("/search/playlist", q=tag, limit=playlists * 2).get("data", [])
-        # Prefer playlists that actually have the phrase in the title and a decent size.
-        want = norm(tag)
-        found.sort(key=lambda p: (want not in norm(p.get("title", "")), -min(p.get("nb_tracks", 0), 300)))
+        # Search also returns partial matches. A generic mood playlist isn't
+        # evidence for a conditioned query like "late night Don Toliver".
+        sizes = {}
+        for p in found:
+            size = p.get("nb_tracks", 1)
+            if not p.get("id") or not size or size < 0:
+                continue
+            if f" {want} " in f" {self._chart_phrase(p.get('title') or '')} ":
+                sizes[p["id"]] = min(size, 300)
         counts: Counter[str] = Counter()
         tracks: dict[str, Track] = {}
-        for p in found[:playlists]:
-            rows = self._get(f"/playlist/{p['id']}/tracks", limit=100).get("data", [])
+        for pid in sorted(sizes, key=sizes.__getitem__, reverse=True)[:playlists]:
+            rows = self._get(f"/playlist/{pid}/tracks", limit=100).get("data", [])
+            seen = set()
             for r in rows:
                 t = _track(r)
-                counts[t.key] += 1
+                seen.add(t.key)
                 tracks.setdefault(t.key, t)
+            counts.update(seen)
         # Rank by how many playlists agree, then by Deezer popularity.
         ranked = sorted(tracks.values(), key=lambda t: (-counts[t.key], -t.listeners))
         return ranked[:limit]

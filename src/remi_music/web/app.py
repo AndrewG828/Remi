@@ -516,6 +516,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
                 i.discovery = body.discovery
             cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
             rec = ranking.build_recommender(cat, services.embedder, taste)
+            rec.cfg.strict_mix = True
             lib = library()
             sides = eval_ranker.compare(rec, i, tuple(seeds), lib.contains if lib else None,
                                         pinned=body.picks(), less_keys=feedback.keys(owner))

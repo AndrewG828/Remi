@@ -19,6 +19,7 @@ from ..history import TasteProfile
 from ..itemmodel import ItemModel, load_item_model
 from ..models import Candidate, Intent, Track
 from ..recommender import CandidatePool, Catalog, Recommender, Weights
+from . import eval_ranker
 
 _POOL_TTL = 5 * 60
 _POOL_LIMIT = 12
@@ -77,6 +78,7 @@ class Ranking:
         if not (pool_key or pinned or exclude_keys or less_keys):
             return rec.playlist(intent, seed_tracks, in_library)
 
+        rec.cfg.strict_mix = True
         pool = None
         if pool_key:
             # The profile is deserialized afresh per job. Fingerprint values, not object
@@ -102,7 +104,8 @@ class Ranking:
             expiry = monotonic() + _POOL_TTL
 
         def select(pool: CandidatePool) -> list[Candidate]:
-            return rec.select(pool, intent, seed_tracks, in_library, pinned=pinned,
+            ranked = eval_ranker.current(pool, intent, rec, pinned, less_keys)
+            return rec.select(ranked, intent, seed_tracks, in_library, pinned=pinned,
                               exclude_keys=exclude_keys, less_keys=less_keys, mix=True)
 
         chosen = select(pool)

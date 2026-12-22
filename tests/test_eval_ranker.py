@@ -24,6 +24,7 @@ def _fixture(monkeypatch, *candidates):
 
 
 def test_one_pool_normal_baseline_and_song_first_challenger(monkeypatch):
+    monkeypatch.setenv("REMI_RANKER", "classic")
     intent = Intent(length=2, discovery=1, reference_tracks=[Track("Original", "Seed")],
                     seed_artists=["Seed"], moods=["late night"])
     rec, pool = _fixture(
@@ -46,11 +47,55 @@ def test_one_pool_normal_baseline_and_song_first_challenger(monkeypatch):
 
 
 def test_soft_artist_penalty_breaks_close_calls(monkeypatch):
+    monkeypatch.setenv("REMI_RANKER", "classic")
     rec, _ = _fixture(monkeypatch, _pick("First", "A", 1), _pick("Second", "A", 0.9),
                       _pick("Third", "B", 0.8))
     normal, alternate = compare(rec, Intent(length=2), (), None, pinned=(), less_keys=frozenset())
     assert [c.track.artist for c in normal] == ["A", "A"]
     assert [c.track.artist for c in alternate] == ["A", "B"]
+
+
+def test_fitted_genre_evidence_repeat_cost_and_shared_pool(monkeypatch):
+    monkeypatch.setenv("REMI_RANKER", "fitted")
+    rec, pool = _fixture(monkeypatch, _pick("Only mood", "A", 1.1, tags=["chill"]),
+                         _pick("Genre", "B", 0.3, pop=1), _pick("Repeat", "B", 0.2),
+                         _pick("Neighbor", "C", 0.1))
+    for c in pool.candidates[1:]:
+        c.sources.add("tag:house")
+    initial = deepcopy(pool)
+    intent = Intent(length=2, genres=["house"], moods=["chill"], discovery=1)
+    first, other = compare(rec, intent, (), None, pinned=(), less_keys=frozenset())
+    assert [c.track.name for c in first] == ["Genre", "Neighbor"]
+    assert first[0].score == pytest.approx(1.8)
+    assert other[0].track.name == "Only mood"
+    assert pool == initial
+    # Pinned and downranked tracks shouldn't consume the free first slot.
+    for args in (dict(pinned=(first[0].track,), less_keys=frozenset()),
+                 dict(pinned=(), less_keys=frozenset({first[0].track.feedback_key}))):
+        picks, _ = compare(rec, intent, (), None, **args)
+        assert picks[0].track.name == "Repeat"
+    assert pool == initial
+
+
+def test_fitted_does_not_override_learned_model(monkeypatch):
+    monkeypatch.setenv("REMI_RANKER", "fitted")
+    rec, pool = _fixture(monkeypatch, _pick("Hit", "A", 1, pop=1))
+    rec.item_model = Mock()
+    first, _ = compare(rec, Intent(length=1, genres=["house"], moods=["chill"]), (), None,
+                       pinned=(), less_keys=frozenset())
+    assert first == pool.candidates
+
+
+@pytest.mark.parametrize("intent", [
+    Intent(genres=["house"]), Intent(moods=["chill"]),
+    Intent(genres=["house"], moods=["chill"], seed_artists=["A"]),
+    Intent(genres=["house"], moods=["chill"], reference_tracks=[Track("Seed", "A")]),
+])
+def test_no_global_rollout(intent, monkeypatch):
+    monkeypatch.setenv("REMI_RANKER", "fitted")
+    rec, pool = _fixture(monkeypatch, _pick("Hit", "A", 1, pop=1, seed=1))
+    first, _ = compare(rec, intent, (), None, pinned=(), less_keys=frozenset())
+    assert first == pool.candidates
 
 
 @pytest.mark.parametrize(("discovery", "expected"), [

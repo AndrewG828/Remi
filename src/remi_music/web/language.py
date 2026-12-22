@@ -5,7 +5,7 @@ from collections.abc import Callable
 
 import httpx
 
-from ..intent import FILLER, GENRE_LEXICON, LENGTH, MAX_LOOKUPS, MOOD_LEXICON, NEGATION
+from ..intent import FILLER, LENGTH, MAX_LOOKUPS, NEGATION, TAG_PATTERN, normalize_request
 from ..models import Intent, Track
 from .search import fold
 
@@ -14,12 +14,15 @@ _QUOTED = re.compile(r'''"[^"]+"|(?<!\w)'(?:[^']|'(?=\w))+'(?!\w)''')
 _BREAK = re.compile(
     rf"[,;\n+]|\b(?:and|or|plus|but|with|including|for|alongside)\b|{NEGATION.pattern}|\Z", re.I
 )
-_TAGS = sorted(MOOD_LEXICON.keys() | GENRE_LEXICON.keys(), key=len, reverse=True)
-_CONTEXT = re.compile(
-    rf"{LENGTH.pattern}|{FILLER.pattern}|\b(?:{'|'.join(map(re.escape, _TAGS))})\b", re.I
-)
+_CONTEXT = re.compile(rf"{LENGTH.pattern}|{FILLER.pattern}|{TAG_PATTERN.pattern}", re.I)
 _BY = re.compile(r"(?<!inspired )\bby\s+", re.I)
-_INTRO = re.compile(r".*\b(?:like|similar to|based on|inspired by|side of)\s+", re.I)
+_CUE = r"\b(?:like|similar to|based on|inspired by|side of)\s+"
+_INTRO = re.compile(rf".*{_CUE}", re.I)
+# A cue and an explicit credit bracket a title, even when it starts with "No".
+_NEGATIVE_TITLE = re.compile(
+    rf"({_CUE})(no|not|without)(?=\s+(?!(?:songs?|tracks?|music|anything|stuff)\s+by\b)"
+    r"(?:[^\s,;]+[ \t]+){1,6}by\s+\S)", re.I
+)
 
 
 def _trim(text: str) -> tuple[int, int]:
@@ -37,7 +40,7 @@ def _trim(text: str) -> tuple[int, int]:
     return start, end
 
 
-def _candidate(phrase: str, masked: str) -> tuple[int, int, str, str, bool]:
+def _candidate(phrase: str, masked: str) -> tuple[int, int, str, str, str, bool]:
     """Find the span to replace, including a possible artist credit."""
     by = _BY.search(masked)
     left = phrase[:by.start()] if by else phrase
@@ -51,7 +54,7 @@ def _candidate(phrase: str, masked: str) -> tuple[int, int, str, str, bool]:
     else:
         lo, hi = _trim(left)
     title = left[lo:hi].strip(" .!?\"'")
-    credit = ""
+    credit = right = ""
     if by:
         right = phrase[by.end():]
         _, stop = _trim(right)
@@ -59,7 +62,7 @@ def _candidate(phrase: str, masked: str) -> tuple[int, int, str, str, bool]:
         hi = by.end() + stop
         if not credit:
             title = ""
-    return lo, hi, title, credit, bool(quote)
+    return lo, hi, title, credit, right, bool(quote)
 
 
 def interpret(
@@ -69,7 +72,7 @@ def interpret(
     cache = {}
     references = {}
 
-    def resolve(title: str, credit: str, quoted: bool) -> Track | None:
+    def resolve(title: str, credit: str, quoted: bool, full_credit: str) -> Track | None:
         # Do not search whole conversational sentences as if they were song titles.
         if not quoted and not credit and len(title.split()) > 5:
             return None
@@ -87,18 +90,24 @@ def interpret(
         if not credit and not quoted and any(fold(a["name"]) == key for a in artists):
             return None
         matches = {}
+        credits = (fold(full_credit), fold(credit))
         for song in songs:
             artist = fold(song.artist)
             if fold(song.name) != key or not artist:
                 continue
-            if credit and fold(credit) != artist:
+            if credit and artist not in credits:
                 continue
             matches.setdefault(artist, song)
+        if credit and credits[0] in matches:
+            return matches[credits[0]]
         return next(iter(matches.values())) if len(matches) == 1 else None
 
-    text = prompt.translate(str.maketrans("“”‘’", "\"\"''"))
+    text = normalize_request(prompt)
     # Mask punctuation and conjunctions inside quotes while keeping offsets intact.
     masked = _QUOTED.sub(lambda m: "Q" * len(m[0]), text)
+    masked = _NEGATIVE_TITLE.sub(lambda m: m[1] + "Q" * len(m[2]), masked)
+    masked = re.sub(r"\b(?:drum and bass|rock and roll)\b",
+                    lambda m: m[0].lower().replace(" and ", " ___ "), masked, flags=re.I)
     cleaned = []
     start = 0
     negative = False
@@ -106,8 +115,10 @@ def interpret(
         end = separator.start()
         phrase = text[start:end]
         if not negative and phrase.strip() and len(references) < _MAX_REFERENCES:
-            lo, hi, title, credit, quoted = _candidate(phrase, masked[start:end])
-            if song := resolve(title, credit, quoted):
+            lo, hi, title, credit, full_credit, quoted = _candidate(phrase, masked[start:end])
+            if song := resolve(title, credit, quoted, full_credit):
+                if credit and fold(song.artist) == fold(full_credit):
+                    hi = len(phrase)
                 references.setdefault(song.feedback_key, song)
                 phrase = f"{phrase[:lo]} , {song.artist} , {phrase[hi:]}"
         delimiter = separator[0].lower()
@@ -123,5 +134,9 @@ def interpret(
     excluded = {fold(name) for name in intent.exclude_artists}
     intent.reference_tracks = [t for t in references.values() if fold(t.artist) not in excluded]
     seeds = [*intent.seed_artists, *(t.artist for t in intent.reference_tracks)]
-    intent.seed_artists = list(dict.fromkeys(name for name in seeds if fold(name) not in excluded))
+    unique = {}
+    for name in seeds:
+        if fold(name) not in excluded:
+            unique.setdefault(name.casefold(), name)
+    intent.seed_artists = list(unique.values())
     return intent, [t for t in extras if fold(t.artist) not in excluded]

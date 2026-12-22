@@ -92,6 +92,9 @@ class EmbConfig:
 
 @dataclass
 class RecommenderConfig:
+    # Only enable for requests using the strict artist gate in _discovery_mix.
+    # The CLI's sequence() can still use out-of-neighborhood chart tracks.
+    strict_mix: bool = field(default=False, kw_only=True)
     similar_per_seed: int = 15
     similar_per_taste_artist: int = 10
     taste_artists: int = 25
@@ -158,7 +161,7 @@ class Recommender:
             raise ValueError("Could not match this vibe. Check the artist spelling or add a genre.")
         expandable = []
         cands, seed_sim, taste_aff = self._generate(intent, expandable)
-        self._tag(cands, intent.reference_tracks)
+        self._tag_prompt(cands, intent, seed_sim)
         return self._score_pool(CandidatePool(cands, seed_sim, taste_aff, expandable), intent)
 
     def refill(self, pool: CandidatePool, intent: Intent) -> CandidatePool:
@@ -182,7 +185,7 @@ class Recommender:
                 extra.append(Candidate(replace(t), sources={source}))
         if not extra:
             return replace(pool, expandable=[])
-        self._tag(extra, intent.reference_tracks)
+        self._tag_prompt(extra, intent, pool.seed_sim)
         # Vibe, popularity and model percentiles are relative to the whole pool.
         cands = [replace(c) for c in pool.candidates] + extra
         return self._score_pool(CandidatePool(cands, pool.seed_sim, pool.taste_aff), intent)
@@ -478,6 +481,15 @@ class Recommender:
         return list(pool.values()), seed_sim, taste_aff
 
     # ---- tagging ---------------------------------------------------------
+    def _tag_prompt(self, cands: list[Candidate], intent: Intent, seed_sim: dict[str, float]) -> None:
+        # A generic mood chart can introduce dozens of unrelated artists. Avoid
+        # searching each artist and their albums when selection cannot admit them.
+        # A song reference or item model can provide an independent route in.
+        if (self.cfg.strict_mix and intent.seed_artists and not intent.reference_tracks
+                and self.item_model is None):
+            cands[:] = [c for c in cands if seed_sim.get(norm(c.track.artist)) or c.reference_match]
+        self._tag(cands, intent.reference_tracks)
+
     def _tag(self, cands: list[Candidate], references: list[Track] | None = None) -> None:
         artist_tags: dict[str, list[str]] = {}
         reference_tags = []

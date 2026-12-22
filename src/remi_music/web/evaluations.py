@@ -12,7 +12,9 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
-VERSION = "current-v1/song-mood-v1"
+from .eval_ranker import fitted_enabled
+
+VERSION = "fitted-v1/song-mood-v1" if fitted_enabled() else "current-v2/song-mood-v1"
 LABELS = {"baseline": "Current", "variant": "Song & mood", "tie": "Tie"}
 Index = Annotated[int, Field(strict=True, ge=0, lt=10)]
 
