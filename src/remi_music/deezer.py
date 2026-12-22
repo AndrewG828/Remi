@@ -15,7 +15,7 @@ import threading
 import time
 import unicodedata
 from collections import Counter
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -44,6 +44,9 @@ class Deezer:
         self._min_interval = min_interval
         self._last = 0.0
         self._pace = threading.Lock()
+        # Recheck the cache under a bounded set of locks: a repeated keystroke
+        # can reach us while the browser's cancelled request is still in flight.
+        self._search_locks = [threading.Lock() for _ in range(32)]
         self._genres: dict[int, str] | None = None
 
     def _get(self, path: str, *, interactive: bool = False, **params: Any) -> dict:
@@ -213,9 +216,15 @@ class Deezer:
         return []  # Deezer has no per-track tags; mood tags come from playlist membership.
 
     # ---- display helpers (web UI) ----------------------------------------
-    def search(self, query: str, limit: int = 20) -> tuple[list[Track], list[dict]]:
-        def rows(kind):
-            data = self._get(f"/search/{kind}", interactive=True, q=query, limit=limit)
+    def search(self, query: str, limit: int = 20, *,
+               kind: Literal["all", "tracks", "artists"] = "all") -> tuple[list[Track], list[dict]]:
+        def rows(endpoint):
+            if kind not in ("all", endpoint + "s"):
+                return []
+            # Separate stripes so the two halves of a single search never block each other.
+            stripe = hash((_full_name(query), limit)) % 16 + (16 if endpoint == "artist" else 0)
+            with self._search_locks[stripe]:
+                data = self._get(f"/search/{endpoint}", interactive=True, q=query, limit=limit)
             return data.get("data", [])[:limit]
 
         tracks = {}

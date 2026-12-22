@@ -80,25 +80,41 @@ def one_edit_apart(a: str, b: str) -> bool:
     return True
 
 
-def _score(terms: list[str], words: list[str]) -> int:
+def _partial_score(term: str, word: str) -> int:
+    if word.startswith(term):
+        return 3
+    if len(term) >= 3 and term in word:
+        return 2
+    if len(term) >= 4 and one_edit_apart(term, word):
+        return 1
+    return 0
+
+
+def _score(terms: list[tuple[str, dict[str, int]]], words: list[str]) -> int:
     score = 0
-    for term in terms:
+    for term, cache in terms:
         if term in words:
             score += 4
-        elif any(word.startswith(term) for word in words):
-            score += 3
-        elif len(term) >= 3 and any(term in word for word in words):
-            score += 2
-        elif len(term) >= 4 and any(one_edit_apart(term, word) for word in words):
-            score += 1
-        else:
+            continue
+        best = 0
+        for word in words:
+            hit = cache.get(word)
+            if hit is None:
+                hit = cache[word] = _partial_score(term, word)
+            if hit > best:
+                best = hit
+                if best == 3:  # No exact match, so a prefix wins.
+                    break
+        if not best:
             return 0
+        score += best
     return score
 
 
 def lookup(index: dict, query: str) -> dict:
     phrase = fold(query)
-    terms = phrase.split()
+    # Reuse word scores across tracks, artists and playlists only for this lookup.
+    terms = [(term, {}) for term in phrase.split()]
     padded = f" {phrase} "
     results = empty()
     for group, entries in index.items():

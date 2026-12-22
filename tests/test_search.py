@@ -1,4 +1,6 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import httpx
 import pytest
@@ -117,3 +119,40 @@ def test_catalog_failure(search_env):
     services.catalog = Deezer(transport=httpx.MockTransport(lambda _: httpx.Response(503)))
     assert client.get("/api/search?scope=catalog&q=sun").status_code == 502
     assert client.get("/api/search?q=sun").json() == EMPTY
+
+
+def test_independent_search_halves_overlap_and_coalesce(search_env):
+    client, services, *_ = search_env
+    calls = []
+    both = Barrier(2, timeout=3)
+
+    def handle(request):
+        calls.append(request.url.path)
+        both.wait()
+        if request.url.path.endswith("artist"):
+            return httpx.Response(200, json={"data": [{"name": "Moon"}]})
+        return httpx.Response(200, json={"data": [{"title": "Moon", "artist": {"name": "Blue"}}]})
+
+    services.catalog = Deezer(transport=httpx.MockTransport(handle), min_interval=0)
+    url = "/api/search?scope=catalog&q=moon&kind="
+    with client, ThreadPoolExecutor(max_workers=3) as pool:
+        tracks, artists, duplicate = pool.map(client.get, [url + "tracks", url + "artists", url + "tracks"])
+    assert tracks.json() == duplicate.json()
+    assert tracks.json()["tracks"][0]["name"] == "Moon" and not tracks.json()["artists"]
+    assert artists.json()["artists"][0]["name"] == "Moon" and not artists.json()["tracks"]
+    assert sorted(calls) == ["/search/artist", "/search/track"]
+    assert client.get(url + "other").status_code == 422
+
+
+def test_song_search_does_not_depend_on_artist_availability(search_env):
+    client, services, *_ = search_env
+
+    def handle(request):
+        if request.url.path.endswith("artist"):
+            return httpx.Response(503)
+        return httpx.Response(200, json={"data": [{"title": "Sun", "artist": {"name": "Star"}}]})
+
+    services.catalog = Deezer(transport=httpx.MockTransport(handle), min_interval=0)
+    url = "/api/search?scope=catalog&q=sun&kind="
+    assert client.get(url + "artists").status_code == 502
+    assert client.get(url + "tracks").json()["tracks"][0]["name"] == "Sun"

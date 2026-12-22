@@ -1,15 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, ChevronRight, Clock3, ListEnd, Pause, Play, Plus, Search, Sparkles, X } from "lucide-react";
-import { api, type MixStarters, type StarterTrack, type Track } from "./api";
+import type { MixStarters, StarterTrack, Track } from "./api";
+import { useMusicSearch, type Results } from "./useMusicSearch";
 import { usePlayer } from "./player";
 import { Cover } from "./ui";
 
 type Scope = "library" | "catalog";
-type Results = {
-  artists: { name: string; image_url: string | null }[];
-  tracks: Track[];
-  playlists: { id: string; title: string; image_url: string | null; count: number; saved: boolean }[];
-};
 type Props = {
   request?: { prompt: string };
   guest: boolean;
@@ -54,9 +50,6 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen, reques
   const [text, setText] = useState("");
   const [scope, setScope] = useState<Scope>(guest ? "catalog" : "library");
   const [filter, setFilter] = useState<Filter>("all");
-  const [results, setResults] = useState<Results>();
-  const [failed, setFailed] = useState(false);
-  const [retry, setRetry] = useState(0);
   const [history, setHistory] = useState<{ q: string; scope: Scope }[]>([]);
   const [seeds, setSeeds] = useState<Seed[]>([]);
   const [direction, setDirection] = useState("");
@@ -65,6 +58,7 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen, reques
   const player = usePlayer();
   const query = text.trim();
   const canSearch = query.length > 0;
+  const { results, pending, failed, retry, submit } = useMusicSearch(active ? query : "", scope, filter);
 
   // Each explicit handoff starts a fresh blend, even if the query is unchanged.
   useEffect(() => {
@@ -80,22 +74,6 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen, reques
   useEffect(() => {
     if (active && window.matchMedia("(pointer:fine)").matches) field.current?.focus();
   }, [active]);
-  useEffect(() => {
-    setResults(undefined);
-    setFailed(false);
-    if (!active || !canSearch) return;
-    const abort = new AbortController();
-    const timer = setTimeout(async () => {
-      try {
-        const params = new URLSearchParams({ q: query, scope });
-        const data = await api.get<Results>(`/api/search?${params}`, abort.signal);
-        if (!abort.signal.aborted) setResults(data);
-      } catch {
-        if (!abort.signal.aborted) setFailed(true);
-      }
-    }, scope === "catalog" ? 350 : 90);
-    return () => { clearTimeout(timer); abort.abort(); };
-  }, [active, query, scope, canSearch, retry, paused]);
   useEffect(() => {
     const id = setTimeout(() => setNotice(""), 2400);
     return () => clearTimeout(id);
@@ -151,7 +129,7 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen, reques
       </div>
     </div>
     <div className="find-group">
-      <form role="search" className="find-box" onSubmit={e => { e.preventDefault(); remember(); field.current?.blur(); }}>
+      <form role="search" className="find-box" onSubmit={e => { e.preventDefault(); submit(); remember(); field.current?.blur(); }}>
         <Search size={22} />
         <input ref={field} id="music-query" type="search" aria-label="Search music" maxLength={200}
           value={text} autoComplete="off" enterKeyHint="search" spellCheck={false}
@@ -199,11 +177,9 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen, reques
       {(["all", ...types] as Filter[]).map(k =>
         <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{filters[k]}</button>)}
     </div>}
-    {canSearch && !results && (failed
-      ? <div className="error-note" role="alert">Search is unavailable. <button onClick={() => setRetry(n => n + 1)}>Retry</button></div>
-      : <div className="find-loading" role="status" aria-label="Searching"><span /><span /><span /></div>)}
+    {failed && <div className="error-note" role="alert">{failed} <button onClick={retry}>Retry</button></div>}
     {results && <>
-      {!shown.length && <div className="find-none" role="status">
+      {!pending && !failed && !shown.length && <div className="find-none" role="status">
         <h2>No {filter === "all" ? "matches" : filters[filter].toLowerCase()} for “{query}”</h2>
         {scope === "library" && <button className="btn btn--ghost" onClick={() => enter(text, "catalog")}>Search Deezer <ChevronRight size={16} /></button>}
         <button className="btn btn--primary" disabled={busy} onClick={() => { remember(); onMix(query); }}>Use as a playlist prompt</button>
@@ -249,6 +225,7 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen, reques
         </section>;
       })}
     </>}
+    {pending && <div className="find-loading" role="status" aria-label="Searching"><span /><span /><span /></div>}
     {notice && <div className="find-toast" role="status">{notice}</div>}
   </div>;
 }

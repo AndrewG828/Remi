@@ -168,14 +168,15 @@ def create_app(services: Services, jobs: JobManager | None = None,
 
     @app.get("/api/search")
     def search_music(response: Response, q: Annotated[str, Query(max_length=200)] = "",
-                     scope: Literal["library", "catalog"] = "library") -> dict:
+                     scope: Literal["library", "catalog"] = "library",
+                     kind: Literal["all", "tracks", "artists"] = "all") -> dict:
         response.headers["Cache-Control"] = "private, no-store"
         query = " ".join(q.split())
         if not query or (scope != "catalog" and not search.fold(query)):
             return search.empty()
         if scope == "catalog":
             try:
-                tracks, artists = services.catalog.search(query, limit=search.LIMIT)
+                tracks, artists = services.catalog.search(query, limit=search.LIMIT, kind=kind)
             except (httpx.HTTPError, RuntimeError, ValueError, KeyError, TypeError) as exc:
                 raise HTTPException(502, "Catalog search unavailable. Try again later.") from exc
             return {"tracks": [track_json(t) for t in tracks], "artists": artists, "playlists": []}
