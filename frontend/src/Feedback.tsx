@@ -44,7 +44,8 @@ function useFeedback() {
   return { choices, saving, update, notice };
 }
 
-export function SongOptions({ track, onClose, onRemove }: {
+export function SongOptions({ track, guest, onClose, onRemove }: {
+  guest?: boolean;
   track: Track;
   onClose: () => void;
   onRemove: () => void;
@@ -79,7 +80,7 @@ export function SongOptions({ track, onClose, onRemove }: {
           {less ? "Undo" : "Play less like this"}
         </button>
         <p role="status">{saving ? "Saving…" : less
-          ? "You’ll hear this song less often in future mixes. You can also undo this in Your taste."
+          ? `You’ll hear this song less often in future mixes. You can also undo this in ${guest ? "Playlists" : "Your taste"}.`
           : "Play less affects only this song in future mixes, not the artist or this mix."}</p>
       </>}
       {notice}

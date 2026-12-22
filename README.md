@@ -395,7 +395,21 @@ need `remi login` or the **Connect Spotify** button in the app.
 
 The default server uses your local login and stays on loopback. **Never forward that server to
 other people.** Start a separate instance with `--shared-origin` to require a Spotify sign-in
-before showing anyone a library. Friends do not need the repo, developer credentials, or an API key.
+before showing anyone a Spotify-linked library. Friends do not need the repo, developer credentials,
+or an API key.
+
+On loopback, **Continue as guest** works even when Spotify sign-in is paused.
+Search the Deezer catalog, create mixes and save them to a separate guest library.
+Remi uses its built-in prompt parser, not the host's LLM key. Guests cannot sync,
+use Spotify playback, export to Spotify or see a signed-in library. Hosted origins
+do not offer guest access.
+
+**Exit guest** returns to sign-in. Choose **Continue as guest** again in the same
+browser profile to reopen the library, including after a restart. Anyone using
+that browser profile can reopen it. Data lives under `REMI_HOME/guests/` on the
+server. The browser cookie lasts one year from entry. Clearing cookies or closing
+a private browsing session loses access, not the files. Guest mixes do not move
+to your Spotify account when you sign in.
 
 1. Build the frontend above. Set `SPOTIFY_CLIENT_ID` on the server. Keep the existing CLI
    redirect URI; shared mode derives its own from the origin.

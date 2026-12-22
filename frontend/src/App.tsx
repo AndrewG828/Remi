@@ -18,14 +18,18 @@ const TABS: { id: Tab; label: string; icon: typeof Sparkles }[] = [
   { id: "search", label: "Search", icon: Search },
 ];
 
-const tabFromHash = (): Tab => {
+const GUEST_TABS = TABS.filter(t => t.id !== "taste" && t.id !== "foryou");
+
+const tabFromHash = (tabs: typeof TABS): Tab => {
   const h = window.location.hash.replace("#/", "");
-  return (TABS.find((t) => t.id === h)?.id ?? "create") as Tab;
+  return tabs.find((t) => t.id === h)?.id ?? "create";
 };
 
 export function App({ initialStatus }: { initialStatus: Status }) {
   const syncKey = "remi:spotify-sync" + (initialStatus.multi_user ? ":" + initialStatus.session_tag : "");
-  const [tab, setTabState] = useState<Tab>(tabFromHash);
+  const guest = !!initialStatus.guest;
+  const tabs = guest ? GUEST_TABS : TABS;
+  const [tab, setTabState] = useState<Tab>(() => tabFromHash(tabs));
   const [openPlaylist, setOpenPlaylist] = useState<string>();
   const [status, setStatus] = useState(initialStatus);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -33,7 +37,7 @@ export function App({ initialStatus }: { initialStatus: Status }) {
   const [forYou, setForYou] = useState<ForYouState>(emptyForYou);
   const [sync, setSync] = useState<(JobProgress & { mode: SyncMode }) | null>(null);
   const [syncNotice, setSyncNotice] = useState<{ message: string; error?: SyncMode } | null>(null);
-  const spotify = useSpotifyUsage(tab === "taste", !!sync);
+  const spotify = useSpotifyUsage(tab === "taste", !!sync, !guest);
   const { cooldown, refresh: refreshUsage } = spotify;
   const wasCoolingDown = useRef(false);
   const accountPaused = !!cooldown && status?.logged_in;
@@ -45,7 +49,7 @@ export function App({ initialStatus }: { initialStatus: Status }) {
   const [loginError, setLoginError] = useState<string | null>(null);
   const welcomeKey = "remi:welcome:" + initialStatus.session_tag;
   const [welcome, setWelcome] = useState(() => {
-    if (!initialStatus.multi_user || initialStatus.profile.synced_at || initialStatus.profile.artists) return false;
+    if (guest || !initialStatus.multi_user || initialStatus.profile.synced_at || initialStatus.profile.artists) return false;
     try { return !sessionStorage.getItem(welcomeKey); } catch { return true; }
   });
   function dismissWelcome() {
@@ -58,12 +62,12 @@ export function App({ initialStatus }: { initialStatus: Status }) {
     if (t === "search") document.querySelector<HTMLInputElement>("#music-query")?.focus();
     setTabState(t);
     try {
-      if (tabFromHash() !== t) window.history.pushState(null, "", `#/${t}`);
+      if (tabFromHash(tabs) !== t) window.history.pushState(null, "", `#/${t}`);
     } catch {
       /* sandboxed contexts */
     }
     window.scrollTo({ top: 0 });
-  }, []);
+  }, [tabs]);
 
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
@@ -99,10 +103,10 @@ export function App({ initialStatus }: { initialStatus: Status }) {
     wasCoolingDown.current = !!cooldown;
   }, [cooldown, refreshStatus]);
   useEffect(() => {
-    const onHash = () => setTabState(tabFromHash());
+    const onHash = () => setTabState(tabFromHash(tabs));
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, []);
+  }, [tabs]);
 
   useEffect(() => {
     if (!syncNotice || syncNotice.error) return;
@@ -111,7 +115,7 @@ export function App({ initialStatus }: { initialStatus: Status }) {
   }, [syncNotice]);
 
   const syncSpotify = useCallback(async (mode: SyncMode, resumeId?: string) => {
-    if (syncing.current) return;
+    if (guest || syncing.current) return;
     syncing.current = true;
     setSyncNotice(null);
     setSync({ mode, progress: 0, message: resumeId ? "Checking progress" : "Starting" });
@@ -139,7 +143,7 @@ export function App({ initialStatus }: { initialStatus: Status }) {
       syncing.current = false;
       setSync(null);
     }
-  }, [refreshStatus, refreshUsage, syncKey]);
+  }, [guest, refreshStatus, refreshUsage, syncKey]);
 
   useEffect(() => {
     try {
@@ -257,8 +261,8 @@ export function App({ initialStatus }: { initialStatus: Status }) {
           aria-current={tab === "search" ? "page" : undefined}>
           <Search size={17} />Search<kbd>{/Mac/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</kbd>
         </button>
-        <nav className="nav" aria-label="Main" style={{ "--selected": TABS.findIndex(t => t.id === tab) } as React.CSSProperties}>
-          {TABS.map(({ id, label, icon: Icon }) => (
+        <nav className="nav" aria-label="Main" style={{ "--selected": tabs.findIndex(t => t.id === tab), "--tab-count": tabs.length } as React.CSSProperties}>
+          {tabs.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               className={`nav__item ${tab === id ? "nav__item--on" : ""}`}
@@ -290,8 +294,9 @@ export function App({ initialStatus }: { initialStatus: Status }) {
               {loggingIn ? "Waiting for Spotify" : "Connect Spotify"}
             </button>
           ) : null}
-          {status.multi_user && <button className="btn btn--ghost btn--block" onClick={logout} disabled={loggingOut}>
-            <LogOut size={16} /> Sign out
+          {status.multi_user && <button className="btn btn--ghost btn--block" onClick={logout} disabled={loggingOut}
+            data-testid={guest ? "button-exit-guest" : undefined}>
+            <LogOut size={16} /> {guest ? "Exit guest mode" : "Sign out"}
           </button>}
           {loginError && <p className="side__err" role="alert">{loginError}</p>}
           {status?.user_error && !status.user && !accountPaused && <p className="side__err">{status.user_error}</p>}
@@ -320,7 +325,9 @@ export function App({ initialStatus }: { initialStatus: Status }) {
               {loggingIn ? "Waiting" : "Connect Spotify"}
             </button>
           ) : null)}
-          {status.multi_user && <button className="icon-btn" aria-label="Sign out" title="Sign out" onClick={logout} disabled={loggingOut}>
+          {guest ? <button className="btn btn--ghost btn--sm" data-testid="button-exit-guest-mobile" onClick={logout} disabled={loggingOut}>
+            <LogOut size={16} /> Exit guest mode
+          </button> : status.multi_user && <button className="icon-btn" aria-label="Sign out" title="Sign out" onClick={logout} disabled={loggingOut}>
             <LogOut size={19} />
           </button>}
         </header>
@@ -344,7 +351,7 @@ export function App({ initialStatus }: { initialStatus: Status }) {
             Can't reach the local server ({statusError}). Is <code>remi serve</code> running?
           </div>
         )}
-        <MusicSearch active={tab === "search"} key={status?.user?.id || "guest"} paused={!!cooldown}
+        <MusicSearch active={tab === "search"} key={status?.user?.id || "guest"} paused={!!cooldown} guest={guest}
           busy={!!create.job} onMix={startFrom} onOpen={id => { setOpenPlaylist(id); setTab("playlists"); }} />
         {tab === "create" && <Create state={create} setState={setCreate} status={status} onLogin={login}
           welcome={welcome && !sync && !status.profile.synced_at && !status.profile.artists && !create.prompt}

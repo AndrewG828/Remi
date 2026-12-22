@@ -7,6 +7,8 @@ import { PlayerProvider } from "./player";
 type SessionStatus = Status | {
   multi_user: true;
   logged_in: false;
+  guest?: false;
+  guest_available?: boolean;
   spotify_configured: boolean;
   retry_at?: number | null;
   session_tag?: never;
@@ -24,7 +26,7 @@ function callbackError() {
 export function Session() {
   const [status, setStatus] = useState<SessionStatus>();
   const [failed, setFailed] = useState(false);
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<"spotify" | "guest" | null>(null);
   const [error, setError] = useState(callbackError);
   const [retryAt, setRetryAt] = useState<number | null>(null);
 
@@ -32,7 +34,7 @@ export function Session() {
     const abort = new AbortController();
     api.get<SessionStatus>("/api/status", abort.signal).then((s) => {
       if (abort.signal.aborted) return;
-      if (s.multi_user && s.logged_in) {
+      if (s.multi_user && (s.logged_in || s.guest)) {
         if (!s.session_tag) throw new Error("Missing session tag");
         bindSession(s.session_tag);
       }
@@ -85,8 +87,20 @@ export function Session() {
     return () => window.clearTimeout(timer);
   }, [retryAt]);
 
+  async function enterGuest() {
+    setPending("guest");
+    setError(null);
+    try {
+      await api.post("/api/guest");
+      window.location.reload();
+    } catch (e) {
+      setError((e as Error).message || "Could not start guest mode. Please try again.");
+      setPending(null);
+    }
+  }
+
   async function signIn() {
-    setPending(true);
+    setPending("spotify");
     setError(null);
     try {
       const { url } = await api.post<{ url: string }>("/api/login");
@@ -96,19 +110,20 @@ export function Session() {
       setError((e as Error).message || "Could not start sign-in. Please try again.");
       // Another user may have hit the shared limit since we opened the page.
       const next = await api.get<SessionStatus>("/api/status").catch(() => null);
-      if (next?.logged_in) return window.location.reload();
+      if (next?.logged_in || next?.guest) return window.location.reload();
       if (next && "retry_at" in next && next.retry_at) {
         setRetryAt(next.retry_at);
         setError(null);
       }
-      setPending(false);
+      setPending(null);
     }
   }
 
-  if (status && (!status.multi_user || status.logged_in)) {
+  if (status && (!status.multi_user || status.logged_in || status.guest)) {
     return <PlayerProvider><App initialStatus={status} /></PlayerProvider>;
   }
 
+  const guestAvailable = status && "guest_available" in status && status.guest_available;
   return (
     <main className="session">
       <div className="session__content">
@@ -126,16 +141,25 @@ export function Session() {
               {["drive", "dusk", "dance"].map(id => <img key={id} alt="" src={`/art/${id}.webp`} />)}
             </div>
             <h1>Make a mix that sounds like you.</h1>
-            <p>Sign in with Spotify to build playlists from your listening history and discover new music.</p>
-            <button className="btn btn--primary btn--block" data-testid="button-login"
-              onClick={signIn} disabled={pending || !!retryAt || !status.spotify_configured}>
-              {pending ? <>Opening Spotify <LoaderCircle className="spin" size={18} /></>
+            <p>{guestAvailable
+              ? "Describe a mood or pick an artist to start a playlist. No account needed."
+              : "Sign in with Spotify to build playlists from your listening history and discover new music."}</p>
+            {(status.spotify_configured || !guestAvailable) && <button className="btn btn--primary btn--block" data-testid="button-login"
+              onClick={signIn} disabled={!!pending || !!retryAt || !status.spotify_configured}>
+              {pending === "spotify" ? <>Opening Spotify <LoaderCircle className="spin" size={18} /></>
                 : retryAt ? "Spotify sign-in paused"
                 : <>Sign in with Spotify <ArrowRight size={18} /></>}
-            </button>
-            {retryAt ? <small role="status">Spotify is limiting requests. Try again after {new Date(retryAt * 1000).toLocaleString()}.</small>
-              : <small>Use the Spotify account your host invited.</small>}
-            {!status.spotify_configured ? <p role="alert">Spotify sign-in isn’t configured on this server.</p>
+            </button>}
+            {guestAvailable && <button className={`btn btn--block ${status.spotify_configured && !retryAt ? "btn--ghost" : "btn--primary"}`}
+              data-testid="button-guest" onClick={enterGuest} disabled={!!pending}>
+              {pending === "guest" ? <>Opening guest mode <LoaderCircle className="spin" size={18} /></> : "Continue as guest"}
+            </button>}
+            {guestAvailable && <small>Guest mixes stay separate from Spotify. Return in this browser to find them.</small>}
+            {retryAt && status.spotify_configured ? <small role="status">Try Spotify again after {new Date(retryAt * 1000).toLocaleString(undefined, {
+              month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+            })}.</small>
+              : !guestAvailable && <small>Use the Spotify account your host invited.</small>}
+            {!status.spotify_configured && !guestAvailable ? <p role="alert">Spotify sign-in isn’t configured on this server.</p>
               : error && <p role="alert">{error}</p>}
           </>
         )}

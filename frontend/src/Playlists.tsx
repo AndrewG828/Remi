@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, Bookmark, LoaderCircle, Plus } from "lucide-react";
 import { api, type LocalPlaylist, type Status } from "./api";
 import { PlaylistEditor } from "./PlaylistEditor";
+import { FeedbackList } from "./Feedback";
 import { Cover, ErrorNote } from "./ui";
 
 interface Props {
@@ -78,7 +79,8 @@ export function Playlists({ status, onLogin, onCreate, onEdit, initialId }: Prop
     <div className="view__head">
       <div>
         <h1 className="view__title">Playlists</h1>
-        {visible.length > 0 && <p className="view__sub">{saved
+        {status?.guest ? <p className="view__sub">Guest mixes are available only in this browser. Clearing cookies removes access.</p>
+          : visible.length > 0 && <p className="view__sub">{saved
           ? `${visible.length} saved ${visible.length === 1 ? "playlist" : "playlists"} ${status?.multi_user ? "in your account" : "on this Mac"}`
           : "Your last 50 unsaved mixes from Create"}</p>}
       </div>
@@ -102,7 +104,7 @@ export function Playlists({ status, onLogin, onCreate, onEdit, initialId }: Prop
         </svg>
       </div>
       <h2>{saved ? "Keep your favorite mixes here" : "No recent playlists yet"}</h2>
-      <p>{saved ? "Choose Save playlist on a mix to keep it here without adding it to Spotify." :
+      <p>{saved ? "Choose Save playlist on a mix to keep it here." :
         "Create a mix and it’ll appear here automatically. Recent keeps your last 50 unsaved mixes."}</p>
       <button className="btn btn--primary" onClick={onCreate}><Plus size={18} /> Create a playlist</button>
     </div> : <div className="shelf">
@@ -126,5 +128,6 @@ export function Playlists({ status, onLogin, onCreate, onEdit, initialId }: Prop
         </article>;
       })}
     </div>}
+    {status?.guest && <FeedbackList />}
   </div>;
 }

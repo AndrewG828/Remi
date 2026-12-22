@@ -99,7 +99,7 @@ export function discoveryWord(d: number) {
   return "Mostly new";
 }
 
-export function IntentChips({ intent }: { intent: Intent }) {
+export function IntentChips({ intent, guest }: { intent: Intent; guest?: boolean }) {
   const chip = (label: string, value: string, kind: string) => (
     <span className={`ichip ichip--${kind}`} key={`${kind}-${value}`}>
       <span className="ichip__k">{label}</span>
@@ -114,7 +114,7 @@ export function IntentChips({ intent }: { intent: Intent }) {
       {intent.genres.map((g) => chip("Genre", g, "genre"))}
       {intent.energy && chip("Energy", intent.energy, "energy")}
       {chip("Length", `${intent.length} songs`, "meta")}
-      {chip("Discovery", `${discoveryWord(intent.discovery)} \u00b7 ${pct(intent.discovery)}`, "meta")}
+      {!guest && chip("Discovery", `${discoveryWord(intent.discovery)} \u00b7 ${pct(intent.discovery)}`, "meta")}
       {intent.exclude_artists.map((a) => chip("Skip", a, "skip"))}
     </div>
   );
@@ -172,7 +172,7 @@ export function Create({
     try {
       const res = await runJob<PlaylistResult>(
         "/api/playlist",
-        { prompt, length: state.length, discovery: state.discovery, starter_artists: starters },
+        { prompt, length: state.length, discovery: status?.guest ? 1 : state.discovery, starter_artists: starters },
         ({ progress, message, meta }) =>
           setState((s) => ({ ...s, job: { progress, message }, intent: s.intent ?? meta.intent ?? null })),
       );
@@ -183,7 +183,7 @@ export function Create({
     }
   }
 
-  const discovery = state.discovery ?? state.intent?.discovery ?? 0.5;
+  const discovery = status?.guest ? 1 : state.discovery ?? state.intent?.discovery ?? 0.5;
   const length = state.length ?? state.intent?.length ?? 25;
 
   if (welcome && !job && !state.tracks) {
@@ -253,7 +253,7 @@ export function Create({
           </button>
         </form>
         <div className="controls">
-          <div className="control control--discovery">
+          {!status?.guest && <div className="control control--discovery">
             <div className="control__label">
               <label htmlFor="discovery">Discovery</label>
               <span className="control__value">
@@ -272,7 +272,7 @@ export function Create({
               style={{ ["--fill" as string]: `${discovery * 100}%` }}
               data-testid="slider-discovery"
             />
-          </div>
+          </div>}
           <div className="control control--length">
             <div className="control__label">
               <label htmlFor="length">Songs</label>
@@ -321,7 +321,7 @@ export function Create({
         </div>
       </section>
 
-      {state.intent && <IntentChips intent={state.intent} />}
+      {state.intent && <IntentChips intent={state.intent} guest={status?.guest} />}
 
       {job && (
         <div className="working">

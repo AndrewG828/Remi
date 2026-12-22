@@ -215,7 +215,7 @@ export function PlaylistEditor({
   const [refreshing, setRefreshing] = useState<{ progress: number; message: string } | null>(null);
   const [refreshError, setRefreshError] = useState("");
   const [mixRatio, setMixRatio] = useState(discovery);
-  const ratio = original ? mixRatio : discovery;
+  const ratio = status?.guest ? 1 : original ? mixRatio : discovery;
   const { tracks, pending } = useArtwork(input, playlistId);
   const [local, setLocal] = useState<LocalPlaylist | undefined>(original);
   const [writing, setWriting] = useState(false);
@@ -339,7 +339,7 @@ export function PlaylistEditor({
 
   return (
     <section className="editor" aria-label="Playlist">
-      {selected && <SongOptions track={selected} onClose={() => setSelected(null)}
+      {selected && <SongOptions track={selected} guest={status?.guest} onClose={() => setSelected(null)}
         onRemove={() => remove(selected.key)} />}
       <dialog className="preview-full queue-options" ref={queueDialog} aria-label="Queue options">
         <div className="preview-current">
@@ -371,7 +371,7 @@ export function PlaylistEditor({
           </label>
           <TitleInput value={title} onChange={setTitle} />
           <p className="editor__meta" data-testid="text-playlist-meta">
-            {tracks.length} songs · {tracks.length - stats.fresh} familiar · {stats.fresh} new · {stats.artists}{" "}
+            {tracks.length} songs · {!status?.guest && <>{tracks.length - stats.fresh} familiar · {stats.fresh} new · </>}{stats.artists}{" "}
             artists
           </p>
           <div className="editor__actions">
@@ -392,7 +392,7 @@ export function PlaylistEditor({
               {local?.saved && same ? <Check size={16} /> : <Bookmark size={16} />}
               {writing ? "Saving…" : local?.saved ? same ? "Saved" : "Save changes" : "Save playlist"}
             </button>
-            {status?.logged_in ? (
+            {status?.guest ? null : status?.logged_in ? (
               <SpotifyControls tracks={tracks} title={title} description={description}
                 ensureLocal={saveLocal} writing={writing}
                 playlistId={local?.id || playlistId} onLogin={status.multi_user ? undefined : onLogin}
@@ -440,7 +440,9 @@ export function PlaylistEditor({
       </header>
 
       {localError && <p className="note" role="alert">{localError}</p>}
-      {local?.saved && same && <p className="local-note" role="status">Saved in Playlists → Saved.</p>}
+      {local?.saved && same && <p className="local-note" role="status">{status?.guest
+        ? "Saved in Playlists. Your guest mixes are available only in this browser."
+        : "Saved in Playlists → Saved."}</p>}
       {!hideRefresh && !!tracks.length && <div className="mix-tools">
         <button type="button" className="btn btn--ghost btn--sm" onClick={refresh}
           disabled={!!refreshing || pinned === tracks.length} data-testid="refresh-mix">
@@ -452,7 +454,7 @@ export function PlaylistEditor({
         </button>}
         <span>{pinned ? `${pinned} pinned · ${tracks.length - pinned} to refresh` :
           "Pin songs to keep them when you refresh."}</span>
-        {original && prompt && <label>Discovery
+        {!status?.guest && original && prompt && <label>Discovery
           <input type="range" min={0} max={100} step={5} value={Math.round(100 * mixRatio)}
             onChange={e => setMixRatio(Number(e.target.value) / 100)} />
           {Math.round(100 * mixRatio)}% new
@@ -509,7 +511,7 @@ export function PlaylistEditor({
                 <div className="track__text">
                   <div className="track__name">{t.name}</div>
                   <div className="track__artist">
-                    {t.known ? (
+                    {status?.guest ? null : t.known ? (
                       <span className="badge badge--known">
                         Familiar
                       </span>
@@ -615,7 +617,7 @@ export function PlaylistEditor({
                 {queueButton(t)}
                 <PlayButton t={t} queue={tracks} className="play-overlay--lg" />
                 {songOptions(t, i)}
-                {!t.known && <span className="card__new">New</span>}
+                {!status?.guest && !t.known && <span className="card__new">New</span>}
               </div>
               <div className="card__name">{t.name}</div>
               <div className="card__artist">{t.artist}</div>

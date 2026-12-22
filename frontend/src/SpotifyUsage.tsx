@@ -22,11 +22,12 @@ function cooldownMessage(usage: Usage | null) {
   return `${reason}. Try again after ${when} (local time).`;
 }
 
-export function useSpotifyUsage(visible: boolean, syncing: boolean) {
+export function useSpotifyUsage(visible: boolean, syncing: boolean, enabled = true) {
   const [usage, setUsage] = useState<Usage | null>(null);
   const [failed, setFailed] = useState(false);
   const request = useRef(0);
   const refresh = useCallback(async () => {
+    if (!enabled) return;
     const id = ++request.current;
     try {
       const next = await api.get<Usage>("/api/spotify-usage");
@@ -37,9 +38,10 @@ export function useSpotifyUsage(visible: boolean, syncing: boolean) {
       // Keep an existing cooldown even when local counters are unavailable.
       if (id === request.current) setFailed(true);
     }
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
+    if (!enabled) return;
     void refresh();
     const timer = syncing ? window.setInterval(refresh, 3000) : undefined;
     window.addEventListener("focus", refresh);
@@ -47,7 +49,7 @@ export function useSpotifyUsage(visible: boolean, syncing: boolean) {
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };
-  }, [visible, syncing, refresh]);
+  }, [enabled, visible, syncing, refresh]);
 
   const retryAt = usage?.retry_at;
   useEffect(() => {

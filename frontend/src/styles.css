@@ -1421,6 +1421,8 @@ h3 {
 .session p { margin: 18px 0 28px; color: var(--text-muted); line-height: 1.6; }
 .session [role="alert"] { color: var(--error); overflow-wrap: anywhere; }
 .session .btn { min-height: 48px; }
+.session .btn + .btn { margin-top: 12px; }
+.session small { text-wrap: balance; }
 .session small { display: block; margin-top: 16px; color: var(--text-muted); }
 .session-art { display: flex; justify-content: center; margin: 52px 0; isolation: isolate; }
 .session-art img {

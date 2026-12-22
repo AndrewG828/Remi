@@ -21,7 +21,7 @@ html { scrollbar-color: #545459 var(--bg); }
 }
 @media (max-width: 860px) {
   .find-trigger { display: none; }
-  .nav::before { width: 20%; }
+  .nav::before { width: calc(100% / var(--tab-count)); }
   .nav__item { min-width: 0; font-size: clamp(10px,2.7vw,12px); letter-spacing: -.02em; }
 }
 .find-view { gap: 26px; }

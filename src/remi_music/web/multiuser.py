@@ -25,6 +25,18 @@ from .services import SharedEncoder, default_services
 
 FLOW_TTL = 600
 SESSION_TTL = 7 * 86400
+GUEST_TTL = 365 * 86400
+GUEST_ROUTES = {
+    "GET": {"status", "search", "playlists", "feedback"},
+    "POST": {"intent", "playlist", "playlists", "refresh", "artwork", "feedback"},
+}
+
+
+def guest_route(method: str, path: str) -> bool:
+    route = path.removeprefix("/api/").rstrip("/")
+    return route in GUEST_ROUTES.get(method, ()) or (
+        method == "GET" and bool(re.fullmatch(r"jobs/[a-f0-9]+|preview/[0-9]+", route))
+    )
 
 
 class MemoryTokens(TokenStore):
@@ -54,6 +66,7 @@ class Flow:
 class Account:
     app: FastAPI
     tokens: MemoryTokens
+    guest: bool = False
 
 
 @dataclass
@@ -94,6 +107,33 @@ class Registry:
             self.prune()
             return self.sessions.get(sid)
 
+    def _session(self, account: Account) -> str:
+        sid = secrets.token_urlsafe(32)
+        self.sessions[sid] = Session(account, secrets.token_urlsafe(16), time.monotonic() + SESSION_TTL)
+        return sid
+
+    def guest(self, key: str) -> tuple[str, str]:
+        # A separate browser cookie remembers a guest library, not a Spotify identity.
+        # Never use a browser-supplied value as a directory name or new guest ID.
+        root = self.settings.home / "guests"
+        with self.lock:
+            guests = [s.account for s in self.sessions.values() if s.account.guest]
+            if len(guests) >= 32:
+                raise HTTPException(429, "Too many active guest sessions. Try again later.")
+            home = root / hashlib.sha256(key.encode()).hexdigest()
+            if not key or not home.is_dir():
+                key = secrets.token_urlsafe(32)
+                home = root / hashlib.sha256(key.encode()).hexdigest()
+                home.mkdir(mode=0o700, parents=True)
+            for account in guests:
+                if account.app.state.services.library_home == home:
+                    return self._session(account), key
+            tokens = MemoryTokens()
+            config = replace(self.settings, home=home, spotify_client_id="", llm_api_key="")
+            services = default_services(config, token_store=tokens, encoder=self.encoder)
+            account = Account(create_app(services, static_dir=None, shared=True), tokens, guest=True)
+            return self._session(account), key
+
     def sign_in(self, profile: dict, token: dict) -> str:
         # The account comes only from Spotify /me, never from browser input.
         uid = profile["id"]
@@ -110,9 +150,7 @@ class Registry:
             account = self.accounts[uid]
             account.tokens.save(token)
             account.app.state.services._me = profile
-            sid = secrets.token_urlsafe(32)
-            self.sessions[sid] = Session(account, secrets.token_urlsafe(16), time.monotonic() + SESSION_TTL)
-            return sid
+            return self._session(account)
 
 
 def create_shared_app(settings: Settings, origin: str) -> FastAPI:
@@ -131,6 +169,8 @@ def create_shared_app(settings: Settings, origin: str) -> FastAPI:
     app.state.registry = registry
     prefix = "__Host-" if secure else ""
     session_cookie, flow_cookie = prefix + "music_session", prefix + "music_flow"
+    guest_cookie = prefix + "remi_guest"
+    guest_available = url.hostname in {"127.0.0.1", "::1"}
     cookie_options = dict(httponly=True, secure=secure, samesite="lax", path="/")
 
     @app.middleware("http")
@@ -158,6 +198,19 @@ def create_shared_app(settings: Settings, origin: str) -> FastAPI:
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    @app.post("/api/guest")
+    def enter_guest(request: Request):
+        if not guest_available:
+            raise HTTPException(403, "Guest mode is only available locally.")
+        if request.state.session:
+            raise HTTPException(409, "Sign out before switching accounts.")
+        sid, key = registry.guest(request.cookies.get(guest_cookie, ""))
+        response = JSONResponse({"ok": True})
+        response.set_cookie(guest_cookie, key, max_age=GUEST_TTL, **cookie_options)
+        response.set_cookie(session_cookie, sid, max_age=SESSION_TTL, **cookie_options)
+        response.delete_cookie(flow_cookie, **cookie_options)
         return response
 
     @app.post("/api/login")
@@ -222,11 +275,14 @@ def create_shared_app(settings: Settings, origin: str) -> FastAPI:
         if not session and scope["path"] == "/api/status" and request.method == "GET":
             usage = await run_in_threadpool(registry.usage.summary)
             response = JSONResponse({"multi_user": True, "logged_in": False,
+                                     "guest_available": guest_available,
                                      "retry_at": usage["retry_at"],
                                      "spotify_configured": True, "login": {"status": "idle"}})
         elif not session or ((request.method != "GET" or "x-music-session" in request.headers) and
                              request.headers.get("x-music-session") != session.tag):
             response = JSONResponse({"detail": "Sign in again"}, status_code=401)
+        elif session.account.guest and not guest_route(request.method, scope["path"]):
+            response = JSONResponse({"detail": "Requires Spotify sign-in."}, status_code=403)
         else:
             # Account routers already include /api. Keep their jobs and caches bound
             # to the same services even after the initiating browser has disconnected.

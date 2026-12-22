@@ -43,6 +43,7 @@ export interface Job<R = unknown> {
 }
 
 export interface Status {
+  guest?: boolean;
   multi_user?: boolean;
   session_tag?: string;
   engine: string;

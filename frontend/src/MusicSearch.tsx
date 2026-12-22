@@ -11,6 +11,7 @@ type Results = {
   playlists: { id: string; title: string; image_url: string | null; count: number; saved: boolean }[];
 };
 type Props = {
+  guest: boolean;
   active: boolean;
   paused: boolean;
   busy: boolean;
@@ -29,9 +30,9 @@ const genres = [
 const filters = { all: "Top", tracks: "Songs", artists: "Artists", playlists: "Playlists" };
 type Filter = keyof typeof filters;
 
-export function MusicSearch({ active, paused, busy, onMix, onOpen }: Props) {
+export function MusicSearch({ active, guest, paused, busy, onMix, onOpen }: Props) {
   const [text, setText] = useState("");
-  const [scope, setScope] = useState<Scope>("library");
+  const [scope, setScope] = useState<Scope>(guest ? "catalog" : "library");
   const [filter, setFilter] = useState<Filter>("all");
   const [results, setResults] = useState<Results>();
   const [failed, setFailed] = useState(false);

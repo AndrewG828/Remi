@@ -139,6 +139,94 @@ def test_pause_before_login_avoids_unusable_redirect(settings):
     assert c.get("/api/status").json()["retry_at"] == retry
 
 
+LOCAL = "http://127.0.0.1:8000"
+
+
+def local_browser(app):
+    return TestClient(app, base_url=LOCAL, headers={"Origin": LOCAL}, follow_redirects=False)
+
+
+def enter_guest(client):
+    assert client.get("/api/status").json()["guest_available"]
+    response = client.post("/api/guest")
+    assert response.is_success
+    assert "HttpOnly" in response.headers["set-cookie"]
+    status = client.get("/api/status").json()
+    assert status["guest"] and not status["logged_in"] and not status["spotify_configured"]
+    assert status["user"] is None and not status["llm_parser"]
+    client.headers["X-Music-Session"] = status["session_tag"]
+
+
+def test_guest_libraries_survive_restart_without_crossing_accounts(settings):
+    app = create_shared_app(settings, LOCAL)
+    a, b = local_browser(app), local_browser(app)
+    enter_guest(a)
+    enter_guest(b)
+    path = "/api/playlists"
+    row = a.post(path, json=dict(title="Moonlight", description="", tracks=[], saved=True)).json()
+    assert a.get(path).json() == [row]
+    assert b.get(path).json() == []
+    assert b.post(path, json=row).status_code == 404
+    assert not b.get("/api/search?q=moonlight").json()["playlists"]
+    assert a.post("/api/guest").status_code == 409
+    assert a.post("/api/login").status_code == 409
+    assert a.post("/api/logout").is_success
+    assert a.get(path).status_code == 401
+    reopened = local_browser(create_shared_app(settings, LOCAL))
+    reopened.cookies.update(a.cookies)
+    enter_guest(reopened)
+    assert reopened.get(path).json() == [row]
+    assert reopened.get("/api/search?q=moonlight").json()["playlists"][0]["id"] == row["id"]
+    assert reopened.post("/api/logout").is_success
+    del reopened.headers["X-Music-Session"]
+    state = parse_qs(urlsplit(reopened.post("/api/login").json()["url"]).query)["state"][0]
+    assert reopened.get("/callback", params={"state": state, "code": "Alice"}).headers["location"] == "/"
+    assert reopened.get(path).json() == []
+    assert reopened.post("/api/guest").status_code == 409
+
+
+def test_guest_create_during_cooldown_without_spotify(settings, monkeypatch):
+    from remi_music.embed import HashingEmbedder
+    from remi_music.intent import HeuristicIntentParser
+
+    from .fakes import fake_catalog
+
+    app = create_shared_app(settings, LOCAL)
+    registry = app.state.registry
+    client = local_browser(app)
+    deadline = time.time() + 3600
+    registry.usage.block_until(deadline, "rate")
+    assert client.post("/api/login").status_code == 429
+    assert client.post("/api/guest", headers={"Origin": ORIGIN}).status_code == 403
+    enter_guest(client)
+    account = next(iter(registry.sessions.values())).account
+    services = account.app.state.services
+    assert services.auth is None and account.tokens.load() is None
+    monkeypatch.setattr(services, "spotify", lambda: pytest.fail("guest called Spotify"))
+    services.catalog = fake_catalog()
+    services.parser = HeuristicIntentParser(services.catalog.artist_exists)
+    services._embedder = HashingEmbedder()
+    for endpoint in ("save", "sync", "play", "recommend", "spotify-update"):
+        assert client.post("/api/" + endpoint).status_code == 403
+    for endpoint in ("spotify-usage", "taste", "library"):
+        assert client.get("/api/" + endpoint).status_code == 403
+    assert client.post("/api/playlist", headers={"X-Music-Session": "old"}).status_code == 401
+    job = client.post("/api/playlist", json={"prompt": "Drake vibes", "length": 5, "discovery": 1})
+    job_id = job.json()["job_id"]
+    account.app.state.jobs.wait(job_id)
+    result = client.get("/api/jobs/" + job_id).json()
+    assert result["status"] == "done" and len(result["result"]["tracks"]) == 5
+    assert registry.usage.summary()["retry_at"] == deadline
+    assert not registry.accounts and not registry.flows
+
+
+def test_hosted_origin_does_not_open_guest_access(settings):
+    client = browser(create_shared_app(settings, ORIGIN))
+    assert not client.get("/api/status").json()["guest_available"]
+    assert client.post("/api/guest").status_code == 403
+    assert client.get("/api/playlists").status_code == 401
+
+
 def test_static_cache_does_not_cache_private_data(settings, tmp_path, monkeypatch):
     from remi_music.web import multiuser
 
