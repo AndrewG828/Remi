@@ -15,7 +15,8 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from copy import deepcopy
+from dataclasses import dataclass, field, replace
 from typing import Protocol
 
 import numpy as np
@@ -88,6 +89,17 @@ class RecommenderConfig:
     emb: EmbConfig = field(default_factory=EmbConfig)
 
 
+@dataclass
+class CandidatePool:
+    """Discovery-neutral scores. No request-local library, pins, or Spotify search results."""
+
+    candidates: list[Candidate]
+    seed_sim: dict[str, float]
+    taste_aff: dict[str, float]
+    # (source, query) for charts that returned a full page and might have more.
+    expandable: list[tuple[str, str]] = field(default_factory=list)
+
+
 class Recommender:
     """Prompt-to-playlist and taste recommendations.
 
@@ -121,44 +133,94 @@ class Recommender:
     # ---- public ----------------------------------------------------------
     def playlist(self, intent: Intent, seed_tracks: tuple[Track, ...] = (),
                  in_library=None) -> list[Candidate]:
+        pool = self.prepare(intent)
+        return self.select(pool, intent, seed_tracks, in_library)
+
+    def prepare(self, intent: Intent) -> CandidatePool:
         if (not (intent.seed_artists or intent.moods or intent.genres or intent.energy)
                 and re.search(r"\S+\s+vibes?\s*[.!?]*$", intent.raw_prompt, re.I)
                 and not re.search(r"\b(my|new|favorites?|discover)\b", intent.raw_prompt, re.I)):
             raise ValueError("Could not match this vibe. Check the artist spelling or add a genre.")
-        cands, seed_sim, taste_aff = self._generate(intent)
+        expandable = []
+        cands, seed_sim, taste_aff = self._generate(intent, expandable)
         self._tag(cands)
-        self._score(cands, intent, seed_sim, taste_aff)
+        self._score(cands, replace(intent, discovery=0.5), seed_sim, taste_aff)
         self._apply_emb(cands, intent, seed_sim, taste_aff)
+        return CandidatePool(cands, seed_sim, taste_aff, expandable)
+
+    def refill(self, pool: CandidatePool, intent: Intent) -> CandidatePool:
+        """One bounded pass, going deeper into the same charts, not widening the prompt."""
+        if not pool.expandable:
+            return pool
+        seen = {c.track.key for c in pool.candidates}
+        excluded = set(map(norm, intent.exclude_artists))
+        extra = []
+        # Budget for a 100-song playlist plus one refresh, even with a single artist.
+        depth = max(16, math.ceil(200 / len(pool.expandable)))
+        for source, query in pool.expandable:
+            if source == "artist":
+                tracks = self.catalog.artist_top_tracks(query, limit=depth)
+            else:
+                tracks = self.catalog.tag_top_tracks(query, limit=max(100, depth))
+            for t in tracks:
+                if t.key in seen or norm(t.artist) in excluded or SKIP_TITLE.search(t.name):
+                    continue
+                seen.add(t.key)
+                extra.append(Candidate(replace(t), sources={source}))
+        if not extra:
+            return replace(pool, expandable=[])
+        self._tag(extra)
+        # Vibe, popularity and model percentiles are relative to the whole pool.
+        cands = [replace(c) for c in pool.candidates] + extra
+        self._score(cands, replace(intent, discovery=0.5), pool.seed_sim, pool.taste_aff)
+        self._apply_emb(cands, intent, pool.seed_sim, pool.taste_aff)
+        return CandidatePool(cands, pool.seed_sim, pool.taste_aff)
+
+    def select(self, pool: CandidatePool, intent: Intent, seed_tracks: tuple[Track, ...] = (),
+               in_library=None, *, pinned: tuple[Track, ...] = (), exclude_keys: tuple[str, ...] = (),
+               mix: bool = False) -> list[Candidate]:
+        """Reapply only the discovery-dependent score term and sequence fresh copies."""
+        if intent.length <= 0:
+            return []
+        bias = self.cfg.weights.familiarity * (1 - 2 * intent.discovery)
+        cands = [replace(c, score=c.score + bias * c.features["known"]) for c in pool.candidates]
         seeds = set(map(norm, intent.seed_artists))
-        if in_library or self.taste.spotify_derived:
-            chosen = self._discovery_mix(cands, intent, seed_sim, seed_tracks, in_library)
+        hits = {track.key: track for track in seed_tracks}
+        # Include Spotify IDs before library membership checks, but never in model inputs.
+        if hits:
+            for c in cands:
+                if hit := hits.get(c.track.key):
+                    c.track = replace(c.track, spotify_uri=hit.spotify_uri or c.track.spotify_uri,
+                                      image_url=c.track.image_url or hit.image_url)
+        if mix or in_library or self.taste.spotify_derived or pinned or exclude_keys:
+            chosen = self._discovery_mix(cands, intent, pool.seed_sim, seed_tracks, in_library,
+                                         pinned=pinned, exclude_keys=exclude_keys)
         else:
             chosen = sequence(cands, intent.length, self.embedder, seeds)
-        # Spotify lookup results are display/save metadata, not embedding inputs.
-        hits = {track.key: track for track in seed_tracks}
-        for candidate in chosen:
-            if hit := hits.get(candidate.track.key):
-                candidate.track.spotify_uri = hit.spotify_uri
-                candidate.track.image_url = candidate.track.image_url or hit.image_url
-        if not chosen and seed_tracks and not (in_library or self.taste.spotify_derived):
-            excluded = {norm(a) for a in intent.exclude_artists}
-            return [Candidate(t, sources={"spotify"}) for t in hits.values()
-                    if norm(t.artist) not in excluded][:intent.length]
-        return chosen
+            if not chosen and hits:
+                excluded = {norm(a) for a in intent.exclude_artists}
+                chosen = [Candidate(t, sources={"spotify"}) for t in hits.values()
+                          if norm(t.artist) not in excluded][:intent.length]
+        # The caller enriches display fields in place. Don't mutate cached tracks or history.
+        return deepcopy(chosen)
 
-    def _discovery_mix(self, cands, intent, seed_sim, seed_tracks, in_library):
+    def _discovery_mix(self, cands, intent, seed_sim, seed_tracks, in_library, *,
+                       pinned=(), exclude_keys=()):
         """Apply library membership after scoring. Never train or encode archive rows."""
         n = intent.length
         new_count = math.floor(n * intent.discovery + 0.5)
         seeds = set(map(norm, intent.seed_artists))
         excluded = set(map(norm, intent.exclude_artists))
         groups = [[], []]  # familiar, new
-        seen = set()
+        seen = {t.key for t in pinned}
+        pinned_uris = {t.spotify_uri for t in pinned if t.spotify_uri}
+        avoid = set(exclude_keys)
         scope = set(seed_sim)
 
         def add(c):
             t = c.track
-            if t.key in seen or norm(t.artist) in excluded or SKIP_TITLE.search(t.name):
+            if (t.key in seen or t.spotify_uri in pinned_uris or norm(t.artist) in excluded
+                    or SKIP_TITLE.search(t.name)):
                 return
             seen.add(t.key)
             known = self.taste.knows(t) or (in_library and in_library(t))
@@ -182,23 +244,31 @@ class Recommender:
         picks = [[], []]
         counts = {}
         targets = [n - new_count, new_count]
-        for cap in (max(2, n // 10), n):
-            for side in (0, 1):
-                for c in groups[side]:
-                    if len(picks[side]) >= targets[side]:
-                        break
-                    artist = norm(c.track.artist)
-                    if counts.get(artist, 0) >= cap + int(artist in seeds) or c in picks[side]:
-                        continue
-                    picks[side].append(c)
-                    counts[artist] = counts.get(artist, 0) + 1
+        # Prefer unseen replacements even if that costs some artist diversity.
+        # Only reuse old tracks to satisfy the requested mix when alternatives run out.
+        passes = [groups]
+        if avoid:
+            passes = [[[c for c in group if (c.track.key in avoid) == repeat] for group in groups]
+                      for repeat in (False, True)]
+        for batch in passes:
+            for cap in (max(2, n // 10), n):
+                for side in (0, 1):
+                    for c in batch[side]:
+                        if len(picks[side]) >= targets[side]:
+                            break
+                        artist = norm(c.track.artist)
+                        if counts.get(artist, 0) >= cap + int(artist in seeds) or c in picks[side]:
+                            continue
+                        picks[side].append(c)
+                        counts[artist] = counts.get(artist, 0) + 1
         if 0 < intent.discovery < 1:
             remaining = n - sum(map(len, picks))
-            for side in (0, 1):
-                if remaining > 0:
-                    extra = [c for c in groups[side] if c not in picks[side]][:remaining]
-                    picks[side].extend(extra)
-                    remaining -= len(extra)
+            for batch in passes:
+                for side in (0, 1):
+                    if remaining > 0:
+                        extra = [c for c in batch[side] if c not in picks[side]][:remaining]
+                        picks[side].extend(extra)
+                        remaining -= len(extra)
         # Spread the two sets through the playlist instead of putting all new tracks first.
         out = []
         total = sum(map(len, picks))
@@ -227,7 +297,7 @@ class Recommender:
         return sequence(cands, n, self.embedder, set())
 
     # ---- stage 1: candidates --------------------------------------------
-    def _generate(self, intent: Intent):
+    def _generate(self, intent: Intent, expandable: list[tuple[str, str]] | None = None):
         cfg = self.cfg
         excluded = {norm(a) for a in intent.exclude_artists}
         pool: dict[str, Candidate] = {}
@@ -237,7 +307,7 @@ class Recommender:
                 return
             c = pool.get(track.key)
             if c is None:
-                pool[track.key] = c = Candidate(track=track)
+                pool[track.key] = c = Candidate(track=replace(track))
             elif track.listeners > c.track.listeners:
                 c.track.listeners = track.listeners
             c.sources.add(source)
@@ -270,17 +340,24 @@ class Recommender:
             artists = sorted(taste_aff.items(), key=lambda kv: -kv[1])
             if intent.moods or intent.genres:
                 artists = artists[: cfg.max_artists // 2]  # leave room for tag charts
+
+        def chart(source: str, query: str, limit: int) -> None:
+            fetch = self.catalog.artist_top_tracks if source == "artist" else self.catalog.tag_top_tracks
+            tracks = fetch(query, limit=limit)
+            if expandable is not None and len(tracks) >= limit:
+                expandable.append((source, query))
+            for t in tracks:
+                add(t, source)
+
         for k, _ in artists[: cfg.max_artists]:
-            for t in self.catalog.artist_top_tracks(names.get(k, k), limit=cfg.tracks_per_artist):
-                add(t, "artist")
+            if k not in excluded:
+                chart("artist", names.get(k, k), cfg.tracks_per_artist)
 
         for tag in intent.moods + intent.genres:
-            for t in self.catalog.tag_top_tracks(tag, limit=cfg.tag_tracks):
-                add(t, f"tag:{tag}")
+            chart(f"tag:{tag}", tag, cfg.tag_tracks)
             # Mood conditioned on each seed ("late night drake") finds tracks that are both.
             for seed in intent.seed_artists[:3]:
-                for t in self.catalog.tag_top_tracks(f"{tag} {seed}", limit=cfg.tag_tracks // 2):
-                    add(t, f"tag:{tag}")
+                chart(f"tag:{tag}", f"{tag} {seed}", cfg.tag_tracks // 2)
 
         # Learned neighbors: songs that share playlists with the request.
         if self.item_model is not None and self.cfg.weights.emb > 0:

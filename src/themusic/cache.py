@@ -12,11 +12,11 @@ from typing import Any
 class Cache:
     def __init__(self, path: Path | str = ":memory:", ttl_seconds: int = 7 * 24 * 3600):
         self.ttl = ttl_seconds
-        self._db = sqlite3.connect(str(path), check_same_thread=False)
+        # Each independent cache write is one atomic statement across worker threads.
+        self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, ts REAL NOT NULL)"
         )
-        self._db.commit()
 
     def get(self, key: str) -> Any | None:
         row = self._db.execute("SELECT v, ts FROM kv WHERE k = ?", (key,)).fetchone()
@@ -32,4 +32,3 @@ class Cache:
             "INSERT OR REPLACE INTO kv (k, v, ts) VALUES (?, ?, ?)",
             (key, json.dumps(value), time.time()),
         )
-        self._db.commit()

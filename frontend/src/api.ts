@@ -1,6 +1,7 @@
 export type Contributions = Record<string, number>;
 
 export interface Track {
+  pinned?: boolean;
   key: string;
   name: string;
   artist: string;
@@ -66,6 +67,9 @@ export interface PlaylistResult {
 }
 
 export interface LocalPlaylist {
+  discovery?: number;
+  spotify_id?: string;
+  url?: string;
   id: string;
   title: string;
   description: string;
@@ -114,13 +118,22 @@ export async function runJob<R>(
   signal?: { cancelled: boolean },
 ): Promise<R> {
   const { job_id } = await api.post<{ job_id: string }>(path, body);
-  for (;;) {
-    const job = await api.get<Job<R>>(`/api/jobs/${job_id}`);
+  return pollJob(job_id, onUpdate, signal);
+}
+
+/** Resume an existing job without submitting another one. */
+export async function pollJob<R>(
+  jobId: string,
+  onUpdate: (job: Job<R>) => void,
+  signal?: { cancelled: boolean },
+): Promise<R> {
+  for (let attempt = 0; ; attempt++) {
+    const job = await api.get<Job<R>>(`/api/jobs/${encodeURIComponent(jobId)}`);
     if (signal?.cancelled) throw new Error("cancelled");
     onUpdate(job);
     if (job.status === "done") return job.result as R;
     if (job.status === "error") throw new Error(job.error || "Something went wrong");
-    await new Promise((res) => setTimeout(res, 450));
+    await new Promise((res) => setTimeout(res, attempt < 4 ? 180 : 400));
   }
 }
 

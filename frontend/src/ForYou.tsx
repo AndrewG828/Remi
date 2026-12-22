@@ -1,17 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 import { RefreshCw } from "lucide-react";
 import { runJob, type PlaylistResult, type Status, type Track } from "./api";
 import { PlaylistEditor } from "./PlaylistEditor";
-import { ErrorNote, Progress, SkeletonRows } from "./ui";
+import { ErrorNote, Progress, SkeletonRows, type JobProgress } from "./ui";
 
 export interface ForYouState {
+  job: JobProgress | null;
+  error: string | null;
   playlistId?: string;
   tracks: Track[] | null;
   title: string;
   n: number;
 }
 
-export const emptyForYou: ForYouState = { tracks: null, title: "For You", n: 30 };
+export const emptyForYou: ForYouState = { tracks: null, title: "For You", n: 30, job: null, error: null };
 
 export function ForYou({
   state,
@@ -26,23 +28,24 @@ export function ForYou({
   onLogin: () => void;
   onGoTaste: () => void;
 }) {
-  const [job, setJob] = useState<{ progress: number; message: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { job, error } = state;
+  // StrictMode can repeat the initial effect before App renders the queued state.
+  const loading = useRef(false);
   const hasHistory = (status?.profile.artists ?? 0) > 0;
 
   async function load(n = state.n) {
-    if (job) return;
-    setError(null);
-    setJob({ progress: 0, message: "Queued" });
+    if (job || loading.current) return;
+    loading.current = true;
+    setState((s) => ({ ...s, n, error: null, job: { progress: 0, message: "Queued" } }));
     try {
-      const res = await runJob<PlaylistResult>("/api/recommend", { n }, (j) =>
-        setJob({ progress: j.progress, message: j.message }),
+      const res = await runJob<PlaylistResult>("/api/recommend", { n }, ({ progress, message }) =>
+        setState((s) => ({ ...s, job: { progress, message } })),
       );
-      setState((s) => ({ ...s, n, playlistId: res.playlist_id, title: "For You", tracks: res.tracks }));
+      setState((s) => ({ ...s, job: null, playlistId: res.playlist_id, title: "For You", tracks: res.tracks }));
     } catch (e) {
-      setError((e as Error).message);
+      setState((s) => ({ ...s, job: null, error: (e as Error).message }));
     } finally {
-      setJob(null);
+      loading.current = false;
     }
   }
 
@@ -90,10 +93,10 @@ export function ForYou({
           </button>
         </div>
       )}
-      {job && (
+      {(!status || job) && (
         <div className="working">
-          <Progress value={job.progress} message={job.message} />
-          <SkeletonRows n={7} />
+          {job && <Progress label="Building For You" value={job.progress} message={job.message} />}
+          <SkeletonRows />
         </div>
       )}
       {error && <ErrorNote message={error} onRetry={() => load()} />}
@@ -101,8 +104,9 @@ export function ForYou({
         <PlaylistEditor
           key={state.playlistId}
           playlistId={state.playlistId}
+          discovery={0.9}
           tracks={state.tracks}
-          setTracks={(tracks) => setState((s) => ({ ...s, tracks }))}
+          setTracks={(tracks) => setState((s) => s.tracks === state.tracks && !s.job ? { ...s, tracks } : s)}
           title={state.title}
           setTitle={(title) => setState((s) => ({ ...s, title }))}
           description="Picked from your listening history by The Music"

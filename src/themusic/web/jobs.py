@@ -37,10 +37,12 @@ class Job:
 
 
 class JobManager:
-    """Runs jobs one at a time: the catalog client, cache and rate limiter aren't thread-safe."""
+    """Serialize ranking and Spotify writes separately from long library imports."""
 
     def __init__(self, keep: int = 50):
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="themusic-job")
+        self._sync = ThreadPoolExecutor(max_workers=1, thread_name_prefix="themusic-sync")
+        self._spotify = ThreadPoolExecutor(max_workers=1, thread_name_prefix="themusic-spotify")
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
         self._keep = keep
@@ -48,10 +50,20 @@ class JobManager:
     def submit(self, kind: str, fn: Callable[[Job], Any]) -> Job:
         job = Job(id=uuid.uuid4().hex[:12], kind=kind)
         with self._lock:
+            if kind == "sync":
+                for other in self._jobs.values():
+                    if other.kind == kind and other.status in ("queued", "running"):
+                        return other
             self._jobs[job.id] = job
             for old in sorted(self._jobs.values(), key=lambda j: j.created)[: -self._keep]:
-                self._jobs.pop(old.id, None)
-        self._pool.submit(self._run, job, fn)
+                if old.status in ("done", "error"):
+                    self._jobs.pop(old.id, None)
+        pool = self._pool
+        if kind == "sync":
+            pool = self._sync
+        elif kind in {"save", "play", "spotify-update", "spotify_update"}:
+            pool = self._spotify
+        pool.submit(self._run, job, fn)
         return job
 
     def get(self, job_id: str) -> Job | None:

@@ -1,25 +1,29 @@
 import { useEffect, useState } from "react";
 import { Pause, Play, RefreshCw, Sparkles } from "lucide-react";
-import { api, runJob, timeAgo, type Status, type Taste as TasteData } from "./api";
+import { api, timeAgo, type Status, type Taste as TasteData } from "./api";
 import { usePlayer } from "./player";
 import { Library } from "./Library";
-import { Cover, ErrorNote, Progress, pct } from "./ui";
+import { Cover, ErrorNote, pct } from "./ui";
 
 export function Taste({
   status,
-  refreshStatus,
+  syncing,
+  onSync,
+  creating,
+  loggingIn,
   onStartFrom,
   onLogin,
 }: {
   status: Status | null;
-  refreshStatus: () => void;
+  syncing: boolean;
+  onSync: () => void;
+  creating: boolean;
+  loggingIn: boolean;
   onStartFrom: (prompt: string) => void;
   onLogin: () => void;
 }) {
   const [data, setData] = useState<TasteData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sync, setSync] = useState<{ progress: number; message: string } | null>(null);
-  const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const { toggle, isCurrent, playing } = usePlayer();
 
   const load = () => {
@@ -30,23 +34,6 @@ export function Taste({
       .catch((e) => setError(e.message));
   };
   useEffect(load, []);
-
-  async function runSync() {
-    setSyncMsg(null);
-    setSync({ progress: 0, message: "Starting" });
-    try {
-      const r = await runJob<{ tracks: number; artists: number }>("/api/sync", {}, (j) =>
-        setSync({ progress: j.progress, message: j.message }),
-      );
-      setSyncMsg(`Synced ${r.tracks} tracks and ${r.artists} artists.`);
-      refreshStatus();
-      load();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setSync(null);
-    }
-  }
 
   const empty = data && data.stats.artists === 0;
   const maxShare = Math.max(...(data?.genres.map((g) => g.share) ?? [0]), 0.01);
@@ -69,11 +56,18 @@ export function Taste({
         </div>
         <div className="view__tools">
           {status?.logged_in ? (
-            <button className="btn btn--ghost" onClick={runSync} disabled={!!sync} data-testid="button-sync">
-              <RefreshCw size={16} className={sync ? "spin" : ""} /> {sync ? "Syncing" : "Sync from Spotify"}
-            </button>
+            <>
+              <button className="btn btn--ghost" onClick={onLogin} disabled={loggingIn || syncing || !status.spotify_configured}
+                data-testid="button-reconnect">
+                {loggingIn ? "Waiting for Spotify" : "Reconnect Spotify"}
+              </button>
+              <button className="btn btn--ghost" onClick={onSync} disabled={syncing || loggingIn} data-testid="button-sync">
+                <RefreshCw size={16} className={syncing ? "spin" : ""} /> {syncing ? "Syncing" : "Sync from Spotify"}
+              </button>
+            </>
           ) : (
-            <button className="btn btn--primary hide-narrow" onClick={onLogin} data-testid="button-taste-login">
+            <button className="btn btn--primary hide-narrow" onClick={onLogin} disabled={loggingIn || !status?.spotify_configured}
+              data-testid="button-taste-login">
               Connect Spotify
             </button>
           )}
@@ -81,12 +75,6 @@ export function Taste({
       </div>
 
       {status?.user && <Library key={status.user.id} />}
-      {sync && <Progress value={sync.progress} message={sync.message} />}
-      {syncMsg && (
-        <p className="note" role="status">
-          {syncMsg}
-        </p>
-      )}
       {error && <ErrorNote message={error} onRetry={load} />}
 
       {!data && !error && (
@@ -100,7 +88,7 @@ export function Taste({
         </div>
       )}
 
-      {empty && (
+      {empty && !syncing && (
         <div className="empty">
           <h3>Nothing synced yet</h3>
           <p>Sync once and your top artists, genres and most-played songs show up here.</p>
@@ -112,12 +100,12 @@ export function Taste({
           <section aria-labelledby="top-artists-h">
             <div className="section-head">
               <h2 id="top-artists-h">Top artists</h2>
-              <span className="section-head__hint">Tap one to start a playlist from it</span>
+              <span className="section-head__hint">{creating ? "A playlist is already being created" : "Tap one to start a playlist from it"}</span>
             </div>
             <ol className="artists">
               {data.artists.map((a, i) => (
                 <li key={a.name} className="artist">
-                  <button className="artist__btn" onClick={() => onStartFrom(`${a.name} vibes`)} data-testid={`button-artist-${i}`}>
+                  <button className="artist__btn" disabled={creating} onClick={() => onStartFrom(`${a.name} vibes`)} data-testid={`button-artist-${i}`}>
                     <div className="artist__img">
                       <Cover src={a.image_url} alt="" round />
                       <span className="artist__rank mono">{i + 1}</span>

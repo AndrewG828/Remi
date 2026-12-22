@@ -1,0 +1,23 @@
+.mix-tools, .mix-tools label {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+.mix-tools { margin: 18px 0 12px; }
+.mix-tools label { margin-left: auto; }
+.mix-tools input { accent-color: var(--accent); width: 105px; }
+.mix-pin[aria-pressed=true] { color: var(--accent); background: var(--surface-3); }
+.card__art .mix-pin {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  background: #151310e0;
+  z-index: 2;
+}
+@media (max-width: 540px) {
+  .track__actions .icon-btn { width: 32px; min-width: 32px; }
+  .mix-tools label { margin-left: 0; }
+}

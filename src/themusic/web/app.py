@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import threading
+import time
+from copy import deepcopy
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -17,11 +19,13 @@ from ..config import load_settings
 from ..history import build_from_spotify
 from ..intent import spotify_seeds
 from ..models import Candidate, Intent, Track, norm
+from ..spotify import SpotifyClient
 from . import engine
 from .jobs import Job, JobManager
 from .library import Library, account_path
 from .playlists import PlaylistStore
 from .services import PreviewCache, ProgressCatalog, Services
+from .spotify_actions import SaveTrack, match_tracks, register_spotify_actions
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -36,19 +40,25 @@ class RecommendIn(BaseModel):
     n: int = Field(default=30, ge=5, le=100)
 
 
-class SaveTrack(BaseModel):
-    name: str
-    artist: str
-    spotify_uri: str | None = None
-
-
 class LocalTrack(SaveTrack, extra="allow"):
     """Keep the full candidate, including scores and explanations."""
 
     key: str
 
 
+class RefreshIn(BaseModel):
+    tracks: list[LocalTrack] = Field(min_length=1, max_length=100)
+    prompt: str | None = Field(default=None, max_length=500)
+    discovery: float = Field(default=0.5, ge=0, le=1)
+
+
+class ArtworkIn(BaseModel):
+    id: str | None = None
+    tracks: list[LocalTrack] = Field(min_length=1, max_length=6)
+
+
 class PlaylistIn(BaseModel):
+    discovery: float | None = Field(default=None, ge=0, le=1)
     id: str | None = None
     title: str = Field(max_length=500)
     description: str = Field(max_length=1000)
@@ -57,6 +67,7 @@ class PlaylistIn(BaseModel):
 
 
 class SaveIn(BaseModel):
+    id: str | None = None
     name: str = Field(min_length=1, max_length=100)
     description: str = Field(default="", max_length=300)
     public: bool = False
@@ -121,6 +132,8 @@ def create_app(services: Services, jobs: JobManager | None = None,
             raise HTTPException(503, "Cannot identify the current Spotify account.")
         return f"spotify:{account}"
 
+    register_spotify_actions(app, services, jobs, playlists, playlist_owner)
+
     @app.get("/api/playlists")
     def list_playlists(response: Response, playlist_id: str | None = None) -> list[dict]:
         response.headers["Cache-Control"] = "private, no-store"
@@ -130,10 +143,10 @@ def create_app(services: Services, jobs: JobManager | None = None,
     def write_playlist(body: PlaylistIn) -> dict:
         tracks = [track.model_dump(exclude_unset=True) for track in body.tracks]
         result = playlists.write(playlist_owner(), body.title, body.description, tracks,
-                                 body.saved, body.id)
+                                 body.saved, body.id, body.discovery)
         if result is None:
             raise HTTPException(404, "Unknown playlist")
-        return result
+        return playlists.list_for(playlist_owner(), result["id"])[0]
 
     def enrich(t: Track) -> Track:
         """Fill in cover art / preview for tracks that came from Spotify history."""
@@ -154,13 +167,28 @@ def create_app(services: Services, jobs: JobManager | None = None,
                 pass
         return t
 
+    @app.post("/api/artwork")
+    def artwork(body: ArtworkIn) -> dict:
+        owner = playlist_owner()
+        result = {}
+        for t in body.tracks:
+            track = Track(t.name, t.artist, t.spotify_uri, image_url=getattr(t, "image_url", None),
+                          deezer_id=getattr(t, "deezer_id", None))
+            if track.key != t.key:
+                continue
+            enrich(track)
+            result[t.key] = {"image_url": track.image_url, "deezer_id": track.deezer_id,
+                             "has_preview": bool(track.deezer_id)}
+        if body.id:
+            playlists.enrich(owner, body.id, result)
+        return result
+
     def candidates_json(cands: list[Candidate], discovery: float, prompt_mode: bool, taste,
                         job: Job) -> list[dict]:
         lib = library()
         out = []
-        for i, c in enumerate(cands):
-            job.update(0.9 + 0.09 * i / max(len(cands), 1), "Fetching cover art")
-            enrich(c.track)
+        job.update(0.94, "Arranging your mix")
+        for c in cands:
             out.append({
                 **track_json(c.track),
                 "score": round(c.score, 3),
@@ -268,9 +296,22 @@ def create_app(services: Services, jobs: JobManager | None = None,
                           "synced_at": services.history_mtime()}}
 
     # ---- intent ------------------------------------------------------------
+    parsed: dict[tuple, tuple] = {}
+    parse_lock = threading.Lock()
+
     def parse_prompt(prompt, taste):
+        key = (playlist_owner(), prompt, *taste_fingerprint(taste))
+        with parse_lock:
+            cached = parsed.get(key)
+            if cached and time.monotonic() - cached[0] < 300:
+                return deepcopy(cached[1])
         client = services.spotify() if services.auth and services.logged_in() else None
-        return spotify_seeds(services.parser, prompt, taste.artist_weights, client)
+        result = spotify_seeds(services.parser, prompt, taste.artist_weights, client)
+        with parse_lock:
+            if len(parsed) >= 16:
+                parsed.pop(next(iter(parsed)))
+            parsed[key] = (time.monotonic(), deepcopy(result))
+        return result
 
     @app.post("/api/intent")
     def intent(body: PromptIn) -> dict:
@@ -299,7 +340,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
             cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
             lib = library()
             cands = engine.playlist(cat, services.embedder, taste, i, tuple(tracks),
-                                    lib.contains if lib else None)
+                                    lib.contains if lib else None, pool_key=owner)
             if not cands:
                 raise ValueError("No matches for this mix. Try another artist or move Discovery toward 50%.")
             rows = candidates_json(cands, i.discovery, True, taste, job)
@@ -307,7 +348,8 @@ def create_app(services: Services, jobs: JobManager | None = None,
             if len(prompt) > 48:
                 prompt = prompt[:46].rstrip() + "…"
             title = i.title or prompt[:1].upper() + prompt[1:]
-            item = playlists.write(owner, title, f"The Music: {body.prompt}", rows)
+            item = playlists.write(owner, title, f"The Music: {body.prompt}", rows,
+                                   discovery=i.discovery)
             return {"intent": intent_json(i), "tracks": rows, "playlist_id": item["id"]}
 
         return {"job_id": jobs.submit("playlist", run).id}
@@ -326,27 +368,90 @@ def create_app(services: Services, jobs: JobManager | None = None,
             cands = engine.recommend(cat, services.embedder, taste, body.n)
             rows = candidates_json(cands, 0.9, False, taste, job)
             item = playlists.write(owner, "For You", "Picked from your listening history by The Music",
-                                   rows)
+                                   rows, discovery=0.9)
             return {"tracks": rows, "playlist_id": item["id"]}
 
         return {"job_id": jobs.submit("recommend", run).id}
 
+    @app.post("/api/refresh")
+    def refresh(body: RefreshIn) -> dict:
+        owner = playlist_owner()
+
+        def run(job: Job) -> dict:
+            job.update(0.05, "Keeping your pinned songs")
+            taste = services.taste()
+            pinned = [Track(t.name, t.artist, t.spotify_uri) for t in body.tracks
+                      if getattr(t, "pinned", False)]
+            old = tuple(t.key for t in body.tracks if not getattr(t, "pinned", False))
+            if not old:
+                raise ValueError("Unpin a song to refresh this mix.")
+            lib = library()
+            if body.prompt:
+                i, seeds = parse_prompt(body.prompt, taste)
+                pinned_new = sum(not (taste.knows(t) or (lib and lib.contains(t))) for t in pinned)
+                target = int(len(body.tracks) * body.discovery + 0.5)
+                i.length = len(old)
+                i.discovery = max(0.0, min(1.0, (target - pinned_new) / len(old)))
+                cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
+                cands = engine.playlist(cat, services.embedder, taste, i, tuple(seeds),
+                                        lib.contains if lib else None, pool_key=owner,
+                                        pinned=tuple(pinned), exclude_keys=old)
+            else:
+                i = Intent(length=len(old), discovery=0.9)
+                cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
+                pool = engine.recommend(cat, services.embedder, taste, 2 * len(body.tracks))
+                keep = {t.key for t in pinned}
+                cands = sorted((c for c in pool if c.track.key not in keep),
+                               key=lambda c: c.track.key in old)[:len(old)]
+            rows = candidates_json(cands, i.discovery, bool(body.prompt), taste, job)
+            if not any(r["key"] not in old for r in rows):
+                raise ValueError("No more matches. Try a different discovery setting.")
+            # Never displace a pin or silently drop a slot when the catalog runs short.
+            if len(rows) < len(old):
+                raise ValueError("Not enough matches to fill this mix. Try pinning more songs.")
+            replacements = iter(rows)
+            return {"tracks": [t.model_dump(exclude_unset=True) if getattr(t, "pinned", False)
+                               else next(replacements) for t in body.tracks]}
+
+        return {"job_id": jobs.submit("refresh", run).id}
+
     @app.post("/api/sync")
     def sync() -> dict:
+        owner = playlist_owner()
+
         def run(job: Job) -> dict:
             sp = services.spotify()
+
+            def stage(start: float, span: float, label: str):
+                job.update(start, label)
+
+                def report(count, total):
+                    progress = start + span * min(1, count / total) if total else start
+                    suffix = f"{count:,} of {total:,}" if total else f"{count:,}"
+                    job.update(progress, f"{label} · {suffix}")
+
+                if isinstance(sp, SpotifyClient):
+                    sp.on_page = report
+
             ranges = ["short_term", "medium_term", "long_term"]
             top_tracks, top_artists = {}, {}
             for n, r in enumerate(ranges):
-                job.update(0.05 + 0.2 * n, f"Reading your top tracks ({r.replace('_', ' ')})")
+                stage(0.02 + 0.16 * n, 0.12, f"Reading top tracks ({r.replace('_', ' ')})")
                 top_tracks[r] = sp.top_tracks(r)
+                stage(0.14 + 0.16 * n, 0.04, f"Reading top artists ({r.replace('_', ' ')})")
                 top_artists[r] = sp.top_artists(r)
-            job.update(0.7, "Reading recent plays")
+            job.update(0.5, "Reading recent plays")
             recent = sp.recently_played()
-            job.update(0.8, "Reading saved tracks")
+            stage(0.53, 0.43, "Reading saved tracks")
             saved = sp.saved_tracks()
+            job.update(0.97, "Updating your taste")
             profile = build_from_spotify(top_tracks, top_artists, recent, saved)
+            if playlist_owner() != owner:
+                raise RuntimeError("Account changed during sync. Sync again for the new account.")
             services.save_taste(profile)
+            engine.clear_pools()
+            with parse_lock:
+                parsed.clear()
             with taste_lock:
                 taste_memo.clear()
             return {"tracks": len(profile.tracks), "artists": len(profile.artist_weights),
@@ -356,20 +461,27 @@ def create_app(services: Services, jobs: JobManager | None = None,
 
     @app.post("/api/save")
     def save(body: SaveIn) -> dict:
+        owner = playlist_owner()
+
         def run(job: Job) -> dict:
+            if body.id:
+                if not playlists.list_for(owner, body.id):
+                    raise ValueError("This playlist is no longer available.")
+                if playlists.get_link(owner, body.id):
+                    raise ValueError("Already linked to Spotify. Reopen this mix to update it.")
             sp = services.spotify()
-            uris, missing = [], []
-            for n, t in enumerate(body.tracks):
-                job.update(0.9 * n / len(body.tracks), f"Matching {t.name} on Spotify")
-                uri = t.spotify_uri or sp.find_track(t.name, t.artist)
-                (uris.append(uri) if uri else missing.append(f"{t.name} - {t.artist}"))
+            uris, missing = match_tracks(sp, job, body.tracks)
             if not uris:
                 raise RuntimeError("Couldn't match any of these songs on Spotify.")
+            if playlist_owner() != owner:
+                raise RuntimeError("Spotify account changed. Reload before saving.")
             job.update(0.95, "Creating the playlist")
             pl = sp.create_playlist(body.name, body.description, body.public)
-            sp.add_items(pl["id"], uris)
+            snapshot = sp.add_items(pl["id"], uris)
+            if body.id and snapshot:
+                playlists.set_link(owner, body.id, pl["id"], pl["external_urls"]["spotify"], snapshot)
             return {"url": pl["external_urls"]["spotify"], "id": pl["id"], "saved": len(uris),
-                    "missing": missing}
+                    "missing": missing, "snapshot": snapshot}
 
         return {"job_id": jobs.submit("save", run).id}
 

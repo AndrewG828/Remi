@@ -101,7 +101,12 @@ def test_sync_pages_past_old_top_track_cap():
         url = f"https://api.spotify.com/v1/me/top/tracks?offset={offset + 50}&limit=50"
         return httpx.Response(200, json={
             "items": [{"name": str(i)} for i in range(offset, offset + 50)],
+            "total": 150,
             "next": url if offset < 100 else None,
         })
 
-    assert len(_client(page).top_tracks()) == 150
+    client = _client(page)
+    progress = []
+    client.on_page = lambda count, total: progress.append((count, total))
+    assert len(client.top_tracks()) == 150
+    assert progress == [(50, 150), (100, 150), (150, 150)]

@@ -296,6 +296,23 @@ Moving a favorite back to Recent makes it eligible to expire. Only **Save to Spo
 creates a Spotify playlist. Local mixes live in `~/.themusic/playlists.sqlite3`
 (or `THEMUSIC_HOME`) by Spotify account, with a separate collection for guests.
 
+**Play on Spotify** sends the current order to your active Spotify Premium player
+without creating a playlist. If you connected before playback support, go to
+**Your taste → Reconnect Spotify** once to grant playback control. Start a song
+on your phone or computer first if there is no active player.
+
+**Refresh mix** keeps pinned songs in their slots. On Create mixes, set Discovery
+before refreshing to change the target for the whole list, including pins. The app
+prefers alternatives but can reuse songs if the pool is small. Undo restores the
+previous draft, not a Spotify playlist. Save changes to keep the new order and pins.
+
+**Save to Spotify** links a new Spotify playlist to the local mix. Later use
+**Update in Spotify** to replace that playlist instead of creating another copy.
+If Spotify's version changed or a song could not be matched, review the differences
+before confirming. The app rechecks the version just before replacing tracks, but
+Spotify does not support an atomic version check on replacement. Playlists exported
+before linking was introduced are not retroactively paired.
+
 **Your taste** syncs every page of top tracks and artists across Spotify's three time ranges,
 saved tracks and the latest 50 plays. The profile merges matching artist/title pairs. The
 optional account-local Spotify library browser counts distinct Spotify IDs instead, so the
@@ -330,7 +347,12 @@ need `themusic login` or the **Connect Spotify** button in the app.
 
 - `src/themusic/web/app.py`: FastAPI routes. Slow work (playlist, For You, sync, save) runs as
   background jobs (`POST` returns a `job_id`; poll `GET /api/jobs/{id}` for progress and the
-  result). Jobs run one at a time on a single worker thread.
+  result). Ranking, Spotify actions and sync have separate workers. Generation reads
+  the last completed profile while a sync runs. In the same browser tab, an active sync
+  survives navigation and reloads as long as the local server is still running.
+- Create reuses up to 12 account-scoped candidate pools for five minutes and clears
+  them after sync. Changing Discovery reranks locally unless more candidates are needed.
+  The editor fetches missing art and preview metadata in small batches after ranking.
 - `/api/preview/{deezer_id}` redirects to a freshly signed Deezer preview URL, because the
   signed URLs expire after a few hours.
 - `/api/taste` is memoized per profile version and warmed when the server starts.

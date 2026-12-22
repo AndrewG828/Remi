@@ -13,6 +13,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from .models import Track, norm
 
@@ -74,7 +75,11 @@ class TasteProfile:
         return p
 
     def save(self, path: Path) -> None:
-        path.write_text(json.dumps(self.to_json()))
+        # Readers see either complete profile while a background sync finishes.
+        payload = json.dumps(self.to_json())
+        with NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
+            tmp.write(payload)
+        Path(tmp.name).replace(path)
 
     @classmethod
     def load(cls, path: Path) -> TasteProfile:

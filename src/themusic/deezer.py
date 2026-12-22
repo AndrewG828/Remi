@@ -11,6 +11,7 @@ according to thousands of listeners. That's collaborative tagging via co-occurre
 
 from __future__ import annotations
 
+import threading
 import time
 from collections import Counter
 from typing import Any
@@ -30,6 +31,7 @@ class Deezer:
         self._http = httpx.Client(base_url=API, timeout=20, transport=transport)
         self._min_interval = min_interval
         self._last = 0.0
+        self._pace = threading.Lock()
         self._genres: dict[int, str] | None = None
 
     def _get(self, path: str, **params: Any) -> dict:
@@ -38,10 +40,11 @@ class Deezer:
         if cached is not None:
             return cached
         for attempt in range(4):
-            wait = self._min_interval - (time.time() - self._last)
-            if wait > 0:
-                time.sleep(wait)
-            self._last = time.time()
+            with self._pace:
+                wait = self._min_interval - (time.monotonic() - self._last)
+                if wait > 0:
+                    time.sleep(wait)
+                self._last = time.monotonic()
             resp = self._http.get(path, params=params)
             resp.raise_for_status()
             data = resp.json()

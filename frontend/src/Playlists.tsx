@@ -44,7 +44,7 @@ export function Playlists({ status, onLogin, onCreate, onEdit }: Props) {
     try {
       const { id, title, tracks, description } = row;
       const result = await api.post<LocalPlaylist>("/api/playlists",
-        { id, title, tracks, description, saved: !row.saved });
+        { id, title, tracks, description, discovery: row.discovery, saved: !row.saved });
       replace(result);
       setSaved(result.saved);
     } catch (e) {
@@ -59,6 +59,8 @@ export function Playlists({ status, onLogin, onCreate, onEdit }: Props) {
       <ArrowLeft size={16} /> All playlists
     </button>
     <PlaylistEditor tracks={draft.tracks} title={draft.title} description={draft.description}
+      discovery={draft.discovery ?? 0.5}
+      prompt={draft.description.startsWith("The Music: ") ? draft.description.slice(11) : undefined}
       setTracks={tracks => setDraft({ ...draft, tracks })}
       setTitle={title => setDraft({ ...draft, title })}
       original={rows.find(p => p.id === draft.id)} playlistId={draft.id}

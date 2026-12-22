@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Iterator
+from email.utils import parsedate_to_datetime
+from math import ceil
 from typing import Any
 
 import httpx
@@ -28,6 +30,7 @@ class SpotifyClient:
     ):
         self._token = token_provider
         self.cache = cache or Cache()
+        self.on_page: Callable[[int, int], None] | None = None
         self._http = httpx.Client(base_url=API, timeout=30, transport=transport)
 
     # ---- low level -------------------------------------------------------
@@ -38,10 +41,26 @@ class SpotifyClient:
             )
             if resp.status_code == 429:
                 body = _json_or_none(resp)
-                if body and body.get("reason") == "QUOTA_EXCEEDED":
+                if isinstance(body, dict) and body.get("reason") == "QUOTA_EXCEEDED":
                     raise RuntimeError("Spotify API quota exceeded for this developer account.")
-                time.sleep(min(int(resp.headers.get("Retry-After", "2")), 30) * (attempt + 1))
+                delay = _retry_after(resp, attempt)
+                # Don't replay a write after its snapshot check, or retry before Retry-After.
+                if method != "GET" or attempt == 3 or delay > 30:
+                    raise RuntimeError(f"Spotify rate limit reached. Try again in {delay} seconds.")
+                time.sleep(delay)
                 continue
+            if path == "/me/player/play":
+                if resp.status_code == 404:
+                    raise RuntimeError(
+                        "No active Spotify device. Open Spotify, play a song, then try again."
+                    )
+                if resp.status_code in (401, 403):
+                    raise RuntimeError(
+                        "Spotify playback requires Premium and playback permission. "
+                        "Reconnect Spotify and try an active device that allows playback control."
+                    )
+            if path.startswith("/playlists/") and resp.status_code == 404:
+                raise RuntimeError("Linked Spotify playlist unavailable. Save a new copy instead.")
             if resp.status_code == 403:
                 raise RuntimeError(
                     f"Spotify returned 403 for {path}. Make sure your account is added under "
@@ -66,6 +85,8 @@ class SpotifyClient:
                 seen += 1
                 if max_items is not None and seen >= max_items:
                     return
+            if self.on_page:
+                self.on_page(seen, data.get("total") or 0)
             nxt = data.get("next")
             if nxt and nxt.split("?")[0] != API + path:
                 raise RuntimeError("Unexpected next page for Spotify library.")
@@ -90,6 +111,12 @@ class SpotifyClient:
     def saved_tracks(self, max_items: int | None = None) -> list[Track]:
         return [_to_track(i["track"]) for i in self._paged("/me/tracks", max_items=max_items)
                 if i.get("track") and i["track"].get("name")]
+
+    def start_playback(self, uris: list[str]) -> None:
+        """Omitting device_id targets the active player, never a different device."""
+        if not uris:
+            raise ValueError("Select at least one track to play.")
+        self._request("PUT", "/me/player/play", json={"uris": uris})
 
     # ---- catalog ---------------------------------------------------------
     def artist_tracks(self, artist: str) -> list[Track]:
@@ -156,9 +183,52 @@ class SpotifyClient:
             json={"name": name, "description": description[:300], "public": public},
         )
 
-    def add_items(self, playlist_id: str, uris: list[str]) -> None:
+    def add_items(self, playlist_id: str, uris: list[str]) -> str | None:
+        snapshot = None
         for i in range(0, len(uris), 100):
-            self._request("POST", f"/playlists/{playlist_id}/items", json={"uris": uris[i : i + 100]})
+            result = self._request("POST", f"/playlists/{playlist_id}/items",
+                                   json={"uris": uris[i : i + 100]})
+            snapshot = _snapshot(result)
+        return snapshot
+
+    def playlist_details(self, playlist_id: str) -> dict:
+        result = self._request("GET", f"/playlists/{playlist_id}",
+                               params={"fields": "snapshot_id,name,description"})
+        _snapshot(result)
+        return result
+
+    def playlist_items(self, playlist_id: str) -> Iterator[dict]:
+        for row in self._paged(f"/playlists/{playlist_id}/items",
+                               {"additional_types": "track,episode"}):
+            # Keep unavailable items in the diff. Older API responses use "track".
+            yield row.get("item") or row.get("track") or {}
+
+    def replace_items(self, playlist_id: str, uris: list[str]) -> str:
+        if not 1 <= len(uris) <= 100:
+            raise ValueError("Select 1 to 100 tracks for the playlist update.")
+        return _snapshot(self._request("PUT", f"/playlists/{playlist_id}/items", json={"uris": uris}))
+
+    def update_details(self, playlist_id: str, name: str, description: str) -> None:
+        self._request("PUT", f"/playlists/{playlist_id}",
+                      json={"name": name, "description": description[:300]})
+
+
+def _snapshot(data: dict | None) -> str:
+    value = (data or {}).get("snapshot_id")
+    if not isinstance(value, str) or not value:
+        raise RuntimeError("Could not verify the Spotify playlist version. Check Spotify and retry.")
+    return value
+
+
+def _retry_after(resp: httpx.Response, attempt: int) -> int:
+    value = resp.headers.get("Retry-After", "")
+    try:
+        return max(0, int(value))
+    except ValueError:
+        try:
+            return max(0, ceil(parsedate_to_datetime(value).timestamp() - time.time()))
+        except (ValueError, TypeError, OverflowError):
+            return 2 ** (attempt + 1)
 
 
 def _cover(t: dict) -> str | None:

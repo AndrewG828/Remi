@@ -144,6 +144,72 @@ def test_recommend_job(env):
     assert res["tracks"]
 
 
+def test_sync_does_not_block_generation_or_start_twice(env, monkeypatch):
+    from threading import Event
+
+    client, jobs, sp, _ = env
+    started, release = Event(), Event()
+
+    def slow_saved():
+        started.set()
+        assert release.wait(8)
+        return []
+
+    monkeypatch.setattr(sp, "saved_tracks", slow_saved)
+    sync_id = client.post("/api/sync").json()["job_id"]
+    try:
+        assert started.wait(3)
+        assert client.post("/api/sync").json()["job_id"] == sync_id
+        mix = client.post("/api/playlist", json={"prompt": "Drake vibes"}).json()
+        assert jobs.wait(mix["job_id"], timeout=3).status == "done"
+        assert jobs.get(sync_id).status == "running"
+    finally:
+        release.set()
+    assert jobs.wait(sync_id).status == "done"
+
+
+def test_artwork_does_not_delay_or_overwrite_edits(env, monkeypatch):
+    from themusic.models import Candidate
+    from themusic.web import engine
+
+    client = env[0]
+    calls = []
+    catalog = client.app.state.services.catalog
+    monkeypatch.setattr(catalog, "find_track", lambda *args: calls.append(args))
+    monkeypatch.setattr(engine, "recommend", lambda *args: [Candidate(Track("First", "Artist")),
+                                                           Candidate(Track("Second", "Artist"))])
+    mix = _run(env, "/api/recommend", {"n": 5})
+    assert not calls
+    row = client.get("/api/playlists").json()[0]
+    row["tracks"].reverse()
+    row["tracks"][0]["pinned"] = True
+    row.update(title="Renamed", saved=True)
+    saved = client.post("/api/playlists", json=row).json()
+    assert client.post("/api/artwork", json={"id": row["id"], "tracks": mix["tracks"]}).is_success
+    updated = client.get("/api/playlists").json()[0]
+    assert updated["updated"] == saved["updated"]
+    assert updated["tracks"][0]["name"] == "Second" and updated["tracks"][0]["pinned"]
+    assert updated["tracks"][0]["image_url"] and updated["title"] == "Renamed"
+
+
+def test_refresh_reserves_the_pinned_slot(env, monkeypatch):
+    from themusic.models import Candidate
+    from themusic.web import engine
+
+    def picks(cat, embedder, taste, intent, seeds, contains, *, pinned, exclude_keys, pool_key):
+        assert len(pinned) == 1 and pinned[0].name == "Fireworks"
+        assert len(exclude_keys) == 2 and pool_key == "spotify:andrew"
+        assert intent.length == 2 and intent.discovery == 1
+        return [Candidate(Track("A", "Drake")), Candidate(Track("B", "Drake"))]
+
+    monkeypatch.setattr(engine, "playlist", picks)
+    songs = [dict(key=t.key, name=t.name, artist=t.artist, pinned=t.name == "Fireworks")
+             for t in [Track("Old", "Drake"), Track("Fireworks", "Drake"), Track("Old2", "Drake")]]
+    result = _run(env, "/api/refresh", {"tracks": songs, "prompt": "Drake", "discovery": 0.67})
+    assert [t["name"] for t in result["tracks"]] == ["A", "Fireworks", "B"]
+    assert result["tracks"][1] == songs[1]
+
+
 def test_local_playlists_round_trip(env, tmp_path):
     client, _, sp, _ = env
     mix = _run(env, "/api/playlist", {"prompt": "Don Toliver late night", "length": 5})

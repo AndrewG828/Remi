@@ -4,17 +4,21 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  ExternalLink,
+  Pin,
   GripVertical,
   Info,
   LayoutGrid,
   List,
-  LoaderCircle,
+  RefreshCw,
+  Undo2,
   Pause,
   Play,
   X,
 } from "lucide-react";
-import { api, runJob, type LocalPlaylist, type SaveResult, type Status, type Track } from "./api";
+import { api, runJob, type LocalPlaylist, type Status, type Track } from "./api";
+import { SpotifyControls } from "./SpotifyControls";
+import { useArtwork } from "./useArtwork";
+import "./mix.css";
 import { usePlayer } from "./player";
 import { Cover, ErrorNote, Progress } from "./ui";
 
@@ -166,6 +170,8 @@ function TitleInput({
 }
 
 interface Props {
+  discovery?: number;
+  prompt?: string;
   playlistId?: string;
   original?: LocalPlaylist;
   onStored?: (row: LocalPlaylist) => void;
@@ -180,10 +186,12 @@ interface Props {
 }
 
 export function PlaylistEditor({
+  discovery = 0.5,
+  prompt,
   playlistId,
   original,
   onStored,
-  tracks,
+  tracks: input,
   setTracks,
   title,
   setTitle,
@@ -196,13 +204,12 @@ export function PlaylistEditor({
   const [open, setOpen] = useState<string | null>(null);
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [overKey, setOverKey] = useState<string | null>(null);
-  const [isPublic, setPublic] = useState(false);
-  const [saving, setSaving] = useState<{
-    progress: number;
-    message: string;
-  } | null>(null);
-  const [saved, setSaved] = useState<SaveResult | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [undo, setUndo] = useState<Track[] | null>(null);
+  const [refreshing, setRefreshing] = useState<{ progress: number; message: string } | null>(null);
+  const [refreshError, setRefreshError] = useState("");
+  const [mixRatio, setMixRatio] = useState(discovery);
+  const ratio = original ? mixRatio : discovery;
+  const { tracks, pending } = useArtwork(input, playlistId);
   const [local, setLocal] = useState<LocalPlaylist | undefined>(original);
   const [writing, setWriting] = useState(false);
   const [localError, setLocalError] = useState("");
@@ -215,14 +222,14 @@ export function PlaylistEditor({
     return () => { live = false; };
   }, [playlistId, original]);
   const same = local && local.title === (title.trim() || "Untitled playlist") && tracks.length === local.tracks.length &&
-    tracks.every((t, i) => t.key === local.tracks[i].key);
+    tracks.every((t, i) => t.key === local.tracks[i].key && !!t.pinned === !!local.tracks[i].pinned);
   async function saveLocal() {
     setWriting(true);
     setLocalError("");
     try {
       const row = await api.post<LocalPlaylist>("/api/playlists", {
         id: local?.id || playlistId, title: title.trim() || "Untitled playlist",
-        description, tracks, saved: true,
+        description, tracks, saved: true, discovery: ratio,
       });
       setLocal(row);
       onStored?.(row);
@@ -248,39 +255,48 @@ export function PlaylistEditor({
     const [x] = next.splice(from, 1);
     next.splice(to, 0, x);
     setTracks(next);
-    setSaved(null);
+    setUndo(null);
   };
   const remove = (key: string) => {
     setTracks(tracks.filter((t) => t.key !== key));
-    setSaved(null);
+    setUndo(null);
   };
 
-  async function save() {
-    setSaveError(null);
-    setSaved(null);
-    setSaving({ progress: 0, message: "Starting" });
+  const pinned = tracks.filter(t => t.pinned).length;
+  const latest = useRef(input);
+  latest.current = input;
+  async function refresh() {
+    setRefreshing({ progress: 0, message: "Finding replacements" });
+    setRefreshError("");
+    const before = input;
     try {
-      const res = await runJob<SaveResult>(
-        "/api/save",
-        {
-          name: title.trim() || "The Music",
-          description: description.slice(0, 300),
-          public: isPublic,
-          tracks: tracks.map(({ name, artist, spotify_uri }) => ({
-            name,
-            artist,
-            spotify_uri,
-          })),
-        },
-        (j) => setSaving({ progress: j.progress, message: j.message }),
-      );
-      setSaved(res);
+      const result = await runJob<{ tracks: Track[] }>("/api/refresh", {
+        tracks, discovery: ratio, prompt,
+      }, j => setRefreshing({ progress: j.progress, message: j.message }));
+      if (latest.current !== before) {
+        setRefreshError("Your edits were kept. Refresh again to use the new selection.");
+        return;
+      }
+      setUndo(tracks);
+      setTracks(result.tracks);
+      setOpen(null);
     } catch (e) {
-      setSaveError((e as Error).message);
+      setRefreshError((e as Error).message);
     } finally {
-      setSaving(null);
+      setRefreshing(null);
     }
   }
+  const pin = (t: Track) => (
+    <button type="button" className="icon-btn mix-pin" disabled={!!refreshing}
+      aria-pressed={!!t.pinned} aria-label={`${t.pinned ? "Unpin" : "Pin"} ${t.name}`}
+      title={t.pinned ? "Unpin song" : "Keep this song when refreshing"}
+      onClick={() => {
+        setUndo(null);
+        setTracks(tracks.map(x => x.key === t.key ? { ...x, pinned: !x.pinned } : x));
+      }}>
+      <Pin size={16} fill={t.pinned ? "currentColor" : "none"} />
+    </button>
+  );
 
   const listPlaying = playing && tracks.some((t) => t.key === current?.key);
   const firstPlayable = tracks.find((t) => t.has_preview);
@@ -325,26 +341,12 @@ export function PlaylistEditor({
               {writing ? "Saving…" : local?.saved ? same ? "Saved" : "Save changes" : "Save playlist"}
             </button>
             {status?.logged_in ? (
-              <>
-                <button
-                  className="btn btn--primary"
-                  onClick={save}
-                  disabled={!!saving || tracks.length === 0}
-                  data-testid="button-save-spotify"
-                >
-                  {saving ? <LoaderCircle size={16} className="spin" /> : null}
-                  {saving ? "Saving" : "Save to Spotify"}
-                </button>
-                <label className="switch" data-testid="toggle-public">
-                  <input
-                    type="checkbox"
-                    checked={isPublic}
-                    onChange={(e) => setPublic(e.target.checked)}
-                  />
-                  <span className="switch__track" aria-hidden />
-                  <span>Public</span>
-                </label>
-              </>
+              <SpotifyControls tracks={tracks} title={title} description={description}
+                playlistId={local?.id || playlistId} onLogin={onLogin}
+                onPlayback={() => { if (playing && current) toggle(current); }}
+                onLinked={() => {
+                  if (latest.current === input) void saveLocal();
+                }} />
             ) : (
               <button
                 className="btn btn--primary"
@@ -386,31 +388,25 @@ export function PlaylistEditor({
 
       {localError && <p className="note" role="alert">{localError}</p>}
       {local?.saved && same && <p className="local-note" role="status">Saved on this Mac in Playlists → Saved.</p>}
-      {saving && <Progress value={saving.progress} message={saving.message} />}
-      {saveError && <ErrorNote message={saveError} onRetry={save} />}
-      {saved && (
-        <div className="saved" role="status" data-testid="status-saved">
-          <div>
-            <strong>Saved {saved.saved} songs to Spotify.</strong>
-            {saved.missing.length > 0 && (
-              <span className="saved__missing">
-                {" "}
-                {saved.missing.length} couldn't be matched:{" "}
-                {saved.missing.join("; ")}
-              </span>
-            )}
-          </div>
-          <a
-            className="btn btn--ghost btn--sm"
-            href={saved.url}
-            target="_blank"
-            rel="noreferrer"
-            data-testid="link-spotify-playlist"
-          >
-            Open in Spotify <ExternalLink size={14} />
-          </a>
-        </div>
-      )}
+      {!!tracks.length && <div className="mix-tools">
+        <button type="button" className="btn btn--ghost btn--sm" onClick={refresh}
+          disabled={!!refreshing || pinned === tracks.length} data-testid="refresh-mix">
+          <RefreshCw size={15} className={refreshing ? "spin" : ""} /> Refresh mix
+        </button>
+        {undo && <button type="button" className="btn btn--ghost btn--sm" disabled={!!refreshing}
+          onClick={() => { setTracks(undo); setUndo(null); setRefreshError(""); }}>
+          <Undo2 size={15} /> Undo
+        </button>}
+        <span>{pinned ? `${pinned} pinned · ${tracks.length - pinned} to refresh` :
+          "Pin songs to keep them when you refresh."}</span>
+        {original && prompt && <label>Discovery
+          <input type="range" min={0} max={100} step={5} value={Math.round(100 * mixRatio)}
+            onChange={e => setMixRatio(Number(e.target.value) / 100)} />
+          {Math.round(100 * mixRatio)}% new
+        </label>}
+      </div>}
+      {refreshing && <Progress value={refreshing.progress} message={refreshing.message} />}
+      {refreshError && <ErrorNote message={refreshError} />}
 
       {tracks.length === 0 ? (
         <div className="empty">
@@ -454,7 +450,7 @@ export function PlaylistEditor({
                 </span>
                 <span className="track__num mono">{i + 1}</span>
                 <div className="track__art">
-                  <Cover src={t.image_url} alt="" size={48} />
+                  <Cover src={t.image_url} alt="" size={48} pending={pending(t)} />
                   <PlayButton t={t} queue={tracks} />
                 </div>
                 <div className="track__text">
@@ -491,6 +487,7 @@ export function PlaylistEditor({
                   </span>
                 </div>
                 <div className="track__actions">
+                  {pin(t)}
                   <button
                     className="icon-btn track__move"
                     onClick={() => move(i, i - 1)}
@@ -567,7 +564,8 @@ export function PlaylistEditor({
               data-testid={`card-track-${i}`}
             >
               <div className="card__art">
-                <Cover src={t.image_url} alt="" />
+                <Cover src={t.image_url} alt="" pending={pending(t)} />
+                {pin(t)}
                 <PlayButton t={t} queue={tracks} className="play-overlay--lg" />
                 <button
                   className="card__remove icon-btn"

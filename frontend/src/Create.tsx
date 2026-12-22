@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, LoaderCircle, RotateCcw } from "lucide-react";
 import { runJob, type Intent, type PlaylistResult, type Status, type Track } from "./api";
 import { PlaylistEditor } from "./PlaylistEditor";
-import { ErrorNote, Progress, SkeletonRows, pct } from "./ui";
+import { ErrorNote, Progress, SkeletonRows, pct, type JobProgress } from "./ui";
 
 const EXAMPLES = [
   "Don Toliver and Drake vibes",
@@ -14,6 +14,8 @@ const EXAMPLES = [
 ];
 
 export interface CreateState {
+  job: JobProgress | null;
+  error: string | null;
   playlistId?: string;
   prompt: string;
   length: number | null; // null = let the prompt decide
@@ -24,6 +26,8 @@ export interface CreateState {
 }
 
 export const emptyCreate: CreateState = {
+  job: null,
+  error: null,
   prompt: "",
   length: null,
   discovery: null,
@@ -92,17 +96,8 @@ export function Create({
   status: Status | null;
   onLogin: () => void;
 }) {
-  const [job, setJob] = useState<{ progress: number; message: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const cancel = useRef({ cancelled: false });
+  const { job, error } = state;
   const input = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(
-    () => () => {
-      cancel.current.cancelled = true;
-    },
-    [],
-  );
 
   const narrow = useNarrow();
   // Grow the prompt box with its content so long prompts never scroll inside it.
@@ -117,27 +112,20 @@ export function Create({
 
   async function generate(prompt = state.prompt) {
     if (!prompt.trim() || job) return;
-    setError(null);
-    set({ prompt, intent: null, tracks: null });
-    setJob({ progress: 0, message: "Queued" });
-    cancel.current = { cancelled: false };
+    // Only App state is updated by the job, even while this tab is unmounted.
+    set({ prompt, intent: null, tracks: null, playlistId: undefined, error: null,
+      job: { progress: 0, message: "Queued" } });
     try {
       const res = await runJob<PlaylistResult>(
         "/api/playlist",
         { prompt, length: state.length, discovery: state.discovery },
-        (j) => {
-          setJob({ progress: j.progress, message: j.message });
-          const parsed = j.meta.intent;
-          if (parsed) setState((s) => (s.intent ? s : { ...s, intent: parsed }));
-        },
-        cancel.current,
+        ({ progress, message, meta }) =>
+          setState((s) => ({ ...s, job: { progress, message }, intent: s.intent ?? meta.intent ?? null })),
       );
       const intent = res.intent!;
-      set({ intent, playlistId: res.playlist_id, tracks: res.tracks, title: titleFor(prompt, intent) });
+      set({ job: null, intent, playlistId: res.playlist_id, tracks: res.tracks, title: titleFor(prompt, intent) });
     } catch (e) {
-      if ((e as Error).message !== "cancelled") setError((e as Error).message);
-    } finally {
-      setJob(null);
+      set({ job: null, error: (e as Error).message });
     }
   }
 
@@ -278,9 +266,9 @@ export function Create({
 
       {job && (
         <div className="working">
-          <Progress value={job.progress} message={job.message} />
-          <p className="working__hint">First runs for new artists take longer while the catalog cache fills.</p>
-          <SkeletonRows n={7} />
+          <Progress label="Creating playlist" value={job.progress} message={job.message} />
+          <p className="working__hint">You can switch tabs while your playlist takes shape.</p>
+          <SkeletonRows n={Math.min(length, 8)} />
         </div>
       )}
       {error && <ErrorNote message={error} onRetry={() => generate()} />}
@@ -289,8 +277,10 @@ export function Create({
         <PlaylistEditor
           key={state.playlistId}
           playlistId={state.playlistId}
+          prompt={state.intent?.raw_prompt || state.prompt}
+          discovery={discovery}
           tracks={state.tracks}
-          setTracks={(tracks) => set({ tracks })}
+          setTracks={(tracks) => setState((s) => s.tracks === state.tracks ? { ...s, tracks } : s)}
           title={state.title}
           setTitle={(title) => set({ title })}
           description={`The Music: ${state.intent?.raw_prompt || state.prompt}`}

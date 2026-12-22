@@ -1,0 +1,36 @@
+.spotify-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.spotify-feedback {
+  order: 1;
+  flex: 0 0 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.spotify-feedback[role="alert"] {
+  color: var(--error);
+}
+
+.spotify-review {
+  padding: 16px;
+  background: var(--surface-2);
+  border-radius: var(--r-md);
+  color: var(--text);
+}
+
+.spotify-review__tracks {
+  max-height: 12rem;
+  overflow-y: auto;
+  margin-block: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}

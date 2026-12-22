@@ -10,6 +10,7 @@ import base64
 import hashlib
 import json
 import secrets
+import tempfile
 import threading
 import time
 import webbrowser
@@ -21,6 +22,7 @@ import httpx
 
 AUTH_URL = "https://accounts.spotify.com/authorize"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
+PLAYBACK_SCOPE = "user-modify-playback-state"
 SCOPES = [
     "user-read-recently-played",
     "user-top-read",
@@ -28,6 +30,7 @@ SCOPES = [
     "playlist-read-private",
     "playlist-modify-private",
     "playlist-modify-public",
+    PLAYBACK_SCOPE,
 ]
 
 
@@ -39,6 +42,9 @@ def _pkce_pair() -> tuple[str, str]:
 
 
 class TokenStore:
+    # Login and API clients can use separate auth objects pointing at the same file.
+    lock = threading.RLock()
+
     def __init__(self, path: Path):
         self.path = path
 
@@ -48,8 +54,15 @@ class TokenStore:
         return json.loads(self.path.read_text())
 
     def save(self, token: dict) -> None:
-        self.path.write_text(json.dumps(token))
-        self.path.chmod(0o600)
+        with self.lock:
+            with tempfile.NamedTemporaryFile(dir=self.path.parent, mode="w", delete=False) as f:
+                tmp = Path(f.name)
+                try:
+                    json.dump(token, f)
+                    f.flush()
+                    tmp.replace(self.path)
+                finally:
+                    tmp.unlink(missing_ok=True)
 
 
 class SpotifyAuth:
@@ -88,12 +101,18 @@ class SpotifyAuth:
         return self._store(resp.json())
 
     def access_token(self) -> str:
-        token = self.store.load()
-        if token is None:
-            raise RuntimeError("Not logged in to Spotify. Run `themusic login` first.")
-        if token["expires_at"] - 60 < time.time():
-            token = self.refresh(token)
-        return token["access_token"]
+        # Refresh tokens can rotate: read again under the lock, not before acquiring it.
+        with self.store.lock:
+            token = self.store.load()
+            if token is None:
+                raise RuntimeError("Not logged in to Spotify. Run `themusic login` first.")
+            if token["expires_at"] - 60 < time.time():
+                token = self.refresh(token)
+            return token["access_token"]
+
+    def has_playback_scope(self) -> bool:
+        token = self.store.load() or {}
+        return PLAYBACK_SCOPE in (token.get("scope") or "").split()
 
     def refresh(self, token: dict) -> dict:
         resp = httpx.post(
@@ -111,6 +130,7 @@ class SpotifyAuth:
         resp.raise_for_status()
         new = resp.json()
         new.setdefault("refresh_token", token["refresh_token"])
+        new.setdefault("scope", token.get("scope", ""))
         return self._store(new)
 
     def _store(self, payload: dict) -> dict:
