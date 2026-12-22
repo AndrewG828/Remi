@@ -24,9 +24,15 @@ export type StarterTrack = Pick<Track, "name" | "artist" | "deezer_id" | "spotif
 export interface MixStarters {
   starter_artists: string[];
   starter_tracks?: StarterTrack[];
+  has_direction?: boolean;
+}
+
+export function mixContext({ starter_artists, starter_tracks, has_direction }: Partial<MixStarters> = {}) {
+  return { starter_artists, starter_tracks, has_direction };
 }
 
 export interface Intent {
+  reference_tracks?: { name: string; artist: string }[];
   seed_artists: string[];
   moods: string[];
   genres: string[];
@@ -77,8 +83,7 @@ export interface PlaylistResult {
   tracks: Track[];
 }
 
-export interface LocalPlaylist {
-  starter_artists?: string[];
+export interface LocalPlaylist extends Partial<MixStarters> {
   discovery?: number;
   spotify_id?: string;
   url?: string;

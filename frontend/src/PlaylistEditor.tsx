@@ -19,7 +19,7 @@ import {
   Play,
   X,
 } from "lucide-react";
-import { api, runJob, type LocalPlaylist, type Status, type Track } from "./api";
+import { api, mixContext, runJob, type LocalPlaylist, type MixStarters, type Status, type Track } from "./api";
 import { SpotifyControls } from "./SpotifyControls";
 import { SongOptions } from "./Feedback";
 import { useArtwork } from "./useArtwork";
@@ -29,6 +29,7 @@ import { Cover, ErrorNote, Progress } from "./ui";
 
 export const FEATURES: { key: string; label: string; color: string }[] = [
   { key: "vibe", label: "Vibe match", color: "var(--f-vibe)" },
+  { key: "reference", label: "Matches your songs", color: "var(--f-seed)" },
   { key: "seed", label: "Close to your seeds", color: "var(--f-seed)" },
   { key: "emb", label: "Learned vibe (model)", color: "var(--f-emb)" },
   { key: "taste", label: "Your taste", color: "var(--f-taste)" },
@@ -38,6 +39,7 @@ export const FEATURES: { key: string; label: string; color: string }[] = [
 ];
 
 function sourceLabel(s: string): string {
+  if (s === "reference") return "playlists featuring your picks";
   if (s === "artist") return "artist top tracks";
   if (s === "history") return "your history";
   if (s.startsWith("tag:")) return `\u201c${s.slice(4)}\u201d playlists`;
@@ -187,7 +189,7 @@ interface Props {
   hideRefresh?: boolean;
   discovery?: number;
   prompt?: string;
-  starterArtists?: string[];
+  starters?: MixStarters;
   playlistId?: string;
   original?: LocalPlaylist;
   onStored?: (row: LocalPlaylist) => void;
@@ -205,7 +207,7 @@ export function PlaylistEditor({
   hideRefresh = false,
   discovery = 0.5,
   prompt,
-  starterArtists,
+  starters,
   playlistId,
   original,
   onStored,
@@ -227,6 +229,7 @@ export function PlaylistEditor({
   const [refreshError, setRefreshError] = useState("");
   const [mixRatio, setMixRatio] = useState(discovery);
   const ratio = status?.guest ? 1 : original ? mixRatio : discovery;
+  const context = mixContext(original ?? starters);
   const { tracks, pending } = useArtwork(input, playlistId);
   const [local, setLocal] = useState<LocalPlaylist | undefined>(original);
   const [writing, setWriting] = useState(false);
@@ -247,7 +250,7 @@ export function PlaylistEditor({
     try {
       const row = await api.post<LocalPlaylist>("/api/playlists", {
         id: local?.id || playlistId, title: title.trim() || "Untitled playlist",
-        description, tracks, saved: true, discovery: ratio,
+        description, tracks, saved: true, discovery: ratio, ...context,
       });
       setLocal(row);
       onStored?.(row);
@@ -318,7 +321,7 @@ export function PlaylistEditor({
     const before = input;
     try {
       const result = await runJob<{ tracks: Track[] }>("/api/refresh", {
-        tracks, discovery: ratio, prompt, starter_artists: original?.starter_artists ?? starterArtists,
+        tracks, discovery: ratio, prompt, ...context,
       }, j => setRefreshing({ progress: j.progress, message: j.message }));
       if (latest.current !== before) {
         setRefreshError("Your edits were kept. Refresh again to use the new selection.");

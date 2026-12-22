@@ -90,6 +90,18 @@ MOOD_LEXICON = {
     "working out": "workout", "road trip": "driving", "upbeat": "energetic", "energetic": "energetic",
     "high energy": "energetic", "low energy": "mellow", "nostalgic": "nostalgic",
     "dancing": "party", "dinner": "dinner", "sunset": "sunset", "beach": "summer",
+    "laid back": "chill", "laid-back": "chill", "low key": "chill", "low-key": "chill",
+    "lowkey": "chill", "unwind": "chill", "wind down": "chill", "winding down": "chill",
+    "slower": "mellow", "mellower": "mellow", "chiller": "chill", "softer": "soft",
+    "chill out": "chill", "smooth": "smooth", "downtempo": "mellow", "slow": "mellow",
+    "cruising": "driving", "cruise": "driving", "drives": "driving", "commute": "driving",
+    "after dark": "late night", "after hours": "late night", "golden hour": "sunset",
+    "sunsets": "sunset", "rooftop": "rooftop", "poolside": "summer", "pre-game": "party",
+    "pregame": "party", "dance floor": "party", "club": "party", "danceable": "danceable",
+    "lifting": "workout", "run": "workout", "cardio": "workout", "pump up": "hype",
+    "faster": "energetic", "high-energy": "energetic", "low-energy": "mellow",
+    "coding": "focus", "deep work": "focus", "concentrate": "focus", "homework": "study",
+    "fall asleep": "sleep", "sleepy": "sleep", "date night": "romantic", "breakup": "sad",
 }
 GENRE_LEXICON = {
     "rap": "rap", "hip hop": "hip-hop", "hip-hop": "hip-hop", "trap": "trap", "r&b": "rnb",
@@ -101,23 +113,29 @@ GENRE_LEXICON = {
     "classical": "classical", "ambient": "ambient", "disco": "disco", "funk": "funk",
     "blues": "blues", "reggae": "reggae", "folk": "folk", "instrumental": "instrumental",
     "dubstep": "dubstep", "synthwave": "synthwave", "hiphop": "hip-hop", "lo fi": "lo-fi",
+    "dancehall": "dancehall", "dance hall": "dancehall", "amapiano": "amapiano",
+    "afrobeat": "afrobeat", "garage": "garage", "dnb": "drum and bass", "grime": "grime",
+    "shoegaze": "shoegaze", "acoustic": "acoustic", "phonk": "phonk", "salsa": "salsa",
 }
 NEGATION = re.compile(
-    r"\b(?:but\s+)?(?:not|no|without|except|exclude|excluding|avoid|skip|don't want|don't include)\b"
+    r"\b(?:not(?! only\b)|no|without|except|exclude|excluding|avoid|skip|less|minus|"
+    r"(?:don't|do not) (?:want|include|play)|nothing (?:too|like)|leave out)\b"
 )
 LENGTH = re.compile(r"\b(\d{1,3})[\s-]*(?:songs?|tracks?|tunes?)\b")
 JOIN = re.compile(r"(\b(?:and|or|x)\b|[&+])")
 MAX_LOOKUPS = 8
 ENERGY_WORDS = {
-    "low": {"chill", "mellow", "sleep", "sad", "relax", "calm", "soft", "late night", "rainy", "focus"},
+    "low": {"chill", "mellow", "sleep", "sad", "relax", "calm", "soft", "late night", "rainy", "focus", "study"},
     "high": {"hype", "party", "workout", "gym", "turn up", "energetic", "aggressive", "banger", "bangers"},
 }
 FILLER = re.compile(
-    r"\b(?:make|create|build|generate|put together|me|give|a|an|playlist|songs?|tracks?|tunes?|"
+    r"\b(?:make it|keep it|a little|a bit|only the|side of|along the lines of|reminds me of|"
+    r"make|create|build|generate|put together|me|give|a|an|playlist|songs?|tracks?|tunes?|"
     r"music|with|of|for|some|vibes?|type|like|similar|to|sounds?|ish|please|i|want|need|that|"
     r"feels?|energy|mix|style|kinda|can|could|you|play|recommend|more|something|inspired|based on|"
     r"including|include|from|around|plus|but|also|artists?|looking|listen|my|by|mostly|really|"
-    r"new|discover|deep cuts?|fresh|underground|bangers?|favou?rites?|familiar|top|throwbacks?)\b"
+    r"new|discover|deep cuts?|fresh|underground|bangers?|favou?rites?|familiar|top|throwbacks?|"
+    r"bit|too|much|leaning|touch of|alongside)\b"
 )
 
 
@@ -196,7 +214,7 @@ class HeuristicIntentParser:
         length = int(count[1]) if count else 25
         text = LENGTH.sub(",", text)
         positive, negative = [], []
-        for clause in text.split(","):
+        for clause in re.split(r",|\bbut\b", text):
             head, *excluded = NEGATION.split(clause)
             positive.append(head)
             negative.extend(excluded)

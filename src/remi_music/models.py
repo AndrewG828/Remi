@@ -67,6 +67,7 @@ class Intent:
     exclude_artists: list[str] = field(default_factory=list)
     title: str = ""
     raw_prompt: str = ""
+    reference_tracks: list[Track] = field(default_factory=list)
 
     def vibe_text(self) -> str:
         """Text describing the vibe, embedded and compared with track tag profiles."""
@@ -89,3 +90,4 @@ class Candidate:
     features: dict[str, float] = field(default_factory=dict)
     score: float = 0.0
     artist_genres: tuple[str, ...] = ()
+    reference_match: float = 0.0

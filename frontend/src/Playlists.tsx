@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, Bookmark, LoaderCircle, Plus } from "lucide-react";
-import { api, type LocalPlaylist, type Status } from "./api";
+import { api, mixContext, type LocalPlaylist, type Status } from "./api";
 import { PlaylistEditor } from "./PlaylistEditor";
 import { FeedbackList } from "./Feedback";
 import { Cover, ErrorNote } from "./ui";
@@ -48,7 +48,7 @@ export function Playlists({ status, onLogin, onCreate, onEdit, initialId }: Prop
     try {
       const { id, title, tracks, description } = row;
       const result = await api.post<LocalPlaylist>("/api/playlists",
-        { id, title, tracks, description, discovery: row.discovery, saved: !row.saved });
+        { id, title, tracks, description, discovery: row.discovery, saved: !row.saved, ...mixContext(row) });
       replace(result);
       setSaved(result.saved);
     } catch (e) {

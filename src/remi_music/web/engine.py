@@ -84,6 +84,7 @@ class Ranking:
             key = (pool_key, taste.spotify_derived, hash(tuple(taste.artist_weights.items())),
                    hash(tuple(taste.track_weights.items())), intent.raw_prompt, tuple(intent.seed_artists),
                    tuple(intent.moods), tuple(intent.genres), intent.energy, tuple(intent.exclude_artists),
+                   tuple((t.feedback_key, t.deezer_id, tuple(t.tags)) for t in intent.reference_tracks),
                    type(catalog), type(embedder), id(rec.item_model))
             pools = self.pools
             with self.lock:
@@ -136,6 +137,7 @@ class Ranking:
 FEATURE_LABELS = {
     "vibe": "Vibe match",
     "seed": "Close to your seeds",
+    "reference": "Similar to your song",
     "emb": "Learned vibe (model)",
     "taste": "Your taste",
     "tag_hit": "Mood/genre playlists",
@@ -163,5 +165,7 @@ def contributions(c: Candidate, discovery: float, prompt_mode: bool = True,
         "pop": w.pop * f.get("pop", 0.0),
         "known": w.familiarity * (0.5 - discovery) * 2 * f.get("known", 0.0),
     }
+    if "reference" in f:
+        parts["reference"] = w.reference * f["reference"]
     parts["adjust"] = c.score - sum(parts.values())
     return {k: round(v, 3) for k, v in parts.items()}

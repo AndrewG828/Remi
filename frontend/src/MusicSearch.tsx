@@ -59,6 +59,7 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen, reques
   const [retry, setRetry] = useState(0);
   const [history, setHistory] = useState<{ q: string; scope: Scope }[]>([]);
   const [seeds, setSeeds] = useState<Seed[]>([]);
+  const [direction, setDirection] = useState("");
   const [notice, setNotice] = useState("");
   const field = useRef<HTMLInputElement>(null);
   const player = usePlayer();
@@ -72,6 +73,7 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen, reques
     setScope("catalog");
     setFilter("all");
     setSeeds([]);
+    setDirection("");
     setNotice("");
   }, [request]);
 
@@ -111,6 +113,7 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen, reques
   }
   function toggleSeed(seed: Seed) {
     remember();
+    if (seeds.length === 1 && seeds[0].id === seed.id) setDirection("");
     setSeeds(prev => prev.some(s => s.id === seed.id) ? prev.filter(s => s.id !== seed.id)
       : prev.length < maxSeeds ? [...prev, seed] : prev);
   }
@@ -124,14 +127,15 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen, reques
   }
   const types: (keyof Results)[] = scope === "library" ? ["artists", "tracks", "playlists"] : ["artists", "tracks"];
   const shown = types.filter(k => (filter === "all" || k === filter) && results?.[k].length);
-  function mix(picks: Seed[]) {
+  function mix(picks: Seed[], guidance = "") {
     remember();
     const artists = new Map<string, string>();
     for (const { artist } of picks) {
       const key = artistKey(artist);
       if (key && !artists.has(key)) artists.set(key, artist.trim());
     }
-    onMix(seedPrompt(picks), {
+    onMix(guidance || seedPrompt(picks), {
+      has_direction: !!guidance,
       starter_artists: [...artists.values()],
       starter_tracks: picks.flatMap(s => s.track ? [s.track] : []),
     });
@@ -164,12 +168,19 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen, reques
       </form>
       {scope === "library" && paused && <p className="find-note">Spotify is paused. You can still search your local library.</p>}
     </div>
-    {!!seeds.length && <div className="blend">
-      <div>{seeds.map(s => <button key={s.id} onClick={() => toggleSeed(s)} aria-label={`Remove ${s.label}`}>{s.label}<X size={14} /></button>)}</div>
-      <button className="btn btn--primary" disabled={busy} onClick={() => mix(seeds)}>
+    {!!seeds.length && <form className="blend" aria-label="Create a mix"
+      onSubmit={e => { e.preventDefault(); if (!busy) mix(seeds, direction.trim()); }}>
+      <div>{seeds.map(s => <button type="button" key={s.id} onClick={() => toggleSeed(s)}
+        title={s.label} aria-label={`Remove ${s.label}`}><span>{s.label}</span><X size={14} /></button>)}</div>
+      <label>
+        <span>Mix direction (optional)</span>
+        <input type="text" value={direction} onChange={e => setDirection(e.target.value)}
+          maxLength={500} placeholder="More mellow, late-night R&B" autoComplete="off" enterKeyHint="go" />
+      </label>
+      <button className="btn btn--primary" disabled={busy} type="submit">
         <Sparkles size={16} /> Create mix
       </button>
-    </div>}
+    </form>}
     {!query && <>
       {!!history.length && <section>
         <div className="find-heading"><h2>Recent searches</h2><button onClick={() => setHistory([])}>Clear</button></div>

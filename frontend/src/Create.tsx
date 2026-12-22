@@ -60,7 +60,7 @@ function MoodShelf({ generate }: { generate: (prompt: string) => void }) {
 
 export interface CreateState {
   starters?: MixStarters;
-  mixArtists?: string[];
+  mixStarters?: MixStarters;
   needsMatch?: boolean;
   job: JobProgress | null;
   error: string | null;
@@ -103,14 +103,15 @@ export function discoveryWord(d: number) {
 
 export function IntentChips({ intent, guest }: { intent: Intent; guest?: boolean }) {
   const chip = (label: string, value: string, kind: string) => (
-    <span className={`ichip ichip--${kind}`} key={`${kind}-${value}`}>
+    <span className={`ichip ichip--${kind}`} key={`${label}-${value}`}>
       <span className="ichip__k">{label}</span>
-      {value}
+      <span>{value}</span>
     </span>
   );
   return (
     <div className="intent" data-testid="intent-chips" aria-label="How your prompt was understood">
       <span className="intent__label">Heard</span>
+      {intent.reference_tracks?.map(t => chip("Song", `${t.name} by ${t.artist}`, "seed"))}
       {intent.seed_artists.map((a) => chip("Seed", a, "seed"))}
       {intent.moods.map((m) => chip("Mood", m, "mood"))}
       {intent.genres.map((g) => chip("Genre", g, "genre"))}
@@ -138,8 +139,8 @@ type SetCreate = (fn: (s: CreateState) => CreateState) => void;
 export async function generateMix(draft: CreateState, setState: SetCreate, guest: boolean) {
   const { prompt, starters, length, discovery } = draft;
   if (!prompt.trim() || draft.job) return;
-  // Keep the generated mix's artists independent of any later edits to the composer.
-  setState(() => ({ ...draft, mixArtists: starters?.starter_artists,
+  // Keep the generated mix's picks and direction independent of later composer edits.
+  setState(() => ({ ...draft, mixStarters: starters,
     intent: null, tracks: null, playlistId: undefined, error: null, needsMatch: false,
     job: { progress: 0, message: "Queued" } }));
   try {
@@ -353,7 +354,7 @@ export function Create({
         <PlaylistEditor
           key={state.playlistId}
           playlistId={state.playlistId}
-          starterArtists={state.mixArtists}
+          starters={state.mixStarters}
           prompt={state.intent?.raw_prompt || state.prompt}
           discovery={discovery}
           tracks={state.tracks}

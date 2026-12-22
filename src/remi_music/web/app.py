@@ -20,7 +20,7 @@ from ..config import load_settings
 from ..intent import HeuristicIntentParser, LLMIntentParser, spotify_seeds
 from ..models import Candidate, Intent, Track, norm
 from ..spotify.usage import SpotifyUsage
-from . import engine, prompt_match, search
+from . import engine, language, prompt_match, scenes, search
 from .feedback import Feedback, register_feedback
 from .jobs import Job, JobManager
 from .library import Library, account_path, local_index
@@ -44,12 +44,10 @@ class SearchPick(BaseModel):
     image_url: str | None = Field(default=None, max_length=2048)
 
 
-class PromptIn(BaseModel):
-    prompt: str = Field(min_length=1, max_length=500)
+class Starters(BaseModel):
+    has_direction: bool = False
     starter_artists: list[ArtistName] = Field(default_factory=list, max_length=5)
     starter_tracks: list[SearchPick] = Field(default_factory=list, max_length=5)
-    length: int | None = Field(default=None, ge=5, le=100)
-    discovery: float | None = Field(default=None, ge=0.0, le=1.0)
 
     @model_validator(mode="after")
     def merge_artists(self):
@@ -69,6 +67,12 @@ class PromptIn(BaseModel):
         return tuple(unique.values())
 
 
+class PromptIn(Starters):
+    prompt: str = Field(min_length=1, max_length=500)
+    length: int | None = Field(default=None, ge=5, le=100)
+    discovery: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
 class RecommendIn(BaseModel):
     n: int = Field(default=30, ge=5, le=100)
     recent_keys: list[Annotated[str, Field(max_length=2000)]] = Field(default_factory=list, max_length=300)
@@ -81,8 +85,7 @@ class LocalTrack(SaveTrack, extra="allow"):
     key: str
 
 
-class RefreshIn(BaseModel):
-    starter_artists: list[ArtistName] = Field(default_factory=list, max_length=5)
+class RefreshIn(Starters):
     tracks: list[LocalTrack] = Field(min_length=1, max_length=100)
     prompt: str | None = Field(default=None, max_length=500)
     discovery: float = Field(default=0.5, ge=0, le=1)
@@ -111,7 +114,9 @@ class SaveIn(BaseModel):
 
 
 def intent_json(i: Intent) -> dict:
-    return asdict(i)
+    data = asdict(i)
+    data["reference_tracks"] = [{"name": t.name, "artist": t.artist} for t in i.reference_tracks]
+    return data
 
 
 def track_json(t: Track) -> dict:
@@ -405,15 +410,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
     parsed: dict[tuple, tuple] = {}
     parse_lock = threading.Lock()
 
-    def parse_prompt(prompt, taste, starter_artists=()):
-        # The listener already picked these artists. Do not reinterpret them or
-        # require Spotify search, a synced history, or an LLM for the starter mix.
-        names = list(dict.fromkeys(name.strip() for name in starter_artists if name.strip()))
-        if names:
-            title = " & ".join(names)
-            if len(title) > 56:
-                title = title[:53].rstrip() + "…"
-            return Intent(raw_prompt=prompt, title=title + " mix", seed_artists=names, discovery=1.0), []
+    def parse_text(prompt, taste):
         key = (playlist_owner(), prompt, *taste_fingerprint(taste))
         with parse_lock:
             cached = parsed.get(key)
@@ -421,15 +418,19 @@ def create_app(services: Services, jobs: JobManager | None = None,
                 return deepcopy(cached[1])
         ready = services.auth and services.logged_in() and not usage.summary()["retry_at"]
         client = services.spotify() if ready else None
-        try:
-            i, tracks = spotify_seeds(services.parser, prompt, taste.artist_weights, client)
-        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError):
-            if not isinstance(services.parser, LLMIntentParser):
-                raise
-            fallback = HeuristicIntentParser(services.catalog.artist_exists)
-            i, tracks = spotify_seeds(fallback, prompt, taste.artist_weights, client)
+        def parse(text):
+            try:
+                return spotify_seeds(services.parser, text, taste.artist_weights, client)
+            except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+                if not isinstance(services.parser, LLMIntentParser):
+                    raise
+                fallback = HeuristicIntentParser(services.catalog.artist_exists)
+                return spotify_seeds(fallback, text, taste.artist_weights, client)
+
+        i, tracks = language.interpret(prompt, services.catalog, parse)
+        scenes.enrich(i)
         if not prompt_match.has_direction(i):
-            tracks = prompt_match.recover(i, services.catalog)
+            i.reference_tracks = prompt_match.recover(i, services.catalog)
         result = i, tracks
         if not prompt_match.has_direction(i):
             return result
@@ -439,9 +440,32 @@ def create_app(services: Services, jobs: JobManager | None = None,
             parsed[key] = (time.monotonic(), deepcopy(result))
         return result
 
+    def parse_prompt(body, taste):
+        names = body.starter_artists
+        if not names:
+            return parse_text(body.prompt, taste)
+        # Only interpret the listener's direction, never the generated chip labels.
+        i, tracks = (parse_text(body.prompt, taste) if body.has_direction else
+                     (Intent(raw_prompt=body.prompt, discovery=1.0), []))
+        excluded = {norm(a) for a in i.exclude_artists}
+        artists = {}
+        for artist in [*names, *i.seed_artists]:
+            if norm(artist) not in excluded:
+                artists.setdefault(artist.casefold(), artist)
+        i.seed_artists = list(artists.values())
+        refs = {}
+        for t in [*body.picks(), *i.reference_tracks]:
+            if norm(t.artist) not in excluded:
+                refs.setdefault(t.feedback_key, t)
+        i.reference_tracks = list(refs.values())[:5]
+        title = " & ".join(i.seed_artists)
+        if title and not i.title:
+            i.title = (title[:53].rstrip() + "…" if len(title) > 56 else title) + " mix"
+        return i, tracks
+
     @app.post("/api/intent")
     def intent(body: PromptIn) -> dict:
-        i, _ = parse_prompt(body.prompt, services.taste(), body.starter_artists)
+        i, _ = parse_prompt(body, services.taste())
         if body.length:
             i.length = body.length
         if body.discovery is not None:
@@ -466,7 +490,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
         def run(job: Job) -> dict:
             job.update(0.02, "Understanding your prompt")
             taste = services.taste()
-            i, tracks = parse_prompt(body.prompt, taste, body.starter_artists)
+            i, tracks = parse_prompt(body, taste)
             if body.length:
                 i.length = body.length
             if body.discovery is not None:
@@ -480,7 +504,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
             job.update(0.05, "Loading the ranking model")
             cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
             lib = library()
-            picks = body.picks()
+            picks = tuple(t for t in body.picks() if t in i.reference_tracks)
             slots = remaining_slots(i, picks, taste, lib)
             cands = ranking.playlist(cat, services.embedder, taste, slots, tuple(tracks),
                                     lib.contains if lib else None, pool_key=owner, pinned=picks,
@@ -497,7 +521,9 @@ def create_app(services: Services, jobs: JobManager | None = None,
                 prompt = prompt[:46].rstrip() + "…"
             title = i.title or prompt[:1].upper() + prompt[1:]
             item = playlists.write(owner, title, f"Remi: {body.prompt}", rows,
-                                   discovery=i.discovery, starter_artists=body.starter_artists)
+                                   discovery=i.discovery, starter_artists=body.starter_artists,
+                                   starter_tracks=[t.model_dump() for t in body.starter_tracks],
+                                   has_direction=body.has_direction)
             return {"intent": intent_json(i), "tracks": rows, "playlist_id": item["id"]}
 
         return {"job_id": jobs.submit("playlist", run).id}
@@ -538,7 +564,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
                 raise ValueError("Unpin a song to refresh this mix.")
             lib = library()
             if body.prompt:
-                i, seeds = parse_prompt(body.prompt, taste, body.starter_artists)
+                i, seeds = parse_prompt(body, taste)
                 i.length, i.discovery = len(body.tracks), body.discovery
                 i = remaining_slots(i, pinned, taste, lib)
                 cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))

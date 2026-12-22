@@ -133,21 +133,63 @@ class Deezer:
         return self._genres
 
     # ---- moods via playlists --------------------------------------------
+    @staticmethod
+    def _phrase(value: str) -> str:
+        words = "".join(c if c.isalnum() or unicodedata.category(c).startswith("M") else " "
+                        for c in _full_name(value))
+        return _latin_fold(" ".join(words.split()))
+
     def match_theme(self, query: str) -> str | None:
         """Confirm a theme against a nonempty playlist before fetching its tracks."""
-        def phrase(value: str) -> str:
-            words = "".join(c if c.isalnum() or unicodedata.category(c).startswith("M") else " "
-                            for c in _full_name(value))
-            return _latin_fold(" ".join(words.split()))
-
-        want = phrase(query)
+        want = self._phrase(query)
         if not want:
             return None
         rows = self._get("/search/playlist", q=query, limit=10).get("data", [])
         for row in rows:
-            if (row.get("nb_tracks") or 0) > 0 and f" {want} " in f" {phrase(row.get('title') or '')} ":
+            title = self._phrase(row.get("title") or "")
+            if (row.get("nb_tracks") or 0) > 0 and f" {want} " in f" {title} ":
                 return query
         return None
+
+    def reference_neighbors(self, track: Track, limit: int = 30) -> list[Track]:
+        """Find neighbors only in song-themed playlists containing the actual recording."""
+        want = self._phrase(track.name)
+        if not want or limit <= 0:
+            return []
+        try:
+            rows = self._get("/search/playlist", q=f"{track.name} {track.artist}", limit=10)
+        except (httpx.HTTPError, RuntimeError, ValueError):
+            return []  # Optional signal; artist and model retrieval can still work.
+        playlists = dict.fromkeys(
+            p["id"] for p in rows.get("data", []) if p.get("id")
+            and f" {want} " in f" {self._phrase(p.get('title') or '')} "
+        )
+        scores: Counter[str] = Counter()
+        found: dict[str, Track] = {}
+        for pid in list(playlists)[:2]:
+            try:
+                data = self._get(f"/playlist/{pid}/tracks", limit=100)
+            except (httpx.HTTPError, RuntimeError, ValueError):
+                continue
+            songs = [r for r in data.get("data", [])[:100]
+                     if r.get("title") and (r.get("artist") or {}).get("name")]
+            anchor = next((i for i, r in enumerate(songs) if (
+                r["id"] == track.deezer_id if track.deezer_id and r.get("id") else
+                Track(r["title"], r["artist"]["name"]).feedback_key == track.feedback_key
+            )), None)
+            if anchor is None:
+                continue
+            # One vote per playlist. Break ties by proximity to the reference.
+            seen = {track.key}
+            for i in sorted(range(len(songs)), key=lambda j: abs(j - anchor)):
+                if i == anchor:
+                    continue
+                t = _track(songs[i])
+                if t.key not in seen:
+                    seen.add(t.key)
+                    found.setdefault(t.key, t)
+                    scores[t.key] += 1 + 0.25 / abs(i - anchor)
+        return [found[key] for key, _ in scores.most_common(limit)]
 
     def tag_top_tracks(self, tag: str, limit: int = 60, playlists: int = 5) -> list[Track]:
         """Tracks that recur across user playlists matching the mood/genre phrase."""

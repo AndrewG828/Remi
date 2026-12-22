@@ -21,7 +21,7 @@ Retrieve, rank, sequence: the same overall shape as production recommenders.
 
 | Stage | What happens | ML involved |
 |---|---|---|
-| Understand prompt | Prompt becomes `{seed_artists, moods, genres, energy, length, discovery}` | LLM structured output (optional), with a keyword + artist-lookup fallback |
+| Understand prompt | The web app combines reference songs with artists, moods, genres, energy, length and discovery | Catalog matching, optional LLM, local parsing and optional macOS sentence matching |
 | Taste profile | Top tracks/artists, recent plays, saved tracks, and optionally your full streaming export become weighted artist/track scores | Frequency + exponential recency decay |
 | Candidates | Seed artists + Deezer related artists, mood playlists ("late night vibes"), your taste neighborhood | Collaborative signals: related artists and playlist co-occurrence |
 | Ranking | Score = vibe similarity + seed similarity + taste affinity + tag hits + popularity ± familiarity (+ learned-embedding similarity with a trained model) | Sentence embeddings of tag profiles vs. the prompt; ALS / item2vec song vectors (M2) |
@@ -68,10 +68,19 @@ related artists to new apps.
    discovery}`, using an LLM if one is configured, otherwise keywords plus artist lookup.
    "Don Toliver and Drake vibes, late night" becomes seeds = Don Toliver, Drake; mood = late night;
    energy = low.
+   In the web app, type `like "One Dance" by Drake but more mellow, with Don Toliver`
+   to use a catalog-confirmed song as a reference without adding it. To keep the song,
+   select it in Search, then add instructions under Mix direction. The Heard row shows
+   recognized titles. On Macs with Swift and an English Natural Language sentence
+   embedding, descriptions without explicit tags can match a small set of scenes
+   locally. If unavailable or uncertain, Remi continues without that guess.
 2. **Retrieve candidates** (a few hundred songs): top tracks of the seed artists and their Deezer
    related artists; songs from Deezer playlists matching the mood ("late night", plus "late night drake");
    artists from your taste; and, with a trained model, the nearest songs in the learned "vibe space"
    (source `emb`).
+   For reference songs, Remi also checks song-themed Deezer playlists for the actual
+   recording, favoring tracks nearby or repeated across playlists. This is not audio
+   analysis. When song evidence is missing, artists and requested tags still apply.
 3. **Rank.** Each candidate gets a score that is a weighted sum of features:
 
    | Feature | Meaning | Weight (no model / with model) |
@@ -80,6 +89,7 @@ related artists to new apps.
    | seed | How close the artist is to your seed artists (Deezer related-artist rank) | 0.9 / 0.7 |
    | taste | How much you listen to this artist | 0.6 / 0.3 |
    | tag_hit | Share of the requested moods/genres the song is tagged with | 0.5 / 0.4 |
+   | reference | Evidence from songs sharing a playlist, track tags or close learned vectors | 1.4 / 1.4 |
    | pop | Popularity (log listeners) | 0.15 / 0 |
    | familiarity | Songs you already know: a bonus by default, a penalty when you ask for discovery | 0.4 |
    | emb | Learned similarity to your seeds, mood and taste from the trained model (sections 3 to 5) | 0 / 1.0 |

@@ -83,7 +83,8 @@ class PlaylistStore:
 
     def write(self, owner: str, title: str, description: str, tracks: list[dict],
               saved: bool = False, playlist_id: str | None = None,
-              discovery: float | None = None, *, starter_artists: list[str] | None = None) -> dict | None:
+              discovery: float | None = None, *, starter_artists: list[str] | None = None,
+              starter_tracks: list[dict] | None = None, has_direction: bool = False) -> dict | None:
         snapshot = {"title": title, "description": description, "tracks": tracks}
         if playlist_id and not saved:
             snapshot["moved_to_recent"] = True
@@ -91,6 +92,10 @@ class PlaylistStore:
             snapshot["discovery"] = discovery
         if starter_artists:
             snapshot["starter_artists"] = starter_artists
+            if starter_tracks:
+                snapshot["starter_tracks"] = starter_tracks
+            if has_direction:
+                snapshot["has_direction"] = True
         # Serialize edits and pruning together, even across multiple app instances.
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("PRAGMA foreign_keys = ON")
@@ -107,8 +112,10 @@ class PlaylistStore:
                                       (owner, playlist_id)).fetchone()
                 if not previous:
                     return None
-                if artists := json.loads(previous[0]).get("starter_artists"):
-                    snapshot["starter_artists"] = artists
+                original = json.loads(previous[0])
+                for key in ("starter_artists", "starter_tracks", "has_direction"):
+                    if key in original:
+                        snapshot[key] = original[key]
                 result = db.execute("""
                     UPDATE playlists SET saved = ?, updated = ?, snapshot = ?
                     WHERE owner = ? AND id = ?

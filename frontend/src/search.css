@@ -56,7 +56,7 @@ html { scrollbar-color: #545459 var(--bg); }
 .find-box button, .find-action { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 50%; }
 .find-box button { margin-right: -10px; }
 .find-note { color: var(--text-muted); font-size: 13px; margin: 11px 2px 0; }
-.find-heading, .find-result, .find-item, .find-filters, .recent-queries, .blend, .blend > div, .artist-mix {
+.find-heading, .find-result, .find-item, .find-filters, .recent-queries, .blend > div, .artist-mix {
   display: flex;
   align-items: center;
 }
@@ -129,12 +129,15 @@ html { scrollbar-color: #545459 var(--bg); }
 .artist-mix { color: var(--accent); background: var(--accent-soft); font-weight: 550; }
 .find-action[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
 .blend {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  min-width: 0;
   position: sticky;
   z-index: 4;
   top: 10px;
   border-radius: 23px;
   gap: 10px;
-  justify-content: space-between;
   background: var(--glass);
   border: 1px solid var(--line-strong);
   box-shadow: var(--rim);
@@ -143,9 +146,27 @@ html { scrollbar-color: #545459 var(--bg); }
   padding: 10px;
   animation: enter-view .22s ease-out;
 }
-.blend > div { overflow: auto; flex-wrap: nowrap; scrollbar-width: none; }
-.blend > div button { white-space: nowrap; background: #ffffff10; }
-.blend .btn { flex: none; }
+.blend > div { grid-column: 1 / -1; overflow: auto; flex-wrap: nowrap; scrollbar-width: thin; }
+.blend > div button { flex: none; max-width: 100%; white-space: nowrap; background: var(--surface-2); }
+.blend > div button:hover { background: var(--surface-3); }
+.blend > div button:focus-visible { outline-offset: -2px; }
+.blend > div button span { overflow: hidden; text-overflow: ellipsis; }
+.blend label { display: grid; min-width: 0; gap: 5px; color: var(--text-muted); font-size: 13px; }
+.blend label span { padding-inline: 6px; }
+.blend input {
+  min-width: 0;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 16px;
+}
+.blend input::placeholder { color: var(--text-muted); }
+.blend input:focus { border-color: var(--accent); }
+.blend .btn { min-height: 46px; }
 .find-section { animation: enter-view .22s ease-out; }
 .find-section .find-heading { margin-bottom: 4px; }
 .find-none { text-align: center; padding-block: 48px; overflow-wrap: anywhere; }
@@ -168,7 +189,13 @@ html { scrollbar-color: #545459 var(--bg); }
   .find-filters { gap: 6px; }
   .find-filters button { font-size: 13px; padding-inline: clamp(9px,2.8vw,14px); }
   .find-item { gap: 10px; }
-  .blend .btn { padding-inline: 12px; }
+  .blend { grid-template-columns: minmax(0, 1fr); position: static; }
+  .blend > div { flex-wrap: wrap; gap: 5px; }
+  .blend > div button { white-space: normal; height: auto; padding-block: 8px; text-align: left; }
+  .blend > div button span { overflow-wrap: anywhere; }
   .find-result { gap: 0; }
   .artist-mix { padding-inline: 10px; font-size: 13px; }
+}
+@media (max-height: 540px) {
+  .blend { position: static; }
 }
