@@ -86,6 +86,8 @@ MOOD_LEXICON = {
     "drive": "driving", "driving": "driving", "focus": "focus", "study": "study", "happy": "happy",
     "sleep": "sleep", "dreamy": "dreamy", "atmospheric": "atmospheric", "vibey": "chill",
     "sunday": "chill", "morning": "morning", "melancholy": "melancholy", "aggressive": "aggressive",
+    "angry": "aggressive", "furious": "aggressive", "blowing off steam": "aggressive",
+    "blow off steam": "aggressive", "bad day": "sad",
     "peaceful": "chill", "relaxing": "chill", "calm": "chill", "cozy": "chill", "soft": "soft",
     "studying": "study", "reading": "focus", "working": "focus", "running": "workout",
     "working out": "workout", "road trip": "driving", "upbeat": "energetic", "energetic": "energetic",

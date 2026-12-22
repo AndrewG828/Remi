@@ -55,3 +55,25 @@ One judge marked a solo recording by a group member as violating an exclusion
 of the group. The flag is retained, not counted as a confirmed SQL or catalog
 filter failure. Scores reflect a single judge's metadata-based estimates,
 not audio, personalization, real votes or proof of generalization.
+
+## Follow-up experiments
+
+| Approach | Development | Additional diagnostic |
+|---|---:|---:|
+| Balanced | 18/72 | 6/40 |
+| Joint genre and mood charts | 23/72 | 7/40 |
+| Joint charts and inferred track profiles | 24/72 | 7/40 |
+| Joint charts and offline playlist editor | 41/72 | 15/40 |
+
+The editor (GPT-5.4-mini) chose indices from public catalog candidates for
+synthetic prompts. Claude Sonnet 4.6 graded the resulting lists. On the
+40 additional prompts it gained ten passes and lost one relative to Balanced.
+These prompts were reused across experiments, not reserved for certification.
+The editor is not part of the app. Joint charts are off by default: one
+additional pass alone does not justify extra catalog requests.
+
+Four diagnostic requests had insufficient candidates. Three used “angry”,
+which could resolve to an artist or obscure the requested name. The fourth
+resolved two artists to a single collaboration with one track. The mood
+parser change follows these measurements; its regression tests check intent,
+not end-to-end success. Keep these examples outside future certification sets.

@@ -16,6 +16,17 @@ def test_heuristic_finds_artists_and_moods():
     assert intent.energy == "low"
 
 
+def test_intense_moods_do_not_become_artist_seeds():
+    parser = HeuristicIntentParser({"angry": "Angry", "eminem": "Eminem",
+                                    "bad day": "Bad Day", "furious": "Furious"}.get)
+    for prompt in ("angry country for blowing off steam", "furious rock for a bad day"):
+        intent = parser.parse(prompt)
+        assert not intent.seed_artists
+        assert "aggressive" in intent.moods and intent.energy == "high"
+    assert parser.parse("angry Eminem tracks").seed_artists == ["Eminem"]
+    assert parser.parse('songs by "Angry"').seed_artists == ["Angry"]
+
+
 def test_heuristic_mood_only():
     intent = HeuristicIntentParser().parse("late night chill rnb")
     assert intent.seed_artists == []

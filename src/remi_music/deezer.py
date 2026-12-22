@@ -210,7 +210,21 @@ class Deezer:
         want = self._chart_phrase(tag)
         if not want or limit <= 0 or playlists <= 0:
             return []
-        found = self._get("/search/playlist", q=tag, limit=playlists * 2).get("data", [])
+        return self._playlist_chart(tag, (want,), limit, playlists, playlists * 2)
+
+    def joint_top_tracks(self, genre: str, mood: str, limit: int = 40) -> list[Track]:
+        """Require both phrases in one playlist title, in either order."""
+        phrases = self._chart_phrase(genre), self._chart_phrase(mood)
+        if not all(phrases) or phrases[0] == phrases[1] or limit <= 0:
+            return []
+        try:
+            return self._playlist_chart(f"{genre} {mood}", phrases, limit, 3, 10)
+        except (httpx.HTTPError, RuntimeError, ValueError):
+            return []  # The independent charts still provide a complete baseline.
+
+    def _playlist_chart(self, query: str, phrases: tuple[str, ...], limit: int,
+                        playlists: int, search_limit: int) -> list[Track]:
+        found = self._get("/search/playlist", q=query, limit=search_limit).get("data", [])
         # Search also returns partial matches. A generic mood playlist isn't
         # evidence for a conditioned query like "late night Don Toliver".
         sizes = {}
@@ -218,7 +232,8 @@ class Deezer:
             size = p.get("nb_tracks", 1)
             if not p.get("id") or not size or size < 0:
                 continue
-            if f" {want} " in f" {self._chart_phrase(p.get('title') or '')} ":
+            title = f" {self._chart_phrase(p.get('title') or '')} "
+            if all(f" {phrase} " in title for phrase in phrases):
                 sizes[p["id"]] = min(size, 300)
         counts: Counter[str] = Counter()
         tracks: dict[str, Track] = {}
@@ -226,6 +241,8 @@ class Deezer:
             rows = self._get(f"/playlist/{pid}/tracks", limit=100).get("data", [])
             seen = set()
             for r in rows:
+                if not (r.get("title_short") or r.get("title")) or not (r.get("artist") or {}).get("name"):
+                    continue
                 t = _track(r)
                 seen.add(t.key)
                 tracks.setdefault(t.key, t)

@@ -95,6 +95,7 @@ class RecommenderConfig:
     # Only enable for requests using the strict artist gate in _discovery_mix.
     # The CLI's sequence() can still use out-of-neighborhood chart tracks.
     strict_mix: bool = field(default=False, kw_only=True)
+    joint_charts: bool = field(default=False, kw_only=True)
     similar_per_seed: int = 15
     similar_per_taste_artist: int = 10
     taste_artists: int = 25
@@ -162,7 +163,36 @@ class Recommender:
         expandable = []
         cands, seed_sim, taste_aff = self._generate(intent, expandable)
         self._tag_prompt(cands, intent, seed_sim)
+        self._add_joint_chart(cands, intent)
         return self._score_pool(CandidatePool(cands, seed_sim, taste_aff, expandable), intent)
+
+    def _add_joint_chart(self, cands: list[Candidate], intent: Intent) -> None:
+        """Add one specific chart after tagging, without new artist or track lookups."""
+        if (not self.cfg.strict_mix or not self.cfg.joint_charts or self.item_model is not None
+                or intent.seed_artists or intent.reference_tracks or not intent.genres or not intent.moods):
+            return
+        fetch = getattr(self.catalog, "joint_top_tracks", None)
+        if not fetch:
+            return
+        genre, mood = intent.genres[0], intent.moods[0]
+        tracks = fetch(genre, mood, limit=min(40, self.cfg.tag_tracks))
+        if not tracks:
+            return
+        known = {c.track.key: c for c in cands}
+        genres = {norm(c.track.artist): c.artist_genres for c in cands if c.artist_genres}
+        excluded = set(map(norm, intent.exclude_artists))
+        for track in tracks:
+            artist = norm(track.artist)
+            if artist in excluded or SKIP_TITLE.search(track.name):
+                continue
+            c = known.get(track.key)
+            if c is None:
+                c = Candidate(replace(track), artist_genres=genres.get(artist, ()))
+                known[track.key] = c
+                cands.append(c)
+            c.sources.update(("joint", f"tag:{genre}", f"tag:{mood}"))
+            c.track.listeners = max(c.track.listeners, track.listeners)
+            c.track.tags = list(dict.fromkeys([genre, mood, *c.track.tags, *c.artist_genres]))[:15]
 
     def refill(self, pool: CandidatePool, intent: Intent) -> CandidatePool:
         """One bounded pass, going deeper into the same charts, not widening the prompt."""
