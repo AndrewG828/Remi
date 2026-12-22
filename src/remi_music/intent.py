@@ -80,6 +80,7 @@ MOOD_LEXICON = {
     "late night": "late night", "late-night": "late night", "night": "night", "midnight": "late night",
     "2am": "late night", "3am": "late night", "chill": "chill", "chilled": "chill", "relax": "chill",
     "mellow": "mellow", "sad": "sad", "heartbreak": "sad", "moody": "moody", "dark": "dark",
+    "quiet": "mellow", "bright": "happy",
     "hype": "hype", "party": "party", "turn up": "party", "workout": "workout", "gym": "workout",
     "romantic": "romantic", "love": "love", "summer": "summer", "rainy": "rainy", "rain": "rainy",
     "drive": "driving", "driving": "driving", "focus": "focus", "study": "study", "happy": "happy",
@@ -177,6 +178,7 @@ ENERGY_WORDS = {
 }
 FILLER = re.compile(
     r"\b(?:make it|keep it|a little|a bit|only the|side of|along the lines of|reminds me of|"
+    r"(?:before|after|during|at)(?:[ \t]+|-)(?:work|school|class)|"
     r"make|create|build|generate|put together|me|give|a|an|playlist|songs?|tracks?|tunes?|"
     r"music|with|of|for|some|vibes?|type|like|similar|to|sounds?|ish|please|i|want|need|that|"
     r"feels?|energy|mix|style|kinda|can|could|you|play|recommend|more|something|inspired|based on|"
@@ -218,6 +220,27 @@ def _strip_titles(text: str) -> str:
 
 _TAGS = sorted(MOOD_LEXICON.keys() | GENRE_LEXICON.keys(), key=len, reverse=True)
 TAG_PATTERN = re.compile(rf"\b(?:{'|'.join(map(re.escape, _TAGS))})\b", re.I)
+# A purpose clause describes the setting, not another catalog request. Stop
+# before a new list member, explicit music cue, quote, credit or exclusion.
+QUOTED = re.compile(r'''"[^"]+"|(?<!\w)'(?:[^']|'(?=\w))+'(?!\w)''')
+ACTIVITY = re.compile(
+    r"\bfor[ \t]+(?:a|an|the|my|our|your|this|that)[ \t]+"
+    # Consume tags atomically so "drum and bass" and "R&B" stay intact.
+    rf"(?>{TAG_PATTERN.pattern}|.)*?"
+    r"""(?=[,;\n+&"]|(?<!\w)'|\b(?:and|or|plus|but|with|including|alongside|like|by|"""
+    r"similar to|inspired by|based on|featuring|include|add|play|from|for)\b|"
+    rf"{NEGATION.pattern}|\Z)", re.I,
+)
+_SCENE_OR_QUOTE = re.compile(rf"{QUOTED.pattern}|{ACTIVITY.pattern}", re.I)
+CONTEXT = re.compile(rf"{LENGTH.pattern}|{FILLER.pattern}|{TAG_PATTERN.pattern}", re.I)
+
+
+def _scene_hints(match: re.Match) -> str:
+    if match[0].startswith(('"', "'")):
+        return match[0]
+    return " " + " ".join(m[0].lower() for m in CONTEXT.finditer(match[0])) + " "
+
+
 _PROPER = r"[A-Z0-9][\w$'’.-]*"
 _NAME = re.compile(
     rf'(?<!\w)(?:"[^"]+"|{_PROPER}(?:,\s+[Tt]he)?(?:[ \t]+{_PROPER})+'
@@ -308,6 +331,7 @@ class HeuristicIntentParser:
             return cache.get(candidate)
 
         text = _strip_titles(normalize_request(prompt))
+        text = _SCENE_OR_QUOTE.sub(_scene_hints, text)
         text, protected = _protect_names(text, lookup)
         text = text.lower()
         count = LENGTH.search(text)

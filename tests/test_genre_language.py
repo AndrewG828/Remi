@@ -92,6 +92,90 @@ def test_ordinary_context_does_not_cost_speculative_calls():
     assert calls == ["orbit", "orbit"]
 
 
+@pytest.mark.parametrize(("word", "mood"), [("quiet", "mellow"), ("bright", "happy")])
+def test_mood_adjective_is_not_a_seed_artist(word, mood):
+    intent = HeuristicIntentParser(str.title).parse(f"{word} country")
+    assert intent.moods == [mood] and not intent.seed_artists
+
+
+@pytest.mark.parametrize("context", ["after work", "before school", "during class", "after-work"])
+def test_schedule_context_does_not_trigger_catalog_lookups(context):
+    class Catalog:
+        def search(self, query, limit):
+            pytest.fail(f"song lookup: {query}")
+
+    parser = HeuristicIntentParser(lambda name: pytest.fail(f"artist lookup: {name}"))
+    intent, _ = interpret(f"mellow jazz {context}", Catalog(), lambda t: (parser.parse(t), []))
+    assert not intent.seed_artists and not intent.reference_tracks
+    assert intent.genres == ["jazz"] and intent.moods == ["mellow"]
+
+
+def test_schedule_context_preserves_song_credit_and_explicit_band_name():
+    song = Track("Paper Boats", "Silver Oak")
+
+    class Catalog:
+        def search(self, query, limit):
+            return [song], []
+
+    parser = HeuristicIntentParser({"silver oak": song.artist, "after school": "After School"}.get)
+    intent, _ = interpret("like Paper Boats by Silver Oak before work", Catalog(),
+                          lambda t: (parser.parse(t), []))
+    assert intent.reference_tracks == [song] and intent.seed_artists == [song.artist]
+    assert parser.parse("songs like After School").seed_artists == ["After School"]
+
+
+@pytest.mark.parametrize(("scene", "tag"), [
+    ("a foggy morning", "morning"), ("my neighborhood run", "workout"),
+    ("the Garden Party", "party"), ("an empty beach", "summer"),
+])
+def test_activity_words_are_not_catalog_candidates(scene, tag):
+    calls = []
+
+    class Catalog:
+        def search(self, query, limit):
+            calls.append(query)
+            return [Track(query, "False Match")], [{"name": "Orbit"}]
+
+    def resolve(name):
+        calls.append(name)
+        return name.title()
+
+    parser = HeuristicIntentParser(resolve)
+    prompt = f"Orbit for {scene}"
+    intent, _ = interpret(prompt, Catalog(), lambda text: (parser.parse(text), []))
+    assert calls == ["Orbit", "orbit"]
+    assert intent.seed_artists == ["Orbit"] and not intent.reference_tracks
+    assert intent.moods == [tag] and intent.raw_prompt == prompt
+
+
+def test_activity_ends_at_music_cues_and_exclusions():
+    parser = HeuristicIntentParser(lambda name: None if " and " in name else name.title())
+    intent = parser.parse("for my weekend drive with Orbit and Vale, no Echo")
+    assert intent.seed_artists == ["Orbit", "Vale"] and intent.exclude_artists == ["Echo"]
+    assert intent.moods == ["driving"]
+
+
+@pytest.mark.parametrize(("genre", "tag"), [("drum and bass", "drum and bass"), ("R&B", "rnb")])
+def test_activity_keeps_compound_genres(genre, tag):
+    parser = HeuristicIntentParser(str.title)
+    intent = parser.parse(f"for our weekly {genre} gathering")
+    assert intent.genres == [tag] and not intent.seed_artists
+
+
+def test_activity_keeps_credited_and_quoted_music():
+    songs = [Track("Glass Tower", "Vale"), Track("For My City", "Orbit")]
+
+    class Catalog:
+        def search(self, query, limit):
+            return songs, []
+
+    parser = HeuristicIntentParser(str.title)
+    prompt = 'for a crowded rooftop like Glass Tower by Vale and "For My City"'
+    intent, _ = interpret(prompt, Catalog(), lambda text: (parser.parse(text), []))
+    assert intent.reference_tracks == songs and intent.seed_artists == ["Vale", "Orbit"]
+    assert intent.moods == ["rooftop"]
+
+
 def test_title_with_artist_ending_in_a_genre():
     song = Track("Violet Skies", "Blue House")
 

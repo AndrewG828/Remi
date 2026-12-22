@@ -6,7 +6,7 @@ import pytest
 from remi_music.embed import HashingEmbedder
 from remi_music.models import Candidate, Intent, Track
 from remi_music.recommender import CandidatePool, Recommender
-from remi_music.web.eval_ranker import compare
+from remi_music.web.eval_ranker import compare, current
 
 from .fakes import fake_catalog
 
@@ -77,8 +77,43 @@ def test_fitted_genre_evidence_repeat_cost_and_shared_pool(monkeypatch):
     assert pool == initial
 
 
-def test_fitted_does_not_override_learned_model(monkeypatch):
-    monkeypatch.setenv("REMI_RANKER", "fitted")
+def test_balanced_respects_holiday_context_and_reserved_tracks(monkeypatch):
+    monkeypatch.setenv("REMI_RANKER", "balanced")
+    rec, pool = _fixture(monkeypatch, _pick("Christmas Lights", "A", 1.4),
+                         _pick("Ordinary", "A", 1.1), _pick("Other", "B", 1))
+    original = deepcopy(pool)
+    for request, expected in [("winter drive", [1.4 - 0.55918 - 0.09, 1.1, 1]),
+                              ("holiday drive", [1.4, 1.01, 1])]:
+        rows = current(pool, Intent(raw_prompt=request), rec, (), frozenset()).candidates
+        assert [c.score for c in rows] == pytest.approx(expected)
+    pin = pool.candidates[0].track
+    assert current(pool, Intent(), rec, (pin,), frozenset()) is pool
+    less = frozenset([pin.feedback_key])
+    rows = current(pool, Intent(raw_prompt="Christmas"), rec, (), less).candidates
+    assert rows[1].score == 1.1
+    assert pool == original
+
+
+def test_balanced_adds_genre_and_seed_evidence_without_replacing_fitted(monkeypatch):
+    monkeypatch.setenv("REMI_RANKER", "balanced")
+    rec, pool = _fixture(monkeypatch, _pick("A", "Seed", 1, seed=1, pop=1))
+    track = pool.candidates[0]
+    track.artist_genres = ("country",)
+    track.sources.add("tag:country")
+    track.features["vibe"] = 0.5
+    intent = Intent(moods=["happy"], genres=["country"])
+    base = 1 + 0.11741 + 0.31237 - 0.5251 * 0.5 + 0.00496
+    ranked = current(pool, intent, rec, (), frozenset())
+    assert ranked.candidates[0].score == pytest.approx(base + 1.5)
+    intent.seed_artists = ["Seed"]
+    ranked = current(pool, intent, rec, (), frozenset())
+    assert ranked.candidates[0].score == pytest.approx(base + 0.2035 + 0.06441)
+    assert track.score == 1
+
+
+@pytest.mark.parametrize("mode", ["fitted", "balanced"])
+def test_fitted_does_not_override_learned_model(monkeypatch, mode):
+    monkeypatch.setenv("REMI_RANKER", mode)
     rec, pool = _fixture(monkeypatch, _pick("Hit", "A", 1, pop=1))
     rec.item_model = Mock()
     first, _ = compare(rec, Intent(length=1, genres=["house"], moods=["chill"]), (), None,

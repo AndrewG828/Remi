@@ -5,16 +5,15 @@ from collections.abc import Callable
 
 import httpx
 
-from ..intent import FILLER, LENGTH, MAX_LOOKUPS, NEGATION, TAG_PATTERN, normalize_request
+from ..intent import ACTIVITY, CONTEXT, MAX_LOOKUPS, NEGATION, QUOTED, normalize_request
 from ..models import Intent, Track
 from .search import fold
 
 _MAX_REFERENCES = 5
-_QUOTED = re.compile(r'''"[^"]+"|(?<!\w)'(?:[^']|'(?=\w))+'(?!\w)''')
 _BREAK = re.compile(
-    rf"[,;\n+]|\b(?:and|or|plus|but|with|including|for|alongside)\b|{NEGATION.pattern}|\Z", re.I
+    rf"{ACTIVITY.pattern}|[,;\n+]|\b(?:and|or|plus|but|with|including|for|alongside)\b|"
+    rf"{NEGATION.pattern}|\Z", re.I,
 )
-_CONTEXT = re.compile(rf"{LENGTH.pattern}|{FILLER.pattern}|{TAG_PATTERN.pattern}", re.I)
 _BY = re.compile(r"(?<!inspired )\bby\s+", re.I)
 _CUE = r"\b(?:like|similar to|based on|inspired by|side of)\s+"
 _INTRO = re.compile(rf".*{_CUE}", re.I)
@@ -28,7 +27,7 @@ _NEGATIVE_TITLE = re.compile(
 def _trim(text: str) -> tuple[int, int]:
     """Peel context only at the edges, retaining words inside a title."""
     start, end = 0, len(text)
-    matches = list(_CONTEXT.finditer(text))
+    matches = list(CONTEXT.finditer(text))
     for match in matches:
         if fold(text[start:match.start()]):
             break
@@ -44,7 +43,7 @@ def _candidate(phrase: str, masked: str) -> tuple[int, int, str, str, str, bool]
     """Find the span to replace, including a possible artist credit."""
     by = _BY.search(masked)
     left = phrase[:by.start()] if by else phrase
-    quote = _QUOTED.search(left)
+    quote = QUOTED.search(left)
     if quote:
         lo, hi = quote.span()
     elif by:
@@ -104,7 +103,7 @@ def interpret(
 
     text = normalize_request(prompt)
     # Mask punctuation and conjunctions inside quotes while keeping offsets intact.
-    masked = _QUOTED.sub(lambda m: "Q" * len(m[0]), text)
+    masked = QUOTED.sub(lambda m: '"' + "Q" * (len(m[0]) - 1), text)
     masked = _NEGATIVE_TITLE.sub(lambda m: m[1] + "Q" * len(m[2]), masked)
     masked = re.sub(r"\b(?:drum and bass|rock and roll)\b",
                     lambda m: m[0].lower().replace(" and ", " ___ "), masked, flags=re.I)
@@ -126,7 +125,7 @@ def interpret(
             negative = False
         elif NEGATION.fullmatch(delimiter):
             negative = True
-        cleaned.extend((phrase, separator[0]))
+        cleaned.extend((phrase, text[separator.start():separator.end()]))
         start = separator.end()
 
     intent, extras = parse("".join(cleaned))
