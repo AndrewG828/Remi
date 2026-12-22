@@ -220,7 +220,7 @@ export function Taste({
       {status?.user && <Library key={`library:${status.user.id}`} />}
       <div className="taste-sync">
         {status?.logged_in && !firstSync && (
-          <p>Quick sync checks your last 50 plays and new saves every 6 hours while the app is open, or when you return if overdue. Full sync also updates rankings and reflects removals.</p>
+          <p>Quick sync checks your last 50 plays and new saves once a day while Remi is open, or when you return. Full sync also updates rankings and reflects removals.</p>
         )}
         {!showUsageFirst && <SpotifyUsage {...spotify} />}
       </div>

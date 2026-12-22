@@ -114,20 +114,31 @@ def _run(env, path, body):
 
 
 def test_auto_sync_due_once_across_tabs_and_manual_still_available(env, monkeypatch):
-    import time
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    from remi_music.web import sync_routes
 
     client, jobs, sp, _ = env
     services = client.app.state.services
-    now = time.time()
-    services.history_mtime = lambda: now - 21540
+    now = datetime(2026, 12, 21, 23, 59).timestamp()
+    monkeypatch.setattr(sync_routes, "time", SimpleNamespace(time=lambda: now))
+    services.history_mtime = lambda: datetime(2026, 12, 21, 7).timestamp()
     monkeypatch.setattr(sp, "me", lambda: pytest.fail("unexpected account request"))
     assert 59 < client.post("/api/sync/auto").json()["wait"] <= 60
     services._me = {"id": "andrew"}
-    services.history_mtime = lambda: now - 21600
+    services.history_mtime = lambda: datetime(2026, 12, 21, 23, 59).timestamp()
+    now = datetime(2026, 12, 22, 0, 1).timestamp()
     job = client.post("/api/sync/auto").json()["job_id"]
     assert jobs.wait(job).result["mode"] == "quick"
-    assert client.post("/api/sync/auto").json()["wait"] > 21590
+    assert client.post("/api/sync/auto").json()["wait"] == 23 * 3600 + 59 * 60
+    now = datetime(2026, 12, 22, 19, 0).timestamp()
+    assert client.post("/api/sync/auto").json() == {"wait": 5 * 3600}
     assert _run(env, "/api/sync", {"mode": "quick"})["mode"] == "quick"
+    now = datetime(2026, 12, 29, 10).timestamp()
+    catchup = client.post("/api/sync/auto").json()["job_id"]
+    assert jobs.wait(catchup).result["mode"] == "quick"
+    assert client.post("/api/sync/auto").json() == {"wait": 14 * 3600}
 
 
 def test_auto_sync_never_bootstraps_or_crosses_accounts(env):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable
+from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import FastAPI
@@ -18,7 +19,11 @@ from .jobs import Job, JobManager
 from .library import Library, same_profile
 from .services import Services
 
-_AUTO_INTERVAL = 6 * 3600
+
+def _next_midnight(timestamp: float) -> float:
+    """One local calendar day per installation, including 23/25-hour days."""
+    tomorrow = datetime.fromtimestamp(timestamp).date() + timedelta(days=1)
+    return datetime.combine(tomorrow, datetime.min.time()).timestamp()
 
 
 class SyncIn(BaseModel):
@@ -69,24 +74,26 @@ def register_sync_routes(
         # Tabs share this gate. Check local state before even looking up the account.
         with auto_lock:
             now = time.time()
+            tomorrow = _next_midnight(now)
+            wait = tomorrow - now
             synced = services.history_mtime()
             if not synced or not services.logged_in():
-                return {"wait": _AUTO_INTERVAL}
-            due = max(synced + _AUTO_INTERVAL, usage.summary()["retry_at"] or 0, usage.auto_resume_at())
+                return {"wait": wait}
+            due = max(_next_midnight(synced), usage.summary()["retry_at"] or 0, usage.auto_resume_at())
             if due > now:
                 return {"wait": due - now}
             account = services.cached_account()
             if not account:
-                return {"wait": _AUTO_INTERVAL}
+                return {"wait": wait}
             owner = f"spotify:{account}"
             if next_attempt.get(owner, 0) > now:
                 return {"wait": next_attempt[owner] - now}
             profile = services.taste()
             if not profile.tracks or not same_profile(profile, owner, library()):
-                return {"wait": _AUTO_INTERVAL}
+                return {"wait": wait}
             # Also bound failed attempts, without blocking an explicit manual sync.
-            next_attempt[owner] = now + _AUTO_INTERVAL
-            return {"wait": _AUTO_INTERVAL, **submit_sync(owner, "quick", automatic=True)}
+            next_attempt[owner] = tomorrow
+            return {"wait": wait, **submit_sync(owner, "quick", automatic=True)}
 
     @app.post("/api/sync")
     def sync(body: SyncIn | None = None) -> dict:

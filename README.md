@@ -379,7 +379,9 @@ Spotify does not support an atomic version check on replacement. Playlists expor
 before linking was introduced are not retroactively paired.
 
 **Your taste** defaults to Quick sync. With a verified profile, the browser starts a
-quick sync six hours after the last successful sync, or on reopening if overdue.
+quick sync on the next local calendar day while Remi is visible, or once on
+return after an absence. The server uses its local midnight, not a rolling
+24-hour window. A successful manual sync also counts for that day.
 Tabs share a server-side guard. Cooldowns take priority; automatic checks never
 initiate a full rebuild. Manual sync remains available between checks outside cooldowns.
 Closing all tabs stops the timer. More than 50 plays between checks can leave gaps.
@@ -482,7 +484,7 @@ to your Spotify account when you sign in.
 `REMI_HOME/accounts/` (default `~/.remi/accounts/`), jobs, search index, and ranking
 cache. The host administrator can access the files. A shared account without its own trained
 model uses heuristic ranking. All accounts share the Spotify request budget and cooldown;
-the six-hour sync schedule is per account. Sessions last up to seven days. Sign out on
+the daily sync schedule is per account. Sessions last up to seven days. Sign out on
 shared devices. Signing out ends that browser session, not other devices or the saved library.
 Spotify credentials and sessions are in memory only, so restarting signs everyone out.
 Do not run multiple workers or replicas. Playback controls target the signed-in user's

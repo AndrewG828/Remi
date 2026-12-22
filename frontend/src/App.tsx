@@ -157,18 +157,19 @@ export function App({ initialStatus }: { initialStatus: Status }) {
     const synced = status?.profile.synced_at;
     if (!synced || !status?.user?.id || !status.logged_in || loggingIn || cooldown ||
         !spotify.usage || sync) return;
-    const interval = 6 * 3600 * 1000;
-    let due = synced * 1000 + interval;
+    // A return after several days needs one catch-up, not one per missed day.
+    let due = new Date(synced * 1000).setHours(24, 0, 0, 0);
     let stopped = false;
     let pending = false;
     let timer: number;
     function schedule() {
       window.clearTimeout(timer);
-      if (stopped || pending) return;
-      timer = window.setTimeout(check, Math.max(0, due - Date.now()));
+      if (stopped || pending || document.hidden) return;
+      timer = window.setTimeout(check, Math.min(2_147_483_647, Math.max(0, due - Date.now())));
     }
     async function check() {
-      if (stopped || syncing.current || pending) return;
+      if (stopped || syncing.current || pending || document.hidden) return;
+      if (Date.now() < due) return schedule();
       pending = true;
       try {
         const result = await api.post<{ wait: number; job_id?: string }>("/api/sync/auto", {});
@@ -177,7 +178,7 @@ export function App({ initialStatus }: { initialStatus: Status }) {
         else if (!stopped) void refreshUsage();
       } catch {
         // A sleeping laptop or offline server should not cause a retry loop.
-        due = Date.now() + interval;
+        due = new Date().setHours(24, 0, 0, 0);
         if (!stopped) void refreshUsage();
       } finally {
         pending = false;
@@ -186,10 +187,12 @@ export function App({ initialStatus }: { initialStatus: Status }) {
     }
     schedule();
     window.addEventListener("focus", schedule);
+    document.addEventListener("visibilitychange", schedule);
     return () => {
       stopped = true;
       window.clearTimeout(timer);
       window.removeEventListener("focus", schedule);
+      document.removeEventListener("visibilitychange", schedule);
     };
   }, [status, loggingIn, cooldown, !!spotify.usage, sync, syncSpotify, refreshUsage]);
 
