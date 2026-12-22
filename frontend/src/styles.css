@@ -643,6 +643,60 @@ h3 {
   flex: 1;
   overflow-wrap: anywhere;
 }
+.sync-notice.sync-cooldown {
+  padding: 12px 16px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: var(--r-md);
+}
+.taste-sync {
+  display: grid;
+  gap: 12px;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+.taste-sync p { margin: 0; }
+.taste-sync + .library { margin-top: -10px; }
+.spotify-usage {
+  min-width: 0;
+  padding: 0 16px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+}
+.spotify-usage[role="status"] { padding-block: 12px; }
+.spotify-usage summary {
+  cursor: pointer;
+  list-style: none;
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  align-items: center;
+  gap: 3px 10px;
+  padding-block: 14px;
+}
+.spotify-usage summary::-webkit-details-marker { display: none; }
+.spotify-usage summary svg:first-child,
+.spotify-usage summary:hover { color: var(--accent); }
+.spotify-usage strong, .spotify-usage b { color: var(--text); }
+.spotify-usage[open] summary svg:last-child { transform: rotate(180deg); }
+.spotify-usage p { margin-bottom: 12px; font-size: 13px; }
+.spotify-usage ul { margin: 0; padding: 0; }
+.spotify-usage li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding: 9px 0;
+}
+.spotify-usage code { overflow-wrap: anywhere; }
+@media (max-width: 540px) {
+  .spotify-usage summary { grid-template-columns: auto 1fr auto; }
+  .spotify-usage summary span { grid-area: 2 / 2 / 3 / 4; }
+  .taste-actions { width: 100%; }
+  .taste-actions .btn { flex: 1 auto; padding-inline: 12px; }
+  .sync-notice.error-note { flex-wrap: wrap; }
+  .sync-notice.error-note span { flex-basis: 100%; }
+}
 .working {
   display: flex;
   flex-direction: column;

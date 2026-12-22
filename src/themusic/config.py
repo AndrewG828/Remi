@@ -27,6 +27,10 @@ class Settings:
         return self.home / "cache.sqlite3"
 
     @property
+    def usage_path(self) -> Path:
+        return self.home / "spotify_usage.sqlite3"
+
+    @property
     def history_path(self) -> Path:
         return self.home / "history.json"
 

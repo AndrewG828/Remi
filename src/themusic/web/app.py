@@ -7,7 +7,7 @@ import time
 from copy import deepcopy
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Response
@@ -20,14 +20,20 @@ from ..history import build_from_spotify
 from ..intent import spotify_seeds
 from ..models import Candidate, Intent, Track, norm
 from ..spotify import SpotifyClient
+from ..spotify.usage import SpotifyUsage
+from ..sync import quick_sync
 from . import engine
 from .jobs import Job, JobManager
-from .library import Library, account_path
+from .library import Library, account_path, local_index, same_profile
 from .playlists import PlaylistStore
 from .services import PreviewCache, ProgressCatalog, Services
 from .spotify_actions import SaveTrack, match_tracks, register_spotify_actions
 
 STATIC_DIR = Path(__file__).parent / "static"
+
+
+class SyncIn(BaseModel):
+    mode: Literal["quick", "full"] = "quick"
 
 
 class PromptIn(BaseModel):
@@ -90,6 +96,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
     app = FastAPI(title="The Music", docs_url="/api/docs", openapi_url="/api/openapi.json")
     jobs = jobs or JobManager()
     previews = PreviewCache()
+    usage = getattr(services, "usage", None) or SpotifyUsage()
     playlists = PlaylistStore(services.library_home or load_settings().home)
     login_state: dict[str, Any] = {"status": "idle", "error": None, "url": None}
     app.state.services, app.state.jobs = services, jobs
@@ -132,7 +139,17 @@ def create_app(services: Services, jobs: JobManager | None = None,
             raise HTTPException(503, "Cannot identify the current Spotify account.")
         return f"spotify:{account}"
 
-    register_spotify_actions(app, services, jobs, playlists, playlist_owner)
+    def local_matches(owner: str) -> dict:
+        if owner == "guest" or playlist_owner() != owner:
+            raise RuntimeError("Connect the correct Spotify account before continuing.")
+        return local_index(services.taste(), owner, library())
+
+    register_spotify_actions(app, services, jobs, playlists, playlist_owner, local_matches)
+
+    @app.get("/api/spotify-usage")
+    def spotify_usage(response: Response) -> dict:
+        response.headers["Cache-Control"] = "private, no-store"
+        return usage.summary()
 
     @app.get("/api/playlists")
     def list_playlists(response: Response, playlist_id: str | None = None) -> list[dict]:
@@ -160,7 +177,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
         if hit:
             t.image_url = t.image_url or hit.image_url
             t.deezer_id = t.deezer_id or hit.deezer_id
-        if not t.image_url and services.logged_in():
+        if not t.image_url and services.logged_in() and not usage.summary()["retry_at"]:
             try:
                 t.image_url = services.spotify().cover_art(t.name, t.artist)
             except Exception:  # An unavailable cover should never fail a playlist.
@@ -414,12 +431,11 @@ def create_app(services: Services, jobs: JobManager | None = None,
         return {"job_id": jobs.submit("refresh", run).id}
 
     @app.post("/api/sync")
-    def sync() -> dict:
+    def sync(body: SyncIn | None = None) -> dict:
         owner = playlist_owner()
+        requested = body.mode if body else "quick"
 
-        def run(job: Job) -> dict:
-            sp = services.spotify()
-
+        def full_sync(sp, job):
             def stage(start: float, span: float, label: str):
                 job.update(start, label)
 
@@ -443,16 +459,28 @@ def create_app(services: Services, jobs: JobManager | None = None,
             stage(0.53, 0.43, "Reading saved tracks")
             saved = sp.saved_tracks()
             job.update(0.97, "Updating your taste")
-            profile = build_from_spotify(top_tracks, top_artists, recent, saved)
+            return build_from_spotify(top_tracks, top_artists, recent, saved)
+
+        def run(job: Job) -> dict:
+            sp = services.spotify()
+            previous = services.taste()
+            mode = requested
+            if not previous.tracks or not same_profile(previous, owner, library()):
+                mode = "full"
+            if mode == "quick":
+                profile = quick_sync(sp, previous, job.update)
+            else:
+                profile = full_sync(sp, job)
             if playlist_owner() != owner:
                 raise RuntimeError("Account changed during sync. Sync again for the new account.")
+            profile.spotify_owner = owner
             services.save_taste(profile)
             engine.clear_pools()
             with parse_lock:
                 parsed.clear()
             with taste_lock:
                 taste_memo.clear()
-            return {"tracks": len(profile.tracks), "artists": len(profile.artist_weights),
+            return {"mode": mode, "tracks": len(profile.tracks), "artists": len(profile.artist_weights),
                     "top_artists": profile.top_artists(10)}
 
         return {"job_id": jobs.submit("sync", run).id}
@@ -468,7 +496,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
                 if playlists.get_link(owner, body.id):
                     raise ValueError("Already linked to Spotify. Reopen this mix to update it.")
             sp = services.spotify()
-            uris, missing = match_tracks(sp, job, body.tracks)
+            uris, missing = match_tracks(sp, job, body.tracks, local_matches(owner))
             if not uris:
                 raise RuntimeError("Couldn't match any of these songs on Spotify.")
             if playlist_owner() != owner:

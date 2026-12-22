@@ -70,6 +70,9 @@ class FakeSpotify:
     def saved_tracks(self):
         return []
 
+    def saved_pages(self):
+        yield self.saved_tracks()
+
 
 @pytest.fixture(autouse=True)
 def _no_trained_models(tmp_path, monkeypatch):
@@ -86,7 +89,7 @@ def _no_trained_models(tmp_path, monkeypatch):
 @pytest.fixture
 def env():
     catalog = Deezer(transport=httpx.MockTransport(handler), min_interval=0)
-    taste = TasteProfile()
+    taste = TasteProfile(spotify_owner="spotify:andrew")
     taste.add(Track("Fireworks", "Drake", "spotify:track:fw"), 2.0)
     taste.add(Track("2AM", "Don Toliver"), 1.0)
     store = {"taste": taste}
@@ -337,7 +340,84 @@ def test_save_matches_and_reports_missing(env):
 
 def test_sync_updates_profile(env):
     res = _run(env, "/api/sync", {})
+    assert res["mode"] == "quick"
     assert res["artists"] >= 2 and env[3]["taste"].knows(Track("2AM", "Don Toliver"))
+
+
+def test_sync_modes_owner_and_empty_profile(env):
+    client, _, _, store = env
+    store["taste"] = TasteProfile()
+    assert _run(env, "/api/sync", {})["mode"] == "full"
+    assert store["taste"].spotify_owner == "spotify:andrew"
+    assert _run(env, "/api/sync", {"mode": "quick"})["mode"] == "quick"
+    assert _run(env, "/api/sync", {"mode": "full"})["mode"] == "full"
+    store["taste"].spotify_owner = "spotify:other"
+    assert _run(env, "/api/sync", {"mode": "quick"})["mode"] == "full"
+    assert client.post("/api/sync", json={"mode": "typo"}).status_code == 422
+
+
+def test_local_usage_panel_does_not_request_spotify(env, monkeypatch):
+    client, _, sp, _ = env
+    monkeypatch.setattr(sp, "me", lambda: pytest.fail("Local stats must not call Spotify"))
+    response = client.get("/api/spotify-usage")
+    assert response.json()["total"] == 0 and response.json()["retry_at"] is None
+    assert "no-store" in response.headers["cache-control"]
+
+
+def test_cached_account_quick_sync_two_requests_vs_full_pagination(env):
+    """Deterministic end-to-end comparison, not a live Spotify quota estimate."""
+    from themusic.spotify import SpotifyClient
+    from themusic.spotify.usage import SpotifyUsage
+
+    client, jobs, _, store = env
+    services = client.app.state.services
+    services._me = {"id": "andrew"}
+    usage = SpotifyUsage()
+
+    def respond(request):
+        path = request.url.path
+        if path.endswith("/me/tracks"):
+            offset = int(request.url.params.get("offset", 0))
+            rows = [{"track": {"name": f"Saved {i}", "uri": f"spotify:track:{i:022}",
+                               "artists": [{"name": "Artist"}]}} for i in range(offset, offset + 50)]
+            url = f"https://api.spotify.com/v1/me/tracks?offset={offset + 50}"
+            return httpx.Response(200, json={"items": rows, "next": url if offset < 2450 else None})
+        assert path.endswith(("/top/artists", "/top/tracks", "/recently-played"))
+        return httpx.Response(200, json={"items": []})
+
+    services.spotify = lambda: SpotifyClient(lambda: "test", usage=usage,
+                                              transport=httpx.MockTransport(respond))
+    services.usage = usage
+    ctx = (TestClient(create_app(services, jobs, static_dir=None)), jobs)
+    assert _run(ctx, "/api/sync", {"mode": "full"})["tracks"] == 2500
+    assert ctx[0].get("/api/spotify-usage").json()["total"] == 57
+    before = store["taste"].to_json()
+    assert _run(ctx, "/api/sync", {})["mode"] == "quick"
+    assert ctx[0].get("/api/spotify-usage").json()["total"] == 59
+    assert store["taste"].to_json() == before
+
+
+def test_exact_library_and_synced_matches_avoid_search(env, tmp_path, monkeypatch):
+    import json
+
+    from themusic.web.library import account_path
+
+    client, _, sp, store = env
+    services = client.app.state.services
+    services.library_home = tmp_path
+    folder = account_path(tmp_path, "andrew")
+    folder.mkdir(parents=True)
+    a, b = ["spotify:track:" + ch * 22 for ch in "ab"]
+    row = {"uri": a, "title": "Midnight", "artists": ["Example"]}
+    (folder / "saved.json").write_text(json.dumps({"items": [row], "retrieved_at": "2026-12-21"}))
+    store["taste"].spotify_owner = "spotify:andrew"
+    store["taste"].add(Track("Night", "Example", b), 1)
+    calls = []
+    monkeypatch.setattr(sp, "find_track", lambda name, artist: calls.append(name))
+    body = {"name": "Test", "tracks": [{"name": n, "artist": "Example"}
+            for n in ["MIDNIGHT", "Night", "Midnight (Remix)", "Midnight (Remix)"]]}
+    _run(env, "/api/save", body)
+    assert calls == ["Midnight (Remix)"] and sp.added == [a, b]
 
 
 def test_taste_view(env):

@@ -16,6 +16,9 @@ from .lastfm import LastFM
 from .models import Candidate
 from .recommender import make_recommender
 from .spotify import SpotifyAuth, SpotifyClient, TokenStore
+from .spotify.usage import SpotifyUsage
+from .sync import quick_sync
+from .web.library import Library, account_path, exact_key, local_index, same_profile
 
 app = typer.Typer(help="The Music: recommendations and prompt-to-playlist.", no_args_is_help=True)
 console = Console()
@@ -24,7 +27,7 @@ console = Console()
 def _spotify(s: Settings, cache: Cache) -> SpotifyClient:
     s.require("spotify_client_id")
     auth = SpotifyAuth(s.spotify_client_id, s.spotify_redirect_uri, TokenStore(s.token_path))
-    return SpotifyClient(auth.access_token, cache)
+    return SpotifyClient(auth.access_token, cache, usage=SpotifyUsage(s.usage_path))
 
 
 def _catalog(s: Settings, cache: Cache) -> Deezer | LastFM:
@@ -61,27 +64,38 @@ def login() -> None:
     s.require("spotify_client_id")
     auth = SpotifyAuth(s.spotify_client_id, s.spotify_redirect_uri, TokenStore(s.token_path))
     auth.login()
-    me = SpotifyClient(auth.access_token).me()
+    me = _spotify(s, Cache(s.cache_path)).me()
     console.print(f"[green]Logged in as {me.get('display_name') or me['id']}[/green]")
 
 
 @app.command()
 def sync(
+    full: bool = typer.Option(False, "--full", help="Refresh all rankings and saved tracks."),
     export: list[Path] = typer.Option(  # noqa: B008
         None, "--export", "-e",
         help="Spotify extended streaming history JSON files (Streaming_History_Audio_*.json).",
     ),
 ) -> None:
-    """Pull your top tracks/artists, recent plays and saved tracks into a taste profile."""
+    """Update plays and new saves. First sync, --export and --full rebuild the profile."""
     s = load_settings()
     sp = _spotify(s, Cache(s.cache_path))
-    ranges = ["short_term", "medium_term", "long_term"]
-    with console.status("Fetching listening data from Spotify..."):
-        top_tracks = {r: sp.top_tracks(r) for r in ranges}
-        top_artists = {r: sp.top_artists(r) for r in ranges}
-        recent = sp.recently_played()
-        saved = sp.saved_tracks()
-    profile = build_from_spotify(top_tracks, top_artists, recent, saved)
+    account = sp.me()["id"]
+    owner = "spotify:" + account
+    folder = account_path(s.home, account)
+    library = Library.read(folder) if folder.is_dir() else None
+    previous = TasteProfile.load(s.history_path) if s.history_path.exists() else TasteProfile()
+    if not (full or export) and previous.tracks and same_profile(previous, owner, library):
+        with console.status("Checking recent plays and new saves...") as status:
+            profile = quick_sync(sp, previous, lambda _, label: status.update(label))
+    else:
+        ranges = ["short_term", "medium_term", "long_term"]
+        with console.status("Refreshing top artists, tracks, plays and saved songs..."):
+            top_tracks = {r: sp.top_tracks(r) for r in ranges}
+            top_artists = {r: sp.top_artists(r) for r in ranges}
+            recent = sp.recently_played()
+            saved = sp.saved_tracks()
+        profile = build_from_spotify(top_tracks, top_artists, recent, saved)
+    profile.spotify_owner = owner
     if export:
         n = merge_streaming_export(profile, export)
         console.print(f"Merged {n} plays from your streaming history export.")
@@ -194,9 +208,17 @@ def _save(s: Settings, cache: Cache, name: str, desc: str, tracks: list[Candidat
           public: bool) -> None:
     sp = _spotify(s, cache)
     uris, missing = [], []
+    local = {}
+    if any(not c.track.spotify_uri for c in tracks):
+        account = sp.me()["id"]
+        folder = account_path(s.home, account)
+        library = Library.read(folder) if folder.is_dir() else None
+        profile = TasteProfile.load(s.history_path) if s.history_path.exists() else TasteProfile()
+        local = local_index(profile, "spotify:" + account, library)
     with console.status("Matching songs on Spotify..."):
         for c in tracks:
-            uri = c.track.spotify_uri or sp.find_track(c.track.name, c.track.artist)
+            uri = (c.track.spotify_uri or local.get(exact_key(c.track.name, c.track.artist))
+                   or sp.find_track(c.track.name, c.track.artist))
             (uris.append(uri) if uri else missing.append(f"{c.track.name} - {c.track.artist}"))
     if not uris:
         console.print("[red]Couldn't match any songs on Spotify.[/red]")

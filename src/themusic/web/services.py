@@ -18,6 +18,7 @@ from ..intent import HeuristicIntentParser, LLMIntentParser
 from ..lastfm import LastFM
 from ..models import Track
 from ..spotify import SpotifyAuth, SpotifyClient, TokenStore
+from ..spotify.usage import SpotifyRateLimit, SpotifyUsage
 from .jobs import Job
 
 
@@ -34,6 +35,8 @@ class Services:
     history_mtime: Callable[[], float | None] = lambda: None
     llm: bool = False
     library_home: Path | None = None
+    usage: SpotifyUsage | None = None
+    _me_lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
     _embedder: Embedder | None = field(default=None, repr=False)
     _me: dict | None = field(default=None, repr=False)
     _me_error: tuple[str, float] | None = field(default=None, repr=False)
@@ -48,21 +51,28 @@ class Services:
     def me(self) -> dict | None:
         """The Spotify profile, cached. Failures are cached briefly too, so a broken
         token or a Spotify outage doesn't turn every /api/status poll into a request."""
-        if self._me is not None or not self.logged_in():
+        # Concurrent page loads should share a single account check. A 429 has
+        # its own durable deadline and must not be retried on the 60s timer.
+        with self._me_lock:
+            if self._me is not None or not self.logged_in():
+                return self._me
+            if self._me_error and time.time() < self._me_error[1]:
+                raise RuntimeError(self._me_error[0])
+            try:
+                self._me = self.spotify().me()
+            except SpotifyRateLimit as e:
+                self._me_error = (str(e), e.retry_at)
+                raise
+            except Exception as e:
+                self._me_error = (str(e), time.time() + self.me_error_ttl)
+                raise
+            self._me_error = None
             return self._me
-        if self._me_error and time.time() - self._me_error[1] < self.me_error_ttl:
-            raise RuntimeError(self._me_error[0])
-        try:
-            self._me = self.spotify().me()
-        except Exception as e:
-            self._me_error = (str(e), time.time())
-            raise
-        self._me_error = None
-        return self._me
 
     def forget_me(self) -> None:
-        self._me = None
-        self._me_error = None
+        with self._me_lock:
+            self._me = None
+            self._me_error = None
 
     def taste(self) -> TasteProfile:
         try:
@@ -74,6 +84,7 @@ class Services:
 def default_services(settings: Settings | None = None) -> Services:
     s = settings or load_settings()
     cache = Cache(s.cache_path)
+    usage = SpotifyUsage(s.usage_path)
     catalog = LastFM(s.lastfm_api_key, cache) if s.lastfm_api_key else Deezer(cache)
     parser = (LLMIntentParser(s.llm_api_key, s.llm_base_url, s.llm_model)
               if s.llm_api_key and s.llm_model else HeuristicIntentParser(catalog.artist_exists))
@@ -83,9 +94,10 @@ def default_services(settings: Settings | None = None) -> Services:
     def spotify() -> SpotifyClient:
         if auth is None:
             raise RuntimeError("SPOTIFY_CLIENT_ID is not set. Add it to .env (see .env.example).")
-        return SpotifyClient(auth.access_token, cache)
+        return SpotifyClient(auth.access_token, cache, usage=usage)
 
     return Services(
+        usage=usage,
         library_home=s.home,
         catalog=catalog,
         load_taste=lambda: TasteProfile.load(s.history_path),

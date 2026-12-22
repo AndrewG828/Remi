@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from ..spotify import SpotifyClient
 from .jobs import Job, JobManager
+from .library import exact_key
 from .playlists import PlaylistStore
 from .services import Services
 
@@ -32,12 +33,20 @@ class UpdateIn(PlayIn):
     expected_snapshot: str | None = Field(default=None, min_length=1)
 
 
-def _resolve(sp: SpotifyClient, job: Job, tracks: list[SaveTrack]) -> tuple[list[tuple[str, str]], list[str]]:
+def _resolve(sp: SpotifyClient, job: Job, tracks: list[SaveTrack], local: dict) -> tuple[
+    list[tuple[str, str]], list[str]
+]:
     matches, missing = [], []
+    resolved = {}
     for i, track in enumerate(tracks):
         job.update(0.85 * i / len(tracks), f"Matching {track.name} on Spotify")
         label = f"{track.name} - {track.artist}"
-        uri = track.spotify_uri or sp.find_track(track.name, track.artist)
+        key = exact_key(track.name, track.artist)
+        uri = track.spotify_uri or local.get(key)
+        if not uri:
+            if key not in resolved:
+                resolved[key] = sp.find_track(track.name, track.artist)
+            uri = resolved[key]
         if uri and re.fullmatch(r"spotify:track:[A-Za-z0-9]+", uri):
             matches.append((uri, label))
         else:
@@ -47,8 +56,9 @@ def _resolve(sp: SpotifyClient, job: Job, tracks: list[SaveTrack]) -> tuple[list
     return matches, missing
 
 
-def match_tracks(sp: SpotifyClient, job: Job, tracks: list[SaveTrack]) -> tuple[list[str], list[str]]:
-    matches, missing = _resolve(sp, job, tracks)
+def match_tracks(sp: SpotifyClient, job: Job, tracks: list[SaveTrack],
+                 local: dict) -> tuple[list[str], list[str]]:
+    matches, missing = _resolve(sp, job, tracks, local)
     return [uri for uri, _ in matches], missing
 
 
@@ -77,7 +87,8 @@ def _preview(sp: SpotifyClient, pid: str, snapshot: str, matches: list[tuple[str
 
 
 def register_spotify_actions(app: FastAPI, services: Services, jobs: JobManager,
-                             playlists: PlaylistStore, playlist_owner: Callable[[], str]) -> None:
+                             playlists: PlaylistStore, playlist_owner: Callable[[], str],
+                             local_matches: Callable[[str], dict]) -> None:
     @app.post("/api/play")
     def play(body: PlayIn) -> dict:
         owner = playlist_owner()
@@ -86,7 +97,7 @@ def register_spotify_actions(app: FastAPI, services: Services, jobs: JobManager,
             if owner == "guest" or (services.auth and not services.auth.has_playback_scope()):
                 raise RuntimeError("Reconnect Spotify to grant playback permission, then try again.")
             sp = services.spotify()
-            uris, missing = match_tracks(sp, job, body.tracks)
+            uris, missing = match_tracks(sp, job, body.tracks, local_matches(owner))
             if playlist_owner() != owner:
                 raise RuntimeError("Spotify account changed. Reload before playing.")
             job.update(0.95, "Starting playback on Spotify")
@@ -104,7 +115,7 @@ def register_spotify_actions(app: FastAPI, services: Services, jobs: JobManager,
 
         def run(job: Job) -> dict:
             sp = services.spotify()
-            matches, missing = _resolve(sp, job, body.tracks)
+            matches, missing = _resolve(sp, job, body.tracks, local_matches(owner))
             pid = link["spotify_id"]
             job.update(0.9, "Checking for changes on Spotify")
             if playlist_owner() != owner or playlists.get_link(owner, body.id) != link:

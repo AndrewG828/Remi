@@ -5,6 +5,7 @@ import { api, pollJob, type Status } from "./api";
 import { Create, emptyCreate, type CreateState } from "./Create";
 import { ForYou, emptyForYou, type ForYouState } from "./ForYou";
 import { Taste } from "./Taste";
+import { useSpotifyUsage, type SyncMode } from "./SpotifyUsage";
 import { Cover, Progress, pct, type JobProgress } from "./ui";
 
 type Tab = "create" | "foryou" | "taste" | "playlists";
@@ -27,8 +28,12 @@ export function App() {
   const [statusError, setStatusError] = useState<string | null>(null);
   const [create, setCreate] = useState<CreateState>(emptyCreate);
   const [forYou, setForYou] = useState<ForYouState>(emptyForYou);
-  const [sync, setSync] = useState<JobProgress | null>(null);
-  const [syncNotice, setSyncNotice] = useState<{ message: string; error?: boolean } | null>(null);
+  const [sync, setSync] = useState<(JobProgress & { mode: SyncMode }) | null>(null);
+  const [syncNotice, setSyncNotice] = useState<{ message: string; error?: SyncMode } | null>(null);
+  const spotify = useSpotifyUsage(tab === "taste", !!sync);
+  const { cooldown, refresh: refreshUsage } = spotify;
+  const wasCoolingDown = useRef(false);
+  const accountPaused = !!cooldown && status?.logged_in;
   const [profileVersion, setProfileVersion] = useState(0);
   const syncing = useRef(false);
   const statusRequest = useRef(0);
@@ -60,6 +65,10 @@ export function App() {
   }, []);
   useEffect(refreshStatus, [refreshStatus]);
   useEffect(() => {
+    if (wasCoolingDown.current && !cooldown) refreshStatus();
+    wasCoolingDown.current = !!cooldown;
+  }, [cooldown, refreshStatus]);
+  useEffect(() => {
     const onHash = () => setTabState(tabFromHash());
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -71,43 +80,46 @@ export function App() {
     return () => window.clearTimeout(timeout);
   }, [syncNotice]);
 
-  const syncSpotify = useCallback(async (resumeId?: string) => {
+  const syncSpotify = useCallback(async (mode: SyncMode, resumeId?: string) => {
     if (syncing.current) return;
     syncing.current = true;
     setSyncNotice(null);
-    setSync({ progress: 0, message: resumeId ? "Checking progress" : "Starting" });
+    setSync({ mode, progress: 0, message: resumeId ? "Checking progress" : "Starting" });
     try {
-      const jobId = resumeId ?? (await api.post<{ job_id: string }>("/api/sync")).job_id;
+      const jobId = resumeId ?? (await api.post<{ job_id: string }>("/api/sync", { mode })).job_id;
       try {
+        sessionStorage.setItem(SYNC_KEY + ":mode", mode);
         sessionStorage.setItem(SYNC_KEY, jobId);
       } catch { /* Storage can be unavailable in a private window. */ }
-      const result = await pollJob<{ tracks: number; artists: number }>(jobId, ({ progress, message }) =>
-        setSync({ progress, message }),
+      const result = await pollJob<{ mode: SyncMode; tracks: number; artists: number }>(jobId, ({ progress, message }) =>
+        setSync({ mode, progress, message }),
       );
-      setSyncNotice({ message: `Synced ${result.tracks.toLocaleString()} tracks and ${result.artists.toLocaleString()} artists.` });
+      setSyncNotice({ message: `${result.mode === "quick" ? "Quick" : "Full"} sync complete: ${result.tracks.toLocaleString()} tracks and ${result.artists.toLocaleString()} artists.` });
       // Reload Taste and its library snapshot if visible, otherwise fetch them on the next visit.
       setProfileVersion((version) => version + 1);
       refreshStatus();
     } catch (e) {
-      setSyncNotice({ error: true, message: `Spotify sync failed: ${(e as Error).message}` });
+      await refreshUsage();
+      setSyncNotice({ error: mode, message: `Spotify sync failed: ${(e as Error).message}` });
     } finally {
       try {
         sessionStorage.removeItem(SYNC_KEY);
+        sessionStorage.removeItem(SYNC_KEY + ":mode");
       } catch { /* Storage is optional. */ }
       syncing.current = false;
       setSync(null);
     }
-  }, [refreshStatus]);
+  }, [refreshStatus, refreshUsage]);
 
   useEffect(() => {
     try {
       const jobId = sessionStorage.getItem(SYNC_KEY);
-      if (jobId) void syncSpotify(jobId);
+      if (jobId) void syncSpotify(sessionStorage.getItem(SYNC_KEY + ":mode") === "quick" ? "quick" : "full", jobId);
     } catch { /* Storage is optional. */ }
   }, [syncSpotify]);
 
   async function login() {
-    if (loggingIn) return;
+    if (loggingIn || cooldown || syncing.current) return;
     setLoginError(null);
     const win = window.open("about:blank", "_blank");
     setLoggingIn(true);
@@ -131,6 +143,7 @@ export function App() {
     } finally {
       setLoggingIn(false);
       refreshStatus();
+      void refreshUsage();
     }
   }
 
@@ -178,14 +191,14 @@ export function App() {
                 <span className="me__sub">Spotify connected</span>
               </div>
             </div>
-          ) : status ? (
-            <button className="btn btn--primary btn--block" onClick={login} disabled={loggingIn || !status.spotify_configured} data-testid="button-login">
+          ) : status && !accountPaused ? (
+            <button className="btn btn--primary btn--block" onClick={login} disabled={!!cooldown || !!sync || loggingIn || !status.spotify_configured} data-testid="button-login">
               {loggingIn ? <LoaderCircle size={16} className="spin" /> : null}
               {loggingIn ? "Waiting for Spotify" : "Connect Spotify"}
             </button>
           ) : null}
           {loginError && <p className="side__err">{loginError}</p>}
-          {status?.user_error && !status.user && <p className="side__err">{status.user_error}</p>}
+          {status?.user_error && !status.user && !accountPaused && <p className="side__err">{status.user_error}</p>}
           {status && (
             <div className="engine" data-testid="text-engine">
               <span>Engine</span>
@@ -208,11 +221,11 @@ export function App() {
               <Cover src={status.user.image} alt="" size={28} round />
               <span className="me__name">{status.user.name}</span>
             </div>
-          ) : status ? (
+          ) : status && !accountPaused ? (
             <button
               className="btn btn--primary btn--sm"
               onClick={login}
-              disabled={loggingIn || !status.spotify_configured}
+              disabled={!!cooldown || !!sync || loggingIn || !status.spotify_configured}
               data-testid="button-login-mobile"
             >
               {loggingIn ? <LoaderCircle size={14} className="spin" /> : null}
@@ -226,10 +239,12 @@ export function App() {
             <Progress label="Spotify sync" value={sync.progress} message={sync.message} />
           </div>
         )}
+        {cooldown && <div className="sync-notice note sync-cooldown" role="status"><span>{cooldown}</span></div>}
         {syncNotice && (
           <div className={`sync-notice ${syncNotice.error ? "error-note" : "note"}`} role={syncNotice.error ? "alert" : "status"}>
             <span>{syncNotice.message}</span>
-            {syncNotice.error && <button className="btn btn--ghost btn--sm" onClick={() => syncSpotify()}>Try again</button>}
+            {syncNotice.error && <button className="btn btn--ghost btn--sm" disabled={!!cooldown || loggingIn || !status?.logged_in}
+              onClick={() => syncNotice.error && syncSpotify(syncNotice.error)}>Retry {syncNotice.error} sync</button>}
             <button className="icon-btn" aria-label="Dismiss sync message" onClick={() => setSyncNotice(null)}><X size={16} /></button>
           </div>
         )}
@@ -249,7 +264,7 @@ export function App() {
           <ForYou state={forYou} setState={setForYou} status={status} onLogin={login} onGoTaste={() => setTab("taste")} />
         )}
         {tab === "taste" && (
-          <Taste key={profileVersion} status={status} syncing={!!sync} onSync={() => syncSpotify()}
+          <Taste key={profileVersion} status={status} syncing={sync?.mode} onSync={syncSpotify} spotify={spotify}
             loggingIn={loggingIn} creating={!!create.job} onStartFrom={startFrom} onLogin={login} />
         )}
       </main>

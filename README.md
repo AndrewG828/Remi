@@ -279,7 +279,8 @@ deeper cuts (Hours In Silence, Doing It Wrong, Too Many Nights) in place of Fine
 4. Run:
    ```bash
    themusic login
-   themusic sync              # add --export path/to/Streaming_History_Audio_*.json for full history
+   themusic sync              # full on first use, quick afterward
+   themusic sync --full       # optional: rebuild rankings and reconcile removed saves
    themusic playlist "late night rnb, 20 songs" --explain
    ```
 
@@ -315,8 +316,20 @@ before confirming. The app rechecks the version just before replacing tracks, bu
 Spotify does not support an atomic version check on replacement. Playlists exported
 before linking was introduced are not retroactively paired.
 
-**Your taste** syncs every page of top tracks and artists across Spotify's three time ranges,
-saved tracks and the latest 50 plays. The profile merges matching artist/title pairs. The
+**Your taste** defaults to Quick sync. It checks the latest 50 plays and reads new saves
+until it reaches a known save. With a cached account and one page of saves, that's two
+Spotify requests. An older profile's first quick sync establishes a baseline from one
+page of saves. Use Full sync to catch older changes, reconcile removals and refresh top
+tracks and artists across all three time ranges. First use, an unverified account change
+and CLI imports with `--export` trigger a full rebuild. Pass your export again when
+rebuilding if you want to keep imported listening history.
+
+For playlist matching, the app reuses unambiguous local Spotify IDs by exact title
+and primary artist before searching Spotify. The usage panel shows this installation's
+Web API attempts by endpoint for the UTC day since tracking began, not remaining quota
+or a reset time. The CLI and server share a local cooldown that survives restarts.
+
+The profile merges matching artist/title pairs. The
 optional account-local Spotify library browser counts distinct Spotify IDs instead, so the
 totals can differ. A sync refreshes the profile, not the dated snapshot.
 

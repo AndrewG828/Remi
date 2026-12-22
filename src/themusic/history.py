@@ -16,6 +16,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .models import Track, norm
+from .sync import SyncState, index_plays, index_saves, record_full
 
 HALF_LIFE_DAYS = 30.0
 MIN_MS_PLAYED = 30_000  # Spotify's own threshold for counting a stream
@@ -32,6 +33,8 @@ class TasteProfile:
     track_weights: dict[str, float] = field(default_factory=dict)  # Track.key -> weight
     tracks: dict[str, Track] = field(default_factory=dict)  # Track.key -> Track
     spotify_derived: bool = False
+    spotify_owner: str | None = None
+    sync_state: SyncState | None = None
 
     def add(self, track: Track, weight: float) -> None:
         self.track_weights[track.key] = self.track_weights.get(track.key, 0.0) + weight
@@ -40,6 +43,12 @@ class TasteProfile:
 
     def add_artist(self, artist: str, weight: float) -> None:
         self.artist_weights[artist] = self.artist_weights.get(artist, 0.0) + weight
+
+    def add_play(self, track: Track, played_at: str, now: datetime) -> None:
+        self.add(track, 0.5 * recency_weight(datetime.fromisoformat(played_at), now))
+
+    def add_saved(self, track: Track) -> None:
+        self.add(track, 0.3)
 
     def normalized_artists(self) -> dict[str, float]:
         """Artist weights scaled to [0, 1], keyed by normalized name."""
@@ -63,13 +72,17 @@ class TasteProfile:
             "artist_weights": self.artist_weights,
             "track_weights": self.track_weights,
             "tracks": {k: [t.name, t.artist, t.spotify_uri, t.image_url] for k, t in self.tracks.items()},
+            "spotify_owner": self.spotify_owner,
+            "sync_state": self.sync_state.to_json() if self.sync_state is not None else None,
         }
 
     @classmethod
     def from_json(cls, data: dict) -> TasteProfile:
         # Legacy synced files also came from Spotify.
         p = cls(artist_weights=data["artist_weights"], track_weights=data["track_weights"],
-                spotify_derived=True)
+                spotify_derived=True, spotify_owner=data.get("spotify_owner"))
+        if data.get("sync_state") is not None:
+            p.sync_state = SyncState.from_json(data["sync_state"])
         p.tracks = {k: Track(name=v[0], artist=v[1], spotify_uri=v[2],
                              image_url=v[3] if len(v) > 3 else None) for k, v in data["tracks"].items()}
         return p
@@ -111,11 +124,11 @@ def build_from_spotify(
     for rng, artists in top_artists.items():
         for i, a in enumerate(artists):
             p.add_artist(a, 3.0 * TOP_RANGE_WEIGHT.get(rng, 0.5) * _rank_weight(i))
-    for t, played_at in recent:
-        ts = datetime.fromisoformat(played_at.replace("Z", "+00:00"))
-        p.add(t, 0.5 * recency_weight(ts, now))
-    for t in saved:
-        p.add(t, 0.3)
+    for (played_at, _), t in index_plays(recent).items():
+        p.add_play(t, played_at, now)
+    for t in index_saves(saved).values():
+        p.add_saved(t)
+    record_full(p, recent, saved)
     return p
 
 

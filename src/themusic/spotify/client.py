@@ -17,6 +17,7 @@ import httpx
 
 from ..cache import Cache
 from ..models import Track, norm
+from .usage import SpotifyRateLimit, SpotifyUsage
 
 API = "https://api.spotify.com/v1"
 
@@ -27,26 +28,38 @@ class SpotifyClient:
         token_provider: Callable[[], str],
         cache: Cache | None = None,
         transport: httpx.BaseTransport | None = None,
+        usage: SpotifyUsage | None = None,
     ):
         self._token = token_provider
         self.cache = cache or Cache()
+        self.usage = usage or SpotifyUsage()
+        self._standalone = usage is None
         self.on_page: Callable[[int, int], None] | None = None
         self._http = httpx.Client(base_url=API, timeout=30, transport=transport)
 
     # ---- low level -------------------------------------------------------
     def _request(self, method: str, path: str, **kw: Any) -> Any:
         for attempt in range(4):
-            resp = self._http.request(
-                method, path, headers={"Authorization": f"Bearer {self._token()}"}, **kw
-            )
+            with self.usage.attempt():
+                token = self._token()
+                self.usage.record(method, path)
+                resp = self._http.request(
+                    method, path, headers={"Authorization": f"Bearer {token}"}, **kw
+                )
+                if resp.status_code == 429:
+                    delay, reason = _cooldown(resp)
+                    retry_at = time.time() + delay
+                    # Don't replay writes after a snapshot check or probe an exhausted quota.
+                    retry = method == "GET" and reason != "quota" and attempt < 3 and delay <= 30
+                    if retry and self._standalone:
+                        # A private in-memory client can simply keep its lock through the wait.
+                        time.sleep(delay)
+                        continue
+                    self.usage.block_until(retry_at, reason)
+                    if not retry:
+                        raise SpotifyRateLimit(retry_at, reason)
             if resp.status_code == 429:
-                body = _json_or_none(resp)
-                if isinstance(body, dict) and body.get("reason") == "QUOTA_EXCEEDED":
-                    raise RuntimeError("Spotify API quota exceeded for this developer account.")
-                delay = _retry_after(resp, attempt)
-                # Don't replay a write after its snapshot check, or retry before Retry-After.
-                if method != "GET" or attempt == 3 or delay > 30:
-                    raise RuntimeError(f"Spotify rate limit reached. Try again in {delay} seconds.")
+                # Release shared storage while sleeping. The next attempt rechecks the deadline.
                 time.sleep(delay)
                 continue
             if path == "/me/player/play":
@@ -70,7 +83,8 @@ class SpotifyClient:
             return resp.json() if resp.content else None
         raise RuntimeError(f"Spotify rate limited too many times on {path}")
 
-    def _paged(self, path: str, params: dict | None = None, max_items: int | None = None) -> Iterator[dict]:
+    def _pages(self, path: str, params: dict | None = None,
+               max_items: int | None = None) -> Iterator[list[dict]]:
         params = {"limit": 50, **(params or {})}
         url: str | None = path
         seen = 0
@@ -80,17 +94,23 @@ class SpotifyClient:
                 raise RuntimeError("Spotify repeated a page. Retry sync without replacing your history.")
             visited.add(url)
             data = self._request("GET", url, params=params if url == path else None)
-            for item in data.get("items", []):
-                yield item
-                seen += 1
-                if max_items is not None and seen >= max_items:
-                    return
+            items = data.get("items", [])
+            if max_items is not None:
+                items = items[:max_items - seen]
+            seen += len(items)
             if self.on_page:
                 self.on_page(seen, data.get("total") or 0)
+            yield items
+            if max_items is not None and seen >= max_items:
+                return
             nxt = data.get("next")
             if nxt and nxt.split("?")[0] != API + path:
                 raise RuntimeError("Unexpected next page for Spotify library.")
             url = nxt.removeprefix(API) if nxt else None
+
+    def _paged(self, path: str, params: dict | None = None, max_items: int | None = None) -> Iterator[dict]:
+        for page in self._pages(path, params, max_items):
+            yield from page
 
     # ---- user data -------------------------------------------------------
     def me(self) -> dict:
@@ -108,9 +128,13 @@ class SpotifyClient:
         data = self._request("GET", "/me/player/recently-played", params={"limit": 50})
         return [(_to_track(i["track"]), i["played_at"]) for i in data.get("items", [])]
 
+    def saved_pages(self, max_items: int | None = None) -> Iterator[list[Track]]:
+        """Yield saved tracks in Spotify's newest-first order, without prefetching."""
+        for page in self._pages("/me/tracks", max_items=max_items):
+            yield [_to_track(i["track"]) for i in page if i and i.get("track") and i["track"].get("name")]
+
     def saved_tracks(self, max_items: int | None = None) -> list[Track]:
-        return [_to_track(i["track"]) for i in self._paged("/me/tracks", max_items=max_items)
-                if i.get("track") and i["track"].get("name")]
+        return [track for page in self.saved_pages(max_items) for track in page]
 
     def start_playback(self, uris: list[str]) -> None:
         """Omitting device_id targets the active player, never a different device."""
@@ -220,15 +244,29 @@ def _snapshot(data: dict | None) -> str:
     return value
 
 
-def _retry_after(resp: httpx.Response, attempt: int) -> int:
+def _cooldown(resp: httpx.Response) -> tuple[int, str]:
+    body = _json_or_none(resp)
+    reasons = []
+    if isinstance(body, dict):
+        reasons.append(body.get("reason"))
+        if isinstance(body.get("error"), dict):
+            reasons.append(body["error"].get("reason"))
     value = resp.headers.get("Retry-After", "")
     try:
-        return max(0, int(value))
+        delay = int(value)
     except ValueError:
         try:
-            return max(0, ceil(parsedate_to_datetime(value).timestamp() - time.time()))
+            delay = ceil(parsedate_to_datetime(value).timestamp() - time.time())
         except (ValueError, TypeError, OverflowError):
-            return 2 ** (attempt + 1)
+            delay = None
+    reason = "unknown"
+    if "QUOTA_EXCEEDED" in reasons:
+        reason = "quota"
+    elif delay is not None or "RATE_LIMIT_EXCEEDED" in reasons:
+        reason = "rate"
+    # Without a usable Retry-After, pause locally for a minute rather than guessing
+    # the server's reset time and repeatedly retrying a potentially exhausted quota.
+    return (max(1, delay) if delay is not None else 60), reason
 
 
 def _cover(t: dict) -> str | None:

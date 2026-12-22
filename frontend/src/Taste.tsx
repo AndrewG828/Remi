@@ -3,11 +3,13 @@ import { Pause, Play, RefreshCw, Sparkles } from "lucide-react";
 import { api, timeAgo, type Status, type Taste as TasteData } from "./api";
 import { usePlayer } from "./player";
 import { Library } from "./Library";
+import { SpotifyUsage, type SyncMode, type useSpotifyUsage } from "./SpotifyUsage";
 import { Cover, ErrorNote, pct } from "./ui";
 
 export function Taste({
   status,
   syncing,
+  spotify,
   onSync,
   creating,
   loggingIn,
@@ -15,8 +17,9 @@ export function Taste({
   onLogin,
 }: {
   status: Status | null;
-  syncing: boolean;
-  onSync: () => void;
+  syncing?: SyncMode;
+  spotify: ReturnType<typeof useSpotifyUsage>;
+  onSync: (mode: SyncMode) => void;
   creating: boolean;
   loggingIn: boolean;
   onStartFrom: (prompt: string) => void;
@@ -36,6 +39,8 @@ export function Taste({
   useEffect(load, []);
 
   const empty = data && data.stats.artists === 0;
+  const firstSync = !(data?.stats ?? status?.profile)?.tracks;
+  const busy = !!syncing || loggingIn || !!spotify.cooldown || (!spotify.usage && !spotify.failed);
   const maxShare = Math.max(...(data?.genres.map((g) => g.share) ?? [0]), 0.01);
 
   return (
@@ -54,19 +59,27 @@ export function Taste({
             )}
           </p>
         </div>
-        <div className="view__tools">
+        <div className="view__tools taste-actions">
           {status?.logged_in ? (
             <>
-              <button className="btn btn--ghost" onClick={onLogin} disabled={loggingIn || syncing || !status.spotify_configured}
+              {!firstSync && (
+                <button className="btn btn--primary" onClick={() => onSync("quick")} disabled={busy} data-testid="button-sync">
+                  <RefreshCw size={16} className={syncing === "quick" ? "spin" : ""} />
+                  {syncing === "quick" ? "Syncing" : "Quick sync"}
+                </button>
+              )}
+              <button className={firstSync ? "btn btn--primary" : "btn btn--ghost"} onClick={() => onSync("full")}
+                disabled={busy} data-testid="button-sync-full">
+                {(firstSync || syncing === "full") && <RefreshCw size={16} className={syncing === "full" ? "spin" : ""} />}
+                {syncing === "full" ? "Syncing" : "Full sync"}
+              </button>
+              <button className="btn btn--ghost" onClick={onLogin} disabled={busy || !status.spotify_configured}
                 data-testid="button-reconnect">
                 {loggingIn ? "Waiting for Spotify" : "Reconnect Spotify"}
               </button>
-              <button className="btn btn--ghost" onClick={onSync} disabled={syncing || loggingIn} data-testid="button-sync">
-                <RefreshCw size={16} className={syncing ? "spin" : ""} /> {syncing ? "Syncing" : "Sync from Spotify"}
-              </button>
             </>
           ) : (
-            <button className="btn btn--primary hide-narrow" onClick={onLogin} disabled={loggingIn || !status?.spotify_configured}
+            <button className="btn btn--primary hide-narrow" onClick={onLogin} disabled={busy || !status?.spotify_configured}
               data-testid="button-taste-login">
               Connect Spotify
             </button>
@@ -74,6 +87,12 @@ export function Taste({
         </div>
       </div>
 
+      <div className="taste-sync">
+        {status?.logged_in && <p>{firstSync
+          ? "Start with a Full sync to build your taste profile. Quick sync will be available afterward."
+          : "Quick sync checks your last 50 plays and new saves. Full sync also updates rankings and reflects removals in your profile. Neither changes your Spotify library."}</p>}
+        <SpotifyUsage {...spotify} />
+      </div>
       {status?.user && <Library key={status.user.id} />}
       {error && <ErrorNote message={error} onRetry={load} />}
 
@@ -91,7 +110,7 @@ export function Taste({
       {empty && !syncing && (
         <div className="empty">
           <h3>Nothing synced yet</h3>
-          <p>Sync once and your top artists, genres and most-played songs show up here.</p>
+          <p>Run a Full sync to see your top artists, genres and most-played songs here.</p>
         </div>
       )}
 

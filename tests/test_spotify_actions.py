@@ -10,6 +10,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from themusic.history import TasteProfile
 from themusic.spotify import SpotifyAuth, SpotifyClient, TokenStore
 from themusic.spotify.auth import PLAYBACK_SCOPE, SCOPES
 from themusic.web import create_app
@@ -63,6 +64,7 @@ def actions(tmp_path):
 
     sp = SpotifyClient(lambda: "fake", transport=httpx.MockTransport(handle))
     state.spotify = lambda: sp
+    state.taste = TasteProfile
     state.library_home = tmp_path
     state.logged_in = lambda: True
     state.me = lambda: {"id": state.owner.removeprefix("spotify:")}
