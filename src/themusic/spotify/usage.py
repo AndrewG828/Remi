@@ -64,10 +64,26 @@ class SpotifyUsage:
             CREATE TABLE IF NOT EXISTS cooldown (
                 id INTEGER PRIMARY KEY CHECK(id = 1), retry_at REAL NOT NULL, reason TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS auto_pause (
+                id INTEGER PRIMARY KEY CHECK(id = 1), until_ts REAL NOT NULL
+            );
         """)
 
+    def pause_auto(self, seconds: float = 900) -> None:
+        """Keep background work off an unhealthy API without locking out manual recovery."""
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO auto_pause VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET "
+                "until_ts = max(until_ts, excluded.until_ts)", (time.time() + seconds,),
+            )
+
+    def auto_resume_at(self) -> float:
+        with self._lock:
+            row = self._db.execute("SELECT until_ts FROM auto_pause").fetchone()
+            return row[0] if row else 0
+
     @contextmanager
-    def attempt(self) -> Iterator[None]:
+    def attempt(self, *, automatic: bool = False) -> Iterator[None]:
         """Admit one request at a time, including across processes sharing the file.
 
         Hold SQLite's writer reservation through the response, not a shared cooldown.
@@ -79,6 +95,8 @@ class SpotifyUsage:
                 row = self._db.execute("SELECT retry_at, reason FROM cooldown").fetchone()
                 if row and row[0] > time.time():
                     raise SpotifyRateLimit(*row)
+                if automatic and self.auto_resume_at() > time.time():
+                    raise RuntimeError("Automatic sync paused after a Spotify request failed.")
                 yield
             finally:
                 # Even unsuccessful HTTP attempts count, including transport errors.

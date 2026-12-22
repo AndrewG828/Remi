@@ -139,6 +139,9 @@ def test_auto_sync_never_bootstraps_or_crosses_accounts(env):
     client, _, _, store = env
     services = client.app.state.services
     services.history_mtime = lambda: 1
+    assert "job_id" not in client.post("/api/sync/auto").json()
+    assert services.cached_account() is None
+    services._me = {"id": "andrew"}
     store["taste"].spotify_owner = "spotify:other"
     assert "job_id" not in client.post("/api/sync/auto").json()
     store["taste"] = TasteProfile()
@@ -160,6 +163,9 @@ def test_auto_sync_respects_cooldown_before_account_lookup(env, monkeypatch):
     monkeypatch.setattr(sp, "me", lambda: pytest.fail("unexpected account request"))
     guarded = TestClient(create_app(services, jobs, static_dir=None))
     assert 3590 < guarded.post("/api/sync/auto").json()["wait"] <= 3600
+    services._me = {"id": "andrew"}
+    services.usage.pause_auto(7200)
+    assert 7190 < guarded.post("/api/sync/auto").json()["wait"] <= 7200
 
 
 def test_status_reports_engine_user_and_profile(env):

@@ -34,23 +34,34 @@ class SpotifyClient:
         self.cache = cache or Cache()
         self.usage = usage or SpotifyUsage()
         self._standalone = usage is None
+        self.automatic = False
         self.on_page: Callable[[int, int], None] | None = None
         self._http = httpx.Client(base_url=API, timeout=30, transport=transport)
 
     # ---- low level -------------------------------------------------------
     def _request(self, method: str, path: str, **kw: Any) -> Any:
         for attempt in range(4):
-            with self.usage.attempt():
-                token = self._token()
-                self.usage.record(method, path)
-                resp = self._http.request(
-                    method, path, headers={"Authorization": f"Bearer {token}"}, **kw
-                )
+            with self.usage.attempt(automatic=self.automatic):
+                backoff = 6 * 3600 if self.automatic else 900
+                try:
+                    token = self._token()
+                    self.usage.record(method, path)
+                    resp = self._http.request(
+                        method, path, headers={"Authorization": f"Bearer {token}"}, **kw
+                    )
+                except (httpx.HTTPError, OSError, RuntimeError, ValueError):
+                    self.usage.pause_auto(backoff)
+                    raise
+                if resp.status_code in (401, 403, 408) or resp.status_code >= 500:
+                    self.usage.pause_auto(max(backoff, _cooldown(resp)[0]))
                 if resp.status_code == 429:
                     delay, reason = _cooldown(resp)
                     retry_at = time.time() + delay
                     # Don't replay writes after a snapshot check or probe an exhausted quota.
-                    retry = method == "GET" and reason != "quota" and attempt < 3 and delay <= 30
+                    if self.automatic:
+                        self.usage.pause_auto(backoff)
+                    retry = (not self.automatic and method == "GET" and reason != "quota"
+                             and attempt < 3 and delay <= 30)
                     if retry and self._standalone:
                         # A private in-memory client can simply keep its lock through the wait.
                         time.sleep(delay)

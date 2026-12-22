@@ -442,10 +442,13 @@ def create_app(services: Services, jobs: JobManager | None = None,
             synced = services.history_mtime()
             if not synced or not services.logged_in():
                 return {"wait": interval}
-            due = max(synced + interval, usage.summary()["retry_at"] or 0)
+            due = max(synced + interval, usage.summary()["retry_at"] or 0, usage.auto_resume_at())
             if due > now:
                 return {"wait": due - now}
-            owner = playlist_owner()
+            account = services.cached_account()
+            if not account:
+                return {"wait": interval}
+            owner = f"spotify:{account}"
             if next_attempt.get(owner, 0) > now:
                 return {"wait": next_attempt[owner] - now}
             profile = services.taste()
@@ -489,6 +492,8 @@ def create_app(services: Services, jobs: JobManager | None = None,
 
         def run(job: Job) -> dict:
             sp = services.spotify()
+            if automatic and isinstance(sp, SpotifyClient):
+                sp.automatic = True
             previous = services.taste()
             mode = requested
             if not previous.tracks or not same_profile(previous, owner, library()):

@@ -14,6 +14,37 @@ def _client(usage, handler, provider=lambda: "fake"):
     return SpotifyClient(provider, transport=httpx.MockTransport(handler), usage=usage)
 
 
+@pytest.mark.parametrize("status", [401, 403, 408, 500, 503, None])
+def test_outage_stops_background_before_token_across_restart(tmp_path, status):
+    path = tmp_path / "usage.db"
+
+    def fail(request):
+        if status is None:
+            raise httpx.ConnectError("offline")
+        return httpx.Response(status, headers={"Retry-After": "3600"})
+
+    with pytest.raises((httpx.HTTPError, RuntimeError)):
+        _client(SpotifyUsage(path), fail).me()
+    usage = SpotifyUsage(path)
+    assert usage.auto_resume_at() > time.time() + (899 if status is None else 3599)
+    client = _client(usage, fail, lambda: pytest.fail("unexpected token request"))
+    client.automatic = True
+    with pytest.raises(RuntimeError, match="Automatic sync paused"):
+        client.recently_played()
+    assert usage.summary()["total"] == 1
+
+
+def test_auto_sync_never_retries_short_rate_limit(monkeypatch):
+    usage = SpotifyUsage()
+    client = _client(usage, lambda _: httpx.Response(429, headers={"Retry-After": "2"}))
+    client.automatic = True
+    monkeypatch.setattr(time, "sleep", lambda _: pytest.fail("unexpected retry"))
+    with pytest.raises(SpotifyRateLimit):
+        client.recently_played()
+    assert usage.summary()["total"] == 1
+    assert usage.auto_resume_at() > time.time() + 21599
+
+
 @pytest.mark.parametrize("body", [
     {"reason": "QUOTA_EXCEEDED"},
     {"error": {"reason": "QUOTA_EXCEEDED", "status": 429}},

@@ -69,6 +69,11 @@ class Services:
             self._me_error = None
             return self._me
 
+    def cached_account(self) -> str | None:
+        """Background sync must not probe Spotify to establish readiness."""
+        with self._me_lock:
+            return (self._me or {}).get("id")
+
     def forget_me(self) -> None:
         with self._me_lock:
             self._me = None

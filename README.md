@@ -321,6 +321,10 @@ quick sync six hours after the last successful sync, or on reopening if overdue.
 Tabs share a server-side guard. Cooldowns take priority; automatic checks never
 initiate a full rebuild. Manual sync remains available between checks outside cooldowns.
 Closing all tabs stops the timer. More than 50 plays between checks can leave gaps.
+Automatic sync requires a cached account and never sends a readiness probe. After
+connection, authorization or server failures it waits at least 15 minutes, or six
+hours if the automatic request itself failed. Longer retry instructions take priority.
+An automatic request that hits a rate limit stops immediately without retrying.
 
 Quick sync checks the latest 50 plays and reads new saves
 until it reaches a known save. With a cached account and one page of saves, that's two
