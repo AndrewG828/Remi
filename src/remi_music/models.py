@@ -76,6 +76,7 @@ class Facets:
     vocals: str | None = None  # "i" (instrumental), "f" or "m"
     acoustic: bool = False
     clean: bool = False
+    take: str | None = None  # "cover", "live", "remix" or "duet": only that kind of recording
     popularity: int = 0  # 1 = hits, -1 = deep cuts
     arc: str | None = None  # "build" or "fade"
     minutes: int | None = None  # playing time of the whole mix
@@ -89,6 +90,10 @@ class Facets:
     avoid_languages: list[str] = field(default_factory=list)
     words: list[str] = field(default_factory=list)  # content words nothing else explained
     like: list[str] = field(default_factory=list)  # artists to sound like, rather than play
+    sets: list[str] = field(default_factory=list)  # entries in resources/collections.tsv: "from Shrek"
+    like_sets: list[str] = field(default_factory=list)  # "like the Shrek soundtrack"
+    avoid_sets: list[str] = field(default_factory=list)
+    titled: list[str] = field(default_factory=list)  # "with moon in the title"
     shift: tuple[float, float, float] | None = None  # "but slower": energy, positivity, danceability
 
     def __bool__(self) -> bool:
@@ -133,3 +138,4 @@ class Candidate:
     score: float = 0.0
     artist_genres: tuple[str, ...] = ()
     reference_match: float = 0.0
+    fits: list[str] = field(default_factory=list)  # what about it answers the request, in plain words

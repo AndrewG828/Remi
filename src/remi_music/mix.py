@@ -6,20 +6,23 @@ import math
 import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 
 import httpx
 import numpy as np
 
 from . import vocab
+from .facets import schools
 from .match import WEIGHTS, Matcher, Request
 from .models import Candidate, Track, norm
 from .names import tokens
+from .songsets import ORIGINS, kind
 
 # Songs known only by their artist are estimates, so a described song wins a close call.
 _ESTIMATE = -0.6
 _TOP = 4000  # nobody asks for more, and the tail never fits
-_OTHER_TAKE = re.compile(r"\b(?:live|remix(?:ed)?|cover|tribute|demo|medley|karaoke|instrumental|sped up|"
+OTHER_TAKE = re.compile(r"\b(?:live|remix(?:ed)?|cover|tribute|demo|medley|karaoke|instrumental|sped up|"
                          r"slowed|reverb|acapella|a cappella|8d audio|nightcore|commentary|interlude|"
                          r"skit)\b", re.I)
 # Words any classical title may share with another piece.
@@ -90,29 +93,36 @@ class Pool:
         return False
 
 
-def pool(matcher: Matcher, r: Request, taste: Taste, extra: Iterable[Track] = (),
-         others: dict[str, float] | None = None) -> Pool:
-    """Score the atlas, and estimate songs it doesn't have from music close to them.
+@dataclass(frozen=True)
+class Found:
+    """A song looked up for the request. `part` says how its artist, unknown to the atlas, answers it."""
 
-    `others` are artists it doesn't have either, with how close each is to the request.
-    """
+    track: Track
+    part: str = ""  # "artist": close to one the request names. "genre": defines the style asked for.
+    fit: float = 0.0
+
+
+def pool(matcher: Matcher, r: Request, taste: Taste, extra: Iterable[Found] = (), n: int = 25) -> Pool:
+    """Score the atlas, and estimate songs it doesn't have from music close to them."""
     a = matcher.atlas
     parts, allowed, group = matcher.score(r, taste.affinity)
-    others = others or {}
-    names = [*matcher.artist_keys, *(norm(g.name) for g in r.guests), *(norm(x) for x in others)]
+    extra = list(extra)
+    others = list({norm(x.track.artist): x for x in extra if x.part}.items())
+    names = [*matcher.artist_keys, *(norm(g.name) for g in r.guests), *(name for name, _ in others)]
     where = {name: j for j, name in reversed(list(enumerate(names)))} | a.artist_index()
     seasonal = _seasonal(r)
     added: dict[str, tuple[Track, int]] = {}
-    for t in extra:
+    for t in (x.track for x in extra):
         j = where.get(norm(t.artist))
-        if (j is not None and t.key not in added and a.find(t) is None and not _OTHER_TAKE.search(t.name)
+        if (j is not None and t.key not in added and a.find(t) is None and not OTHER_TAKE.search(t.name)
                 and (seasonal or not vocab.SEASONAL.search(t.name))):
             added[t.key] = t, j
     rows = list(added.values())
     if not rows:
         return Pool(matcher, parts, allowed, group, a.owner, a.sound, a.pop, artists=names)
 
-    parts.setdefault("artist", np.zeros(len(a), dtype=np.float32))
+    for name in ("artist", "genre"):
+        parts.setdefault(name, np.zeros(len(a), dtype=np.float32))
     owner = np.array([j for _, j in rows])
     at = np.where(owner < len(a.artists), owner, 0)
     count = np.maximum(np.bincount(a.owner, minlength=len(a.artists)), 1)
@@ -126,20 +136,25 @@ def pool(matcher: Matcher, r: Request, taste: Taste, extra: Iterable[Track] = ()
     for j in {j for j in owner.tolist() if j >= len(a.artists)}:  # stands on the artists close to it
         k, guest = owner == j, j - len(a.artists)
         if guest < len(r.guests):
-            near, closeness = np.isin(a.owner, list(r.guests[guest].near)), 1.0
+            near, part, fit = np.isin(a.owner, list(r.guests[guest].near)), "artist", 1.0
         else:
-            near = parts["artist"] >= 0.3 * WEIGHTS["artist"]
-            closeness = list(others.values())[guest - len(r.guests)]
-        fits[k] = not near.any() or allowed[near].mean() >= 0.5
+            other = others[guest - len(r.guests)][1]
+            part, fit = other.part, other.fit
+            near = parts[part] >= max(0.3 * WEIGHTS[part], 0.8 * float(parts[part].max()))
+        fits[k] = not near.any() or allowed[near].mean() >= 0.5 or part == "genre"
         for name, x in parts.items():
             estimate[name][k] = x[near].mean() if near.any() else 0.0
-        estimate["artist"][k] = closeness * WEIGHTS["artist"]
+        estimate[part][k] = fit * WEIGHTS[part]
         sound[k] = a.sound[near].mean(axis=0) if near.any() else 5.0
     pop = np.array([min(1.0, (t.listeners or 0) / 1e6) for t, _ in rows])
     estimate["certainty"] = np.full(len(rows), _ESTIMATE)
     estimate["popularity"] = estimate["popularity"] + matcher.popularity(r) * (pop - average(a.pop))
-    return Pool(matcher, {k: np.concatenate([parts[k], estimate[k]]) for k in parts},
-                np.concatenate([allowed, fits]),
+    allowed = np.concatenate([allowed, fits])
+    if any(x.part == "genre" for x in extra):  # with its own artists found, a niche style needs no filling in
+        fit = np.concatenate([parts["genre"], estimate["genre"]]) >= 0.7 * WEIGHTS["genre"]
+        if (allowed & fit).sum() >= 2 * n:
+            allowed &= fit
+    return Pool(matcher, {k: np.concatenate([parts[k], estimate[k]]) for k in parts}, allowed,
                 np.concatenate([group, np.zeros(len(rows), dtype=int)]), np.concatenate([a.owner, owner]),
                 np.concatenate([a.sound, sound]), np.concatenate([a.pop, pop]), [t for t, _ in rows], names)
 
@@ -149,24 +164,24 @@ def _seasonal(r: Request) -> bool:
 
 
 def build(matcher: Matcher, r: Request, n: int, discovery: float = 1.0, taste: Taste | None = None, *,
-          catalog=None, pinned: Iterable[Track] = (),
-          exclude: Iterable[str] = ()) -> list[Candidate]:
+          catalog=None, pinned: Iterable[Track] = (), exclude: Iterable[str] = (),
+          loose: bool = False) -> list[Candidate]:
     """The final ordered mix. Returns fewer than `n` songs rather than padding with bad ones.
 
     `catalog` is only asked about artists in the request, when the atlas has too few songs by them
-    or too few artists like them.
+    or too few artists like them. `loose` gives a shortlist to choose from: best first, more per artist.
     """
     if n <= 0:
         return []
     taste = taste or Taste()
-    extra = [t for t in taste.songs if t.key]
-    songs = pool(matcher, r, taste, extra)
-    found = catalog is not None and [*_more_by(songs, r, n, catalog), *_more_like(songs, r, n, catalog)]
-    if found:
-        others = {t.artist: closeness for t, closeness in found if closeness}
-        songs = pool(matcher, r, taste, [*extra, *(t for t, _ in found)], others)
+    extra = [Found(t) for t in taste.songs if t.key]
+    songs = pool(matcher, r, taste, extra, n)
+    if catalog is not None:
+        found = [x for look in (_more_by, _more_like, _more_of_style) for x in look(songs, r, n, catalog)]
+        if found:
+            songs = pool(matcher, r, taste, [*extra, *found], n)
     picks = _pick(songs, r, n, discovery, taste, list(pinned), set(exclude))
-    return [songs.candidate(i) for i in _order(songs, picks, r)]
+    return [songs.candidate(i) for i in (picks if loose else _order(songs, picks, r))]
 
 
 def _ask(lookup: Callable[..., list], *args, **options) -> list:
@@ -177,23 +192,31 @@ def _ask(lookup: Callable[..., list], *args, **options) -> list:
         return []
 
 
-def _more_by(songs: Pool, r: Request, n: int, catalog) -> list[tuple[Track, float]]:
+def _songs_by(catalog, artists: list[tuple[str, int | None]], r: Request) -> list[list[Track]]:
+    """Each artist's best-known songs, a few artists at a time. The client keeps to the catalog's pace."""
+    def look(artist: tuple[str, int | None]) -> list[Track]:
+        rows = _ask(catalog.artist_songs, *artist, clean=r.facets.clean, seasonal=_seasonal(r))
+        return [replace(t, artist=artist[0]) for t in rows]
+
+    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="remi-catalog") as workers:
+        return list(workers.map(look, artists))
+
+
+def _more_by(songs: Pool, r: Request, n: int, catalog) -> list[Found]:
     """Songs by the artists a request names, when the atlas has too few that fit."""
     atlas = songs.matcher.atlas
     own = [*r.artists, *range(len(atlas.artists), len(atlas.artists) + len(r.guests))]
     if not own or not hasattr(catalog, "artist_songs"):
         return []
-    have, found = Counter(songs.owner[songs.allowed].tolist()), []
+    have = Counter(songs.owner[songs.allowed].tolist())
+    wanted: list[tuple[str, int | None]] = []
     for j in [j for j in own if have[j] < math.ceil(1.5 * n / len(own))][:5]:
         known = atlas.artists[j] if j < len(atlas.artists) else None
-        name = known.name if known else r.guests[j - len(atlas.artists)].name
-        rows = _ask(catalog.artist_songs, name, known.id if known else None, clean=r.facets.clean,
-                    seasonal=_seasonal(r))
-        found += [(replace(t, artist=name), 0.0) for t in rows]
-    return found
+        wanted.append((known.name, known.id) if known else (r.guests[j - len(atlas.artists)].name, None))
+    return [Found(t) for rows in _songs_by(catalog, wanted, r) for t in rows]
 
 
-def _more_like(songs: Pool, r: Request, n: int, catalog) -> list[tuple[Track, float]]:
+def _more_like(songs: Pool, r: Request, n: int, catalog) -> list[Found]:
     """Songs by artists related to the ones a request compares to, when the atlas knows too few of them."""
     atlas = songs.matcher.atlas
     compared = [atlas.artists[j].name for j in r.like] + [g.name for g in r.guests if g.like]
@@ -209,8 +232,25 @@ def _more_like(songs: Pool, r: Request, n: int, catalog) -> list[tuple[Track, fl
             if songs.matcher.names.find(other) is None:
                 related.setdefault(other, (key, 0.95 - 0.025 * rank))
     nearest = sorted(related.items(), key=lambda x: -x[1][1])[:min(n, 12)]
-    return [(replace(t, artist=name), closeness) for name, (key, closeness) in nearest
-            for t in _ask(catalog.artist_songs, name, key, clean=r.facets.clean, seasonal=_seasonal(r))[:10]]
+    rows = _songs_by(catalog, [(name, key) for name, (key, _) in nearest], r)
+    return [Found(t, "artist", closeness) for (_, (_, closeness)), songs in zip(nearest, rows, strict=True)
+            for t in songs[:10]]
+
+
+def _more_of_style(songs: Pool, r: Request, n: int, catalog) -> list[Found]:
+    """Songs by the artists who define a niche style, when the atlas has too few of them."""
+    styles = [schools()[ask.style] for ask in r.facets.asks if ask.style]
+    if not styles or not hasattr(catalog, "artist_songs"):
+        return []
+    strong = songs.allowed & (songs.parts["genre"] >= 0.7 * WEIGHTS["genre"])
+    if len(set(songs.owner[strong].tolist())) >= max(n, 15):
+        return []
+    find, found = songs.matcher.names.find, []
+    for school in styles:
+        missing = [(name, None) for name in school.artists if find(name) is None][:min(n, 12)]
+        for rank, rows in enumerate(_songs_by(catalog, missing, r)):
+            found += [Found(t, "genre", 1.0 - 0.02 * rank) for t in rows[:8]]
+    return found
 
 
 def _pick(songs: Pool, r: Request, n: int, discovery: float, taste: Taste, pinned: list[Track],
@@ -229,6 +269,8 @@ def _pick(songs: Pool, r: Request, n: int, discovery: float, taste: Taste, pinne
     near = like | {int(a.owner[i]) for i in r.songs}
     cap_near = max(1, round(n * (0.25 if like else 0.1)))
     share = math.ceil(n * (1.0 if only else 0.7) / len(own)) if own else 0
+    # One artist may be most of a soundtrack.
+    works = {i for s in r.facets.sets if kind(s) in ORIGINS for i in songs.matcher.listed(s).tolist()}
     halves = int(songs.group.max()) + 1
     room = Counter({g: math.ceil(n / halves) for g in range(halves)})
     seen, used = {t.key for t in pinned}, Counter(norm(t.artist) for t in pinned)
@@ -248,7 +290,9 @@ def _pick(songs: Pool, r: Request, n: int, discovery: float, taste: Taste, pinne
             if len(picks) >= n:
                 return
             j, key = int(songs.owner[i]), songs.key(i)
-            if key in seen or used[songs.artists[j]] >= limit(j) or strict and room[int(songs.group[i])] <= 0:
+            if key in seen or strict and room[int(songs.group[i])] <= 0:
+                continue
+            if used[songs.artists[j]] >= limit(j) and i not in works:
                 continue
             if (key in exclude) != again:
                 continue
@@ -291,7 +335,7 @@ def _order(songs: Pool, picks: list[int], r: Request) -> list[int]:
     sound, owner, total = songs.sound, songs.owner, songs.total
     if arc := r.facets.arc:
         rising = sorted(picks, key=lambda i: (sound[i, 0], sound[i, 2]), reverse=arc == "fade")
-        return _separate(owner, rising)
+        return separate(owner, rising)
     low, spread = float(total[picks].min()), max(1e-6, float(np.ptp(total[picks])))
 
     def opening(i: int) -> float:
@@ -312,10 +356,10 @@ def _order(songs: Pool, picks: list[int], r: Request) -> list[int]:
         best = min(left, key=cost)
         left.remove(best)
         order.append(best)
-    return _separate(owner, order)
+    return separate(owner, order)
 
 
-def _separate(owner: np.ndarray, order: list[int]) -> list[int]:
+def separate(owner: Sequence, order: list[int]) -> list[int]:
     """No artist twice in a row when another order is possible."""
     def repeats(rows: list[int]) -> int:
         return sum(owner[x] == owner[y] for x, y in zip(rows, rows[1:], strict=False))

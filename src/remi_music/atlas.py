@@ -1,8 +1,9 @@
 """Song facts that ship with Remi: what a recording sounds like and when you'd play it.
 
 `resources/atlas.tsv` is plain text with one song per line, so a wrong label is a one-line fix.
-Rows combine public Deezer metadata with labels from `vocab.py`. They contain no Spotify
-data and nothing about any listener.
+Rows combine public Deezer metadata with labels from `vocab.py`. `resources/listening.tsv` adds
+what the titles of public Deezer playlists say about the same songs. Neither contains Spotify
+data or anything about a listener. See docs/atlas.md.
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ def _codes(text: str, table: dict[str, int], width: int, pad: int) -> list[int]:
 class Atlas:
     """Column arrays over the songs, plus lookups by catalog id, song key and artist name."""
 
-    def __init__(self, lines: Iterable[str]):
+    def __init__(self, lines: Iterable[str], listening: Iterable[str] = ()):
         genre = {g: i for i, g in enumerate(vocab.GENRES)}
         self.artists: list[Artist] = []
         self.titles: list[str] = []
@@ -122,6 +123,26 @@ class Atlas:
         starts = np.searchsorted(self.owner[order], np.arange(len(self.artists) + 1))
         self._songs = [order[starts[j]:starts[j + 1]] for j in range(len(self.artists))]
         self.artist_genres = self._artist_genres(genre)
+        self._listen(listening)
+
+    def _listen(self, lines: Iterable[str]) -> None:
+        """How strongly playlists tie each song to each cue, and which artists share playlists."""
+        self.cues: dict[str, int] = {}  # cue -> column of `listening`
+        self.listening = np.zeros((len(self), 0), dtype=np.uint8)  # 0 to 9
+        self.together: dict[int, tuple[np.ndarray, np.ndarray]] = {}  # artist -> (artists, closeness)
+        for line in lines:
+            key, _, value = line.rstrip("\n").partition("\t")
+            if key == "cues":
+                self.cues = {c: k for k, c in enumerate(value.split(","))}
+                self.listening = np.zeros((len(self), len(self.cues)), dtype=np.uint8)
+            elif key.startswith("@"):
+                pairs = (p.split("=") for p in value.split(","))
+                known = [(self._artist_id[int(a)], int(x)) for a, x in pairs if int(a) in self._artist_id]
+                if known and (j := self._artist_id.get(int(key[1:]))) is not None:
+                    self.together[j] = (np.array([a for a, _ in known]),
+                                        np.array([x for _, x in known], dtype=np.float32) / 9)
+            elif key.isdigit() and (i := self._id.get(int(key))) is not None:
+                self.listening[i] = np.frombuffer(value.encode(), dtype=np.uint8) - ord("0")
 
     def __len__(self) -> int:
         return len(self.ids)
@@ -182,7 +203,8 @@ class Atlas:
 
     # ---- fit to a request, each in [0, 1] ----------------------------------
     @staticmethod
-    def _wanted(genres: Iterable[str]) -> np.ndarray:
+    def wanted(genres: Iterable[str]) -> np.ndarray:
+        """How close every genre is to the nearest of these."""
         best = np.zeros(len(vocab.GENRES) + 1, dtype=np.float32)
         for g in genres:
             near = np.array(vocab.SIMILARITY[vocab.genre_index(g)], dtype=np.float32)
@@ -191,17 +213,26 @@ class Atlas:
 
     def genre_fit(self, wanted: Iterable[str]) -> np.ndarray:
         """Best match between any requested genre and a song's labels."""
-        return (self._wanted(wanted)[self.genres] * GENRE_WEIGHTS).max(axis=1)
+        return (self.wanted(wanted)[self.genres] * GENRE_WEIGHTS).max(axis=1)
 
     def artist_fit(self, wanted: Iterable[str]) -> np.ndarray:
         """How much of each artist's work is in the requested genres. One entry per artist."""
-        return self.artist_genres @ self._wanted(wanted)
+        return self.artist_genres @ self.wanted(wanted)
 
     def mood_fit(self, weights: dict[str, float]) -> np.ndarray:
         return self._label_fit(self.moods, MOOD_WEIGHTS, _MOOD, weights)
 
     def scene_fit(self, weights: dict[str, float]) -> np.ndarray:
         return self._label_fit(self.scenes, SCENE_WEIGHTS, _SCENE, weights)
+
+    def crowd_fit(self, weights: dict[str, float]) -> np.ndarray:
+        """How strongly listeners' playlists tie a song to these moods and settings, on average."""
+        fit, total = np.zeros(len(self), dtype=np.float32), 0.0
+        for cue, weight in weights.items():
+            if (k := self.cues.get(cue)) is not None:
+                fit += weight / 9 * self.listening[:, k]
+                total += weight
+        return fit / total if total else fit
 
     def subject_fit(self, wanted: np.ndarray) -> np.ndarray:
         """How well what a song is about matches a weight per entry of `subjects`."""
@@ -229,8 +260,10 @@ class Atlas:
 @lru_cache(maxsize=1)
 def load_atlas() -> Atlas | None:
     """The bundled atlas, or None in a build without it."""
-    path = files("remi_music") / "resources" / "atlas.tsv"
-    if not path.is_file():
+    tables = files("remi_music") / "resources"
+    songs, listening = tables / "atlas.tsv", tables / "listening.tsv"
+    if not songs.is_file():
         return None
-    with path.open(encoding="utf-8") as lines:
-        return Atlas(lines)
+    with songs.open(encoding="utf-8") as lines:
+        heard = listening.read_text(encoding="utf-8").splitlines() if listening.is_file() else ()
+        return Atlas(lines, heard)

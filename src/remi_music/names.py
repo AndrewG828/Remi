@@ -43,6 +43,7 @@ class Mention:
     title: str = ""  # set when a specific song was meant
     song: int | None = None  # index into the atlas's songs
     like: bool = False  # "like X" asks for similar music, "X for a run" asks for X
+    collection: str = ""  # set instead of an artist when a film, producer or instrument was meant
 
 
 def fold(text: str) -> tuple[str, list[int]]:
@@ -64,10 +65,14 @@ def tokens(text: str) -> tuple[str, ...]:
 
 
 class Names:
-    """Lookup tables over an atlas. Build once and reuse."""
+    """Lookup tables over an atlas. Build once and reuse.
 
-    def __init__(self, atlas: Atlas):
+    `ordinary` says whether words describe music, so "party rap by X" isn't taken for a song title.
+    """
+
+    def __init__(self, atlas: Atlas, ordinary: Callable[[str], bool] | None = None):
         self.atlas = atlas
+        self.ordinary = ordinary
         self.names: dict[tuple[str, ...], tuple[int, bool]] = {}  # tokens -> (artist, also an everyday word)
         ranked = sorted(range(len(atlas.artists)), key=lambda j: -atlas.artists[j].fans)
         for j in ranked:
@@ -201,14 +206,20 @@ class Names:
                 return Mention(start, hi, name, artist, self.atlas.titles[song], song)
         left = prompt[:by.start()]
         quote = re.search(r"[\"“']([^\"“”]+)[\"”']$", left)
-        cues = [m.end() for m in re.finditer(_CUE.pattern.replace("$", ""), left, re.I)]
-        start = quote.start() if quote else max(cues, default=None)
-        if start is None:
-            generic = re.search(r"\b(?:songs?|tracks?|music|stuff|anything|something|nothing|ones?|hits|albums?|bangers|ballads|classics|cuts?)$", left, re.I)
-            start = None if generic or len(left.split()) > 8 else 0
+        if quote:
+            start = quote.start()
+        elif re.search(r"\b(?:songs?|tracks?|music|stuff|anything|something|nothing|ones?|hits|albums?|bangers|ballads|classics|cuts?|"
+                       r"some|more|most(?:ly)?|few|all|only|just|lots|plenty)$", left, re.I):
+            start = None  # "love songs, nothing by X"
+        else:  # a title nobody here knows starts after the last comma or comparison
+            clause = max((m.end() for m in re.finditer(r"[,;:.!?\n]\s*", left)), default=0)
+            cues = [clause + m.end() for m in re.finditer(_CUE.pattern.replace("$", ""), left[clause:], re.I)]
+            start = max(cues, default=clause if len(left[clause:].split()) <= 8 else None)
         title = left[start:].strip(" \"'“”‘’") if start is not None else ""
         if not title or re.fullmatch(r"(?:any|some|more|the|a|an|other)?\s*(?:songs?|tracks?|music|stuff|anything|something|nothing|ones?|hits|albums?)", title, re.I):
             return Mention(lo, hi, name, artist)
+        if not quote and self.ordinary and self.ordinary(title) and title[1:] == title[1:].lower():
+            return Mention(lo, hi, name, artist, like=bool(_LIKE.search(prompt[:start])))  # "party rap by X"
         return Mention(start, hi, name, artist, title)
 
     def _titles_alone(self, prompt: str, mentions: list[Mention]) -> list[Mention]:

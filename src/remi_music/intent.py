@@ -46,10 +46,10 @@ class LLMIntentParser:
         })
         resp.raise_for_status()
         content = resp.json()["choices"][0]["message"]["content"]
-        return intent_from_dict(_extract_json(content), prompt)
+        return intent_from_dict(extract_json(content), prompt)
 
 
-def _extract_json(text: str) -> dict:
+def extract_json(text: str) -> dict:
     try:
         return json.loads(text)
     except json.JSONDecodeError:

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
@@ -51,7 +51,7 @@ def _stem(word: str) -> str:
     return word[:-1] if word.endswith("e") else word
 
 
-def _shape(words: Iterable[str]) -> tuple[str, ...]:
+def shape(words: Iterable[str]) -> tuple[str, ...]:
     return tuple(_stem(w) for w in words if w not in _SKIP)
 
 
@@ -90,8 +90,8 @@ class Style:
 
 @lru_cache(maxsize=1)
 def styles() -> dict[tuple[str, ...], Style]:
-    table = {_shape(_words(name)): Style(tuple(labels.split(","))) for name, labels in _rows("styles.tsv")}
-    table.update((_shape(_words(name)), Style(s.labels, s.name)) for name, s in schools().items())
+    table = {shape(_words(name)): Style(tuple(labels.split(","))) for name, labels in _rows("styles.tsv")}
+    table.update((shape(_words(name)), Style(s.labels, s.name)) for name, s in schools().items())
     return table
 
 
@@ -107,10 +107,10 @@ def phrases() -> dict[tuple[str, ...], Phrase]:
     table = {}
     for name, cues, energy, about in _rows("phrases.tsv"):
         span = tuple(map(float, energy.split("-"))) if energy else None
-        table[_shape(_words(name))] = Phrase(tuple(cues.split(",")), span, tuple(about.split(",")) if about else ())
+        table[shape(_words(name))] = Phrase(tuple(cues.split(",")), span, tuple(about.split(",")) if about else ())
     for name, tag in [*((c, c) for c in vocab.CUES), *vocab.CUE_ALIASES.items(), *MOOD_LEXICON.items()]:
         if cue := vocab.cue_label(tag):
-            table.setdefault(_shape(_words(name)), Phrase((cue,)))
+            table.setdefault(shape(_words(name)), Phrase((cue,)))
     return table
 
 
@@ -129,8 +129,12 @@ def _topic_names() -> dict[tuple[str, ...], str]:
     table = {}
     for names, _ in _rows("topics.tsv"):
         for name in names.split("|"):
-            table.setdefault(_shape(_words(name)), names.split("|")[0])
+            table.setdefault(shape(_words(name)), names.split("|")[0])
     return table
+
+
+_SONG = "song"
+_SONGS = frozenset("song songs anthem anthems track tracks tune tunes ballad ballads bangers playlist mix theme themed".split())
 
 
 def _match(text: str, table: dict, longest: int = 5) -> tuple[list[tuple[int, int, object]], list[str]]:
@@ -142,7 +146,7 @@ def _match(text: str, table: dict, longest: int = 5) -> tuple[list[tuple[int, in
             # Start and end on a content word, so blanking doesn't eat a neighbor's determiner.
             if words[i] in _SKIP or words[i + n - 1] in _SKIP:
                 continue
-            if (hit := table.get(_shape(words[i:i + n]))) is not None:
+            if (hit := table.get(shape(words[i:i + n]))) is not None:
                 found.append((i, n, hit))
                 words[i:i + n] = [_GAP] * n
                 i += n - 1
@@ -202,10 +206,10 @@ _GENERATION = re.compile(r"\b(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5t
 _GENERATIONS = ((1996, 2004), (2004, 2012), (2012, 2018), (2018, 2023), (2023, 2099))
 _ORDINALS = "first 1st second 2nd third 3rd fourth 4th fifth 5th".split()
 _IN_YEAR = re.compile(rf"\b(?:from|of|in|circa|released in)\s+{_YEAR}\b|\b{_YEAR}(?=\s+(?:{_MUSIC}|era|summer|vibes?)\b)", re.I)
-_NEW = re.compile(r"\b(?:brand new|new releases?|newly released|latest|just (?:came out|released)|this year'?s?|recent(?:ly released)?|current hits?)\b", re.I)
+_NEW = re.compile(r"\b(?:brand new|newest|new releases?|newly released|latest|just (?:came out|released)|this year'?s?|recent(?:ly released)?|current hits?)\b", re.I)
 _NEW_STYLE = re.compile(r"\bnew\b(?! (?:wave|age|york|orleans|jack|metal|years?|school|to me|music))", re.I)
 _MODERN = re.compile(r"\b(?:modern|contemporary|present day|today'?s|new school|newer)\b(?! (?:country|jazz|classical|christian|worship|composers?))", re.I)
-_OLD = re.compile(r"\bold[\s-]?school\b", re.I)
+_OLD = re.compile(rf"\bold[\s-]?school\b|\bold(?:er)?\s+(?:(?!men|man|people|friends?|town|flames?|money|soul)[\w&-]+\s+){{0,2}}?{_MUSIC}\b", re.I)
 _OLDIES = re.compile(r"\b(?:oldies|golden oldies)\b", re.I)
 _Y2K = re.compile(r"\b(?:y2k|turn of the (?:millennium|century))\b", re.I)
 _THROWBACK = re.compile(r"\bthrowbacks?\b", re.I)
@@ -309,9 +313,15 @@ _NO_VOCALS = re.compile(r"\binstrumentals?\b(?: (?:only|music|versions?))?|\b(?:
                         r"singers?|voices?)(?: at all)?\b|\bwordless\b|\bno one singing\b", re.I)
 _ACOUSTIC = re.compile(r"\b(?:acoustic|unplugged|stripped[\s-]?(?:down|back)|campfire guitar)\b", re.I)
 _FEMALE = re.compile(r"\b(?:female|women|woman|girl|lady|ladies|female[\s-]fronted|women[\s-]led|female[\s-]led)[\s-]+(?:singers?|vocals?|vocalists?|"
-                     r"artists?|rappers?|voices?|led|fronted|groups?|bands?|only|songwriters?|mcs?|djs?|country)\b|\bby (?:women|girls|female)\b|"
-                     r"\b(?:pop|rock|rap|country) girl(?:s|ies)\b|\b(?:women|girls) (?:who|that|in|of)\b|\bqueens of\b|\bfemcees?\b|\briot gr+l\b", re.I)
-_MALE = re.compile(r"\b(?:male|men|boy|guy)[\s-]+(?:singers?|vocals?|vocalists?|artists?|rappers?|voices?|groups?|bands?|only)\b|\bboybands?\b|\bby men\b", re.I)
+                     r"artists?|rappers?|voices?|led|fronted|groups?|bands?|only|songwriters?|mcs?|djs?|country)\b|\b(?:by|only|just|all|mostly|more) (?:women|girls|ladies|female)\b|"
+                     r"\b(?:pop|rock|rap|country) girl(?:s|ies)\b|\b(?:women|girls) (?:who|that|in|of)\b|\bqueens of\b|\bfemcees?\b|\briot gr+l\b|"
+                     r"\b(?:all[\s-])?(?:female|women|girl)[\s-]+(?:\w[\w&-]*\s+){1,2}?(?:singers?|vocalists?|artists?|rappers?|groups?|bands?|songwriters?|mcs?|djs?)\b", re.I)
+_MALE = re.compile(r"\b(?:male|men|boy|guy)[\s-]+(?:singers?|vocals?|vocalists?|artists?|rappers?|voices?|groups?|bands?|only)\b|\bboybands?\b|\b(?:by|only|just|all) (?:men|guys|males?)\b|"
+                   r"\b(?:all[\s-])?male[\s-]+(?:\w[\w&-]*\s+){1,2}?(?:singers?|vocalists?|artists?|rappers?|groups?|bands?|songwriters?|mcs?|djs?)\b", re.I)
+_TAKES = {"duet": re.compile(r"\b(?:duets?|collabs?|collaborations?)\b", re.I),
+          "cover": re.compile(r"\b(?:covers?(?= (?:of|songs?|versions?|playlist|mix|only)\b)|(?<!album )(?<!record )(?<!under )(?<!the )covers|cover (?:songs?|versions?))\b", re.I),
+          "live": re.compile(r"\blive (?:versions?|recordings?|albums?|performances?|takes?|cuts?|concert recordings?)\b|\brecorded live\b", re.I),
+          "remix": re.compile(r"\bremix(?:es|ed)?\b", re.I)}
 _CLEAN = re.compile(
     r"\bclean (?:lyrics|versions?|songs?|music|only|rap|hip|pop|edits?)\b|\b(?:no|without|zero|minus|nothing) (?:any )?(?:swear\w*|curs\w*|cuss\w*|"
     r"profanity|explicit\w*|bad words|f[\s-]bombs|dirty|inappropriate)(?: \w+)?|\bnothing explicit\b|\b(?:kid|family|child|school|office|church|work)[\s-]"
@@ -320,8 +330,10 @@ _CLEAN = re.compile(
     r"grandma|grandpa|niece|nephew|daughter|son|baby|little (?:brother|sister|ones|cousins)|abuela|sunday school)(?:'?s'?)?\b", re.I)
 _SWEARING = re.compile(r"\b(?:no|without|zero|nothing)\s+(?:any\s+)?(?:swear\w*|curs\w*|cuss\w*|profanity|explicit\w*|bad words)", re.I)
 _HITS = re.compile(r"\b(?:biggest|greatest|top|popular|famous|well[\s-]known|mainstream|iconic|number one|#1|radio)\s+(?:\w+\s+){0,2}(?:hits?|songs?|tracks?|bangers?|anthems?)\b|"
-                   r"\bhits\b|\bcrowd[\s-]?pleas\w+\b|\beveryone (?:knows|will know|can sing)\b|\bboth know\b|\bsongs? (?:we|people) all know\b|\bclassics\b", re.I)
-_DEEP = re.compile(r"\bdeep cuts?\b|\bunderground\b|\bhidden gems?\b|\bobscure\b|\bles(?:s|ser)[\s-]?known\b|\bb[\s-]sides?\b|\bunderrated\b|\boverlooked\b|"
+                   r"\bhits\b|\bcrowd[\s-]?pleas\w+\b|\beveryone (?:knows|will know|can sing)\b|\bboth know\b|\bsongs? (?:we|people) all know\b|\bclassics\b|"
+                   r"\bmore (?:popular|famous|mainstream|recogni[sz]able|well[\s-]known)\b|\bbigger (?:songs|names)\b|\bbetter[\s-]known\b", re.I)
+_VIRAL = re.compile(r"\b(?:tik[\s-]?tok|(?:going |went |gone )?viral|trending|reels)\b(?! (?:shoegaze|pop punk|rap))", re.I)
+_DEEP = re.compile(r"\bdeep(?:er)? cuts?\b|\bmore (?:obscure|underground|niche)\b|\bunderground\b|\bhidden gems?\b|\bobscure\b|\bles(?:s|ser)[\s-]?known\b|\bb[\s-]sides?\b|\bunderrated\b|\boverlooked\b|"
                    r"\bless (?:popular|mainstream|obvious)\b|\b(?:not|nothing|no|skip the|avoid the)\s+(?:too\s+|so\s+)?(?:mainstream|obvious(?: \w+)?|popular|overplayed(?: \w+)?|hits|radio hits|big hits)\b", re.I)
 _MINUTES = re.compile(r"\b(?P<n>\d+(?:\.\d+)?|half an|half|an|a|one|two|three|four|five|six|couple(?: of)?)[\s-]*(?P<unit>hours?|hrs?|minutes?|mins?)\b"
                       r"(?P<half> and a half)?", re.I)
@@ -334,7 +346,8 @@ _BUILD = re.compile(r"\b(?:start|begin)\w*\s+(?:off\s+|out\s+)?(?:\w+\s+){0,2}?(
                     r"\bgradually (?:faster|louder|more)\b", re.I)
 _FADE = re.compile(r"\b(?:start|begin)\w*\s+(?:off\s+|out\s+)?(?:\w+\s+){0,2}?(?:hyped?|fast|loud|high|upbeat|energetic|strong|big)\b|\b(?:then|and|slowly|gradually)\s+(?:slowly\s+|gradually\s+)?"
                    r"(?:wind|calm|slow|cool|mellow)\w*\s+(?:down|out)\b|\bgets?\s+(?:slower|calmer|softer|quieter|sleepier)\b|\bend(?:s|ing)?\s+(?:slow|soft|calm|quiet|mellow)\w*\b", re.I)
-_ABOUT = re.compile(rf"\b(?:{_MUSIC}|lyrics|stuff|something|anything|ones?|rap|pop|country|folk|lullabies)\s+(?:that(?:'?s| are| is)\s+)?(?:all\s+|mostly\s+|only\s+)?about\s+"
+_ABOUT = re.compile(rf"\b(?:{_MUSIC}|lyrics|stuff|something|anything|ones?|rap|pop|country|folk|lullabies)\s+(?:that(?:'?s| are| is)?\s+(?:talk(?:s|ing)?\s+|sing(?:s|ing)?\s+)?)?"
+                    r"(?:all\s+|mostly\s+|only\s+)?about\s+"
                     r"([^,.;:!?\n]+?)(?=[,.;:!?\n]|\s+(?:but|for|while|when|with|that|to (?:play|listen|help))\b|$)", re.I)
 _CLAUSE_END = re.compile(r"[,.;:!?\n]|\bbut\b|\bjust\b|\bonly\b|\binstead\b|\bplease\b|\band (?:lots|plenty|keep|make|mostly)\b|(?<!\bno )(?:\band )?\bmore\b(?! than)", re.I)
 _NOT_NEGATIVE = re.compile(r"\btrying (?:so hard )?not to(?: \w+){1,2}\b|\bnothing but\b|\bno (?:one|idea|matter|worries|problem|reason)\b|\bcan(?:'?t|not) (?:\w+)\b|\b(?:less|not) (?:boring|alone|lonely|awkward|painful)\b|"
@@ -357,6 +370,7 @@ _MORE_OF = {"jazzier": "jazz", "folkier": "folk", "poppier": "pop", "rockier": "
             "twangier": "country", "grungier": "grunge", "cozier": "cozy", "grittier": "gritty", "trippier": "trippy", "catchier": "catchy",
             "bouncier": "bouncy", "weirder": "weird", "spookier": "spooky"}
 _DEGREE = re.compile(r"\b(?:(?:a (?:little |tiny )?(?:bit|lot|touch|tad)|slightly|somewhat|much|way|even|far)\s+)?(?:more\s+(?P<more>[a-z]+)|(?P<er>[a-z]{2,}er))\b", re.I)
+_MOST = re.compile(r"\b(?!latest\b)[a-z]{2,}est\b", re.I)
 
 STOP = frozenset("""a an the and or of for to in on at by with from into it its is are was be i im me my mine we our you your they them he she
 this that these those there here what when while where which who how so too very really just only all any some more most much many
@@ -364,8 +378,10 @@ something anything everything stuff kind type sort music song songs track tracks
 sounding feel feeling feels like similar want need give play get got make making made put getting going go up down out over back
 until before after then but also have has had can could will would before anyone else around about through today lately year years day days time
 times things thing good great best nice really little bit kinda sorta please find show help know both same half together between while were ill ive
-energy style friendly appropriate lots without everyone someone somebody nobody everybody people again still even maybe actually literally mixed
-mashup next new old long short whole full end start start starting""".split())
+energy style friendly appropriate killer sick iconic amazing awesome cool beautiful perfect favorite favourite underrated classic classics hits
+early late sitting staying being trying should lots without everyone someone somebody nobody everybody people again still even maybe actually literally mixed
+mashup next new old long short whole full end start starting instead slowly bigger longer shorter older newer women men girls guys ladies
+female male switch change""".split()) | LANGUAGES.keys()
 
 
 _FUSE = re.compile(r"\b(?:meets?|(?:mixed|fused|blended|crossed|combined|infused) with|fusion|crossover|cross between|blend of|mash[\s-]?up)\b", re.I)
@@ -381,6 +397,7 @@ def read(prompt: str, mentions: Sequence[Mention] = ()) -> tuple[Facets, set[int
 
     # Limits are often phrased as negations ("nothing newer than 1985"), so read them first.
     lo, hi, text = _limits(text)
+    viral = None
     for m in _IN_LANGUAGE.finditer(text):
         code = LANGUAGES[next(filter(None, (m["a"], m["b"], m["c"], m["d"], m["e"]))).lower()]
         (f.avoid_languages if m["neg"] else f.languages).append(code)
@@ -392,15 +409,21 @@ def read(prompt: str, mentions: Sequence[Mention] = ()) -> tuple[Facets, set[int
     elif _MALE.search(text):
         f.vocals = "m"
     f.acoustic = bool(_ACOUSTIC.search(text))
+    for take, pattern in _TAKES.items():
+        if m := pattern.search(text):
+            if not re.search(r"\b(?:no|not|without|skip|avoid|hate|minus)\s+(?:\w+\s+)?$", text[:m.start()], re.I):
+                f.take, text = take, pattern.sub(f" {_GAP} ", text)
+            break
     if _CLEAN.search(text):
         f.clean = True
         text = re.sub(r"\bclean (?=lyrics|versions?|songs?|music|only|rap|hip|pop|edits?)", " ", _SWEARING.sub(f" {_GAP} ", text), flags=re.I)
     if _DEEP.search(text):
         f.popularity, text = -1, _DEEP.sub(f" {_GAP} ", text)
-    elif _HITS.search(text):
+    elif _HITS.search(text) or _VIRAL.search(text):
         f.popularity = 1
-    text = _measures(f, text)
-
+        if _VIRAL.search(text):  # songs of any age go viral, but most are recent
+            text, viral = _VIRAL.sub(f" {_GAP} ", text), (2016, _ANY[1])
+    text = _superlatives(_measures(f, text))
     text = _degrees(f, text, any(m.like or m.title for m in mentions))
     # What to leave out runs from a negation to the end of its clause.
     text = _NOT_NEGATIVE.sub(f" {_GAP} ", text)
@@ -416,10 +439,13 @@ def read(prompt: str, mentions: Sequence[Mention] = ()) -> tuple[Facets, set[int
         start = stop
     text = f" {_GAP} ".join([*positive, text[start:]])
 
+    for k, m in enumerate(mentions):
+        if m.collection:
+            (f.avoid_sets if k in skipped else f.like_sets if m.like else f.sets).append(m.collection)
     if m := _ABOUT.search(text):
-        found, f.about = _subjects(m[1])
-        f.topics = dict.fromkeys(found, 1.0)
+        f.topics, f.about = _subjects(m[1])
     text = _asks(f, text, lo, hi)
+    f.era = f.era or viral
     if not f.languages and not f.avoid_languages and len(f.genres) == 1:
         f.languages = [_STYLE_LANGUAGE[g] for g in f.genres if g in _STYLE_LANGUAGE]
     if _BALLADS.search(text) and not {"k-pop ballads", "latin ballad", "slow jams"} & set(f.genres):
@@ -429,10 +455,51 @@ def read(prompt: str, mentions: Sequence[Mention] = ()) -> tuple[Facets, set[int
     return f, skipped
 
 
-def _plain(word: str) -> str | None:
-    """"Sadder", "heavier" and "gentler" to the word they came from, if it's one of `_DEGREES`."""
-    forms = (word[:-3] + "y" if word.endswith("ier") else "", word[:-2], word[:-1], word[:-3] if word[-3:-2] == word[-4:-3] else "")
-    return next((x for x in forms if x in _DEGREES), None)
+def _plain(word: str, known: Callable[[str], bool]) -> str | None:
+    """"Sadder", "heavier" and "gentlest" to the word they came from, if it's a known one."""
+    root = re.sub(r"e(?:r|st)$", "", word)
+    forms = (root[:-1] + "y" if root.endswith("i") else "", root, root + "e", root[:-1] if root[-1:] == root[-2:-1] else "")
+    return next((x for x in forms if x and known(x)), None)
+
+
+def _superlatives(text: str) -> str:
+    """"The saddest songs" asks for sad ones."""
+    def use(m: re.Match) -> str:
+        word = m[0].lower()
+        return _MORE_OF.get(word[:-3] + "er") or _plain(word, lambda x: x in _DEGREES or shape([x]) in phrases()) or m[0]
+
+    return _MOST.sub(use, text)
+
+
+_STEP = re.compile(
+    r"\b(?P<less>less|not (?:so|as|too)|too|tone down the)\s+(?P<a>[a-z]+)\b|\bmore\s+(?P<b>[a-z]+)\b|\b(?P<er>[a-z]{2,}er)\b", re.I)
+_SAID = {"energy": "energetic", "energized": "energetic", "peppy": "upbeat", "danceable": "danceable", "dance": "danceable",
+         "groove": "groovy", "gloomy": "sad", "depressing": "sad", "downbeat": "sad", "cheerful": "happy", "positive": "happy",
+         "joyful": "happy", "sleepy": "slow", "boring": "slow", "noisy": "loud", "harsh": "aggressive", "tense": "intense",
+         "relaxing": "relaxed", "laidback": "relaxed", "lowkey": "chill", "hyped": "hype", "melancholy": "melancholic"}
+_PACE = ((re.compile(r"\b(?:slow|calm|tone|bring|take|turn|mellow)\s+(?:it|things|the energy)\s+down\b|\btone down\b", re.I), (-1.8, 0, -.7)),
+         (re.compile(r"\b(?:speed|turn|amp|crank|pick|liven|bring|pump|hype)\s+(?:it|things|the (?:pace|energy|tempo))\s+up\b|"
+                     r"\bpick up the (?:pace|tempo|energy)\b", re.I), (1.8, .5, .7)))
+
+
+def move(text: str) -> tuple[tuple[float, float, float] | None, str]:
+    """How far "slower", "less sad" or "turn it up" asks to go: energy, positivity, danceability.
+
+    Also returns the text without what it asks for less of, so that isn't read as a wish for it.
+    """
+    total = [0.0, 0.0, 0.0]
+    for pattern, step in _PACE:
+        if pattern.search(text):
+            total = [x + y for x, y in zip(total, step, strict=True)]
+            text = pattern.sub(" ", text)
+    for m in _STEP.finditer(text.lower()):
+        word = m["a"] or m["b"] or _plain(m["er"], _DEGREES.__contains__) or ""
+        word = _SAID.get(word, word)
+        for k, x in enumerate(_DEGREES.get(word, (0, 0, 0))):
+            total[k] += -x if m["less"] else x
+        if m["less"] and word in _DEGREES:
+            text = re.sub(re.escape(m[0]), " ", text, flags=re.I)
+    return tuple(round(max(-3.0, min(3.0, x)), 1) for x in total) if any(total) else None, text
 
 
 def _degrees(f: Facets, text: str, compared: bool) -> str:
@@ -443,7 +510,7 @@ def _degrees(f: Facets, text: str, compared: bool) -> str:
         word = (m["more"] or m["er"]).lower()
         if word in _MORE_OF:
             return _MORE_OF[word]
-        base = word if m["more"] and word in _DEGREES else _plain(word) if m["er"] else None
+        base = word if m["more"] and word in _DEGREES else _plain(word, _DEGREES.__contains__) if m["er"] else None
         if base is None:
             return m[0]
         if not compared:
@@ -527,7 +594,8 @@ def _styles(text: str, instruments: bool = False) -> list[Style]:
     for k, (at, n, style) in enumerate(found):
         near = [other for j, (b, m, other) in enumerate(found) if j != k and (b + m == at or at + n == b)]
         # "downtempo electronic" is one sound, described twice.
-        if any(set(style.labels) & vocab.ancestors(o) for other in near for o in other.labels) or style in out:
+        broader = {x for other in near if other != style for o in other.labels for x in vocab.ancestors(o)}
+        if broader.issuperset(style.labels) or style in out:
             continue
         out.append(style)
     return out
@@ -536,25 +604,28 @@ def _styles(text: str, instruments: bool = False) -> list[Style]:
 def _scenes(f: Facets, text: str) -> None:
     """Moods and situations. Descriptions ("sad", "upbeat") decide the energy before settings do."""
     words = _words(text)
-    for at, n, _ in _match(_NOT_GENRE.sub(_GAP, text), styles())[0]:
-        for i in range(at, min(at + n, len(words))):
-            if words[i] not in _KEEP_MOOD:
-                words[i] = _GAP
+    sounds = [i for at, n, _ in _match(_NOT_GENRE.sub(_GAP, text), styles())[0] for i in range(at, min(at + n, len(words)))]
+    for i in sounds:
+        if words[i] not in _KEEP_MOOD:
+            words[i] = _GAP
     metal = any("metal" in vocab.ancestors(g) or g == "metal" for g in f.genres)
     found, rest = _match(" ".join(words), phrases())
     direct, setting = [], []
     implied: dict[str, float] = {}
-    for _, n, phrase in found:
+    for at, n, phrase in found:
         cues = phrase.cues
         if metal and cues[0] in ("mellow", "calm"):
             continue  # slow metal is heavy, not gentle
         for weight, cue in zip((1.0, 0.6, 0.4), cues, strict=False):
             f.cues[cue] = max(f.cues.get(cue, 0), weight if n > 1 else 0.9 * weight)
-        for weight, topic in zip((0.9, 0.75, 0.6), phrase.topics, strict=False):
+        company = [w for w in words[max(0, at - 2):at] if w not in ("my", "the", "some", "our", "a")][-1:] == ["with"]
+        for weight, topic in zip((0.9, 0.75, 0.6), () if company else phrase.topics, strict=False):
             implied[topic] = max(implied.get(topic, 0), weight)
         (direct if cues[0] in vocab.DESCRIPTIVE else setting).append(phrase.energy or vocab.CUES[cues[0]].energy)
     for cue in f.avoid_cues:
         f.cues.pop(cue, None)
+    if not f.topics and not f.about:
+        _topic_songs(f, rest, [_SONG if i in sounds else w for i, w in enumerate(_words(text))])
     if not f.topics and not f.about:
         for cue, weight in f.cues.items():
             for topic, x in vocab.CUE_TOPICS.get(cue, {}).items():
@@ -563,6 +634,16 @@ def _scenes(f: Facets, text: str) -> None:
     if not f.arc and not f.energy:
         f.energy = _meet([s for s in direct if s] or [s for s in setting if s])
     f.words = [w for w in rest if w.isalpha() and len(w) > 2 and w not in STOP and w.isascii()][:8]
+
+
+def _topic_songs(f: Facets, left: list[str], words: list[str]) -> None:
+    """"War songs", "queer pop" and "songs with a money theme" ask for a subject as "songs about war" does."""
+    for at, n, topic in _match(" ".join(left), _topic_names())[0]:
+        if topic == "music" or STOP.issuperset(left[at:at + n]) or not _SONGS.intersection(words[at + n:at + n + 1]):
+            continue
+        f.topics, f.about = _subjects(" ".join(left[at:at + n]))
+        left[at:at + n] = [_GAP] * n
+        return
 
 
 def _meet(spans: list[tuple[float, float]]) -> tuple[float, float] | None:
@@ -583,17 +664,26 @@ def explained(text: str) -> bool:
     return all(w in STOP or w in _SKIP or not w.isalnum() for w in _words(text))
 
 
-def _subjects(text: str) -> tuple[list[str], list[str]]:
-    """What "about ..." names: known topics, and any other words."""
-    found, rest = _match(text, _topic_names(), 7)
-    return [topic for *_, topic in found], [w for w in rest if w.isalnum() and w not in STOP][:4]
+def _subjects(text: str) -> tuple[dict[str, float], list[str]]:
+    """What "about ..." names: known topics, and the words to look for in what each song is about.
+
+    War belongs to the protest topic, but songs about war itself come first.
+    """
+    found, words = _match(text, _topic_names(), 7)
+    asked, named = _words(text), {}
+    for at, n, topic in found:
+        exact = " ".join(w for w in asked[at:at + n] if w not in _SKIP)
+        named[topic] = 1.0 if exact == topic else 0.8
+        if exact != topic:
+            words[at:at + n] = asked[at:at + n]
+    return named, [w for w in words if w.isalnum() and w not in STOP][:4]
 
 
 def _leave_out(f: Facets, text: str) -> None:
     if m := re.search(r"\babout\s+(.+)", text, re.I):
-        found, words = _subjects(m[1])
-        f.avoid_topics.extend(found)
-        f.avoid_about.extend(words)
+        found, rest = _match(m[1], _topic_names(), 7)
+        f.avoid_topics.extend(topic for *_, topic in found)
+        f.avoid_about.extend([w for w in rest if w.isalnum() and w not in STOP][:4])
         return
     if _BALLADS.search(text):
         f.avoid_cues.append("ballad")

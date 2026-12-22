@@ -9,6 +9,7 @@ from rich.table import Table
 from .cache import Cache
 from .config import Settings, load_settings
 from .deezer import Deezer
+from .editor import Editor
 from .embed import make_embedder
 from .history import TasteProfile, build_from_spotify, merge_streaming_export
 from .intent import HeuristicIntentParser, LLMIntentParser
@@ -131,7 +132,9 @@ def playlist(
         if s.llm_api_key and s.llm_model else HeuristicIntentParser(catalog.artist_exists)
     )
     # Naming an engine asks for its live lookups instead of the bundled song facts.
-    ranking = Ranking(s.home, load_matcher if engine == "auto" else None)
+    editor = (Editor(s.llm_api_key, s.llm_base_url, s.llm_model)
+              if s.llm_api_key and s.llm_model and s.llm_edit else None)
+    ranking = Ranking(s.home, load_matcher if engine == "auto" else None, editor)
     with console.status("Understanding your prompt..."):
         taste_profile = _taste(s)
         intent, seeds = understand(prompt, ranking.matcher(), catalog, parser, taste_profile)

@@ -18,7 +18,9 @@ from dataclasses import replace
 from pathlib import Path
 from time import monotonic
 
+from ..editor import Editor, edit
 from ..embed import Embedder
+from ..explain import fits
 from ..history import TasteProfile
 from ..itemmodel import ItemModel, load_item_model
 from ..match import Matcher
@@ -66,8 +68,10 @@ def _discovery_reserve(pool: CandidatePool, chosen: list[Candidate], intent: Int
 class Ranking:
     """An app's lazy model and candidate pools, never shared across account homes."""
 
-    def __init__(self, home: Path, matcher: Callable[[], Matcher | None] | None = None):
+    def __init__(self, home: Path, matcher: Callable[[], Matcher | None] | None = None,
+                 editor: Editor | None = None):
         self.home = home
+        self.editor = editor
         self._matcher = matcher or (lambda: None)
         self.lock = threading.Lock()
         self.pools: OrderedDict[tuple, tuple[float, CandidatePool]] = OrderedDict()
@@ -109,9 +113,14 @@ class Ranking:
                  seed_tracks: tuple[Track, ...] = (), in_library=None, *, pool_key: str = "",
                  pinned: tuple[Track, ...] = (), exclude_keys: tuple[str, ...] = (),
                  less_keys: frozenset[str] = frozenset(), library: Sequence[Track] = ()) -> list[Candidate]:
-        """Match the request to the song facts, then fill any gap with live lookups."""
+        """Match the request to the song facts, then fill any gap with live lookups.
+
+        With an LLM configured, the editor then picks the final songs from a wider shortlist.
+        """
         if intent.length <= 0:
             return []
+        note = getattr(catalog, "note", lambda *_: None)
+        note(0.2, "Matching songs to your request")
         matcher, chosen = self.matcher(), []
         if matcher and (request := matcher.request(intent, catalog)).has_direction:
             affinity = taste.normalized_artists()
@@ -120,6 +129,13 @@ class Ranking:
                              [*taste.tracks.values(), *library], less_keys)
             chosen = build(matcher, request, intent.length, intent.discovery, listener, catalog=catalog,
                            pinned=pinned, exclude=exclude_keys)
+            if self.editor and len(chosen) == intent.length:
+                note(0.5, "Choosing the final songs")
+                chosen = edit(self.editor, matcher, request, intent.raw_prompt or intent.vibe_text(), chosen,
+                              intent.length, listener, catalog=catalog,
+                              exclude={*exclude_keys, *(t.key for t in pinned)})
+            for c in chosen:
+                c.fits = fits(matcher, request, c.track)
             if len(chosen) == intent.length:
                 return chosen
         have = tuple(c.track.key for c in chosen)
@@ -236,6 +252,8 @@ FEATURE_LABELS = {
     "sound": "Energy and tone",
     "mood": "Mood",
     "scene": "Setting",
+    "crowd": "On playlists like this",
+    "set": "From what you named",
     "artist": "Close to your artists",
     "theme": "What it's about",
     "popularity": "Popularity",

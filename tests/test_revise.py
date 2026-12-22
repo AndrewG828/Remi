@@ -1,0 +1,129 @@
+"""The web flow for changing a mix, and what the page is told about a request and its songs."""
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from remi_music.deezer import Deezer
+from remi_music.embed import HashingEmbedder
+from remi_music.explain import fits, heard, years
+from remi_music.history import TasteProfile
+from remi_music.intent import HeuristicIntentParser
+from remi_music.mix import build
+from remi_music.web.app import create_app
+from remi_music.web.jobs import JobManager
+from remi_music.web.services import Services
+
+from .sample import sample_matcher
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    monkeypatch.setenv("REMI_HOME", str(tmp_path))
+    monkeypatch.delenv("REMI_ENGINE", raising=False)
+    monkeypatch.delenv("REMI_ATLAS", raising=False)
+    calls = []
+
+    def catalog(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return httpx.Response(200, json={"data": []})
+
+    def spotify():
+        raise AssertionError("Making or changing a mix never needs Spotify")
+
+    deezer = Deezer(transport=httpx.MockTransport(catalog), min_interval=0)
+    services = Services(
+        catalog=deezer, load_taste=TasteProfile, save_taste=lambda p: None, spotify=spotify,
+        parser=HeuristicIntentParser(deezer.artist_exists), embedder_factory=HashingEmbedder,
+        logged_in=lambda: False, matcher=sample_matcher,
+    )
+    jobs = JobManager()
+    client = TestClient(create_app(services, jobs, static_dir=None))
+
+    def run(path, body, status="done"):
+        job_id = client.post(path, json=body).json()["job_id"]
+        jobs.wait(job_id)
+        job = client.get(f"/api/jobs/{job_id}").json()
+        assert job["status"] == status, job
+        return job["result"] if status == "done" else job["error"]
+
+    run.catalog_calls = calls
+    return run
+
+
+PROMPT = "pop songs for a rainy day"
+
+
+def test_a_change_keeps_pins_and_what_still_fits(app):
+    mix = app("/api/playlist", {"prompt": PROMPT, "length": 10, "discovery": 1})
+    songs = mix["tracks"]
+    songs[2]["pinned"] = True
+    artist = next(t["artist"] for t in songs if t["artist"] != songs[2]["artist"])
+    out = app("/api/refresh", {"tracks": songs, "prompt": PROMPT, "change": f"no {artist}", "discovery": 1})
+    assert out["prompt"] == f"{PROMPT} → no {artist}"
+    assert {"kind": "skip", "label": "Skip", "value": artist} in out["intent"]["heard"]
+    assert len(out["tracks"]) == 10 and out["tracks"][2]["key"] == songs[2]["key"]
+    assert out["tracks"][2]["pinned"] and artist not in {t["artist"] for t in out["tracks"]}
+    before = {t["key"] for t in songs if t["artist"] != artist}
+    assert len(before & {t["key"] for t in out["tracks"]}) >= len(before) - 2
+
+    again = app("/api/refresh", {"tracks": out["tracks"], "prompt": out["prompt"], "change": "make it longer",
+                                 "discovery": 1})
+    assert len(again["tracks"]) > 10 and again["prompt"].count("→") == 2  # the test table is small
+    assert artist not in {t["artist"] for t in again["tracks"]}
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ("blorp", "couldn't tell what to change"),
+    ("songs from 1823", "Nothing matches|couldn't tell"),
+    ("x" * 199, "couldn't tell"),
+])
+def test_a_change_that_cannot_be_made_says_so(app, change, message):
+    songs = app("/api/playlist", {"prompt": PROMPT, "length": 5, "discovery": 1})["tracks"]
+    error = app("/api/refresh", {"tracks": songs, "prompt": PROMPT, "change": change}, "error")
+    assert any(part in error for part in message.split("|"))
+
+
+def test_too_many_changes(app):
+    songs = app("/api/playlist", {"prompt": PROMPT, "length": 5, "discovery": 1})["tracks"]
+    error = app("/api/refresh", {"tracks": songs, "prompt": "pop " * 125, "change": "more upbeat"}, "error")
+    assert "Start a new one" in error
+
+
+def test_the_title_is_the_request_without_its_changes(app):
+    mix = app("/api/playlist", {"prompt": f"{PROMPT} → more upbeat", "length": 5, "discovery": 1})
+    assert mix["intent"]["raw_prompt"].endswith("more upbeat")
+    assert mix["playlist_id"]
+
+
+def test_songs_say_why_they_fit(app):
+    mix = app("/api/playlist", {"prompt": PROMPT, "length": 8, "discovery": 1})
+    assert all(t["fits"] for t in mix["tracks"])
+    labels = [h["label"] for h in mix["intent"]["heard"]]
+    assert labels[0] == "Genre" and "For" in labels
+
+
+def test_heard_covers_every_kind_of_detail():
+    matcher = sample_matcher()
+    i = matcher.read("90s hip hop and modern pop like Adele for a road trip, no explicit songs, 2 hours, "
+                     "songs under 4 minutes, builds up, no ballads, nothing by Drake")
+    said = {(h["label"], h["value"]) for h in heard(i)}
+    assert {("Like", "Adele"), ("For", "road trip"), ("Skip", "explicit songs"), ("Lasts", "2 h"),
+            ("Each song", "under 4 min"), ("Order", "builds up"), ("Skip", "ballads"),
+            ("Skip", "Drake")} <= said
+    assert any(label == "Genre" and value.startswith("hip-hop, 1990s") for label, value in said)
+
+
+@pytest.mark.parametrize(("era", "text"), [
+    ((1980, 1989), "1980s"), ((1900, 1999), "up to 1999"), ((2015, 2099), "2015 to now"),
+    ((1995, 2004), "1995 to 2004"), ((1984, 1984), "1984"),
+])
+def test_years(era, text):
+    assert years(era) == text
+
+
+def test_fits_compares_to_the_artist_named():
+    matcher = sample_matcher()
+    r = matcher.request(matcher.read("songs like Phoebe Bridgers"))
+    others = [c for c in build(matcher, r, 10) if c.track.artist != "Phoebe Bridgers"]
+    assert any("close to Phoebe Bridgers" in fits(matcher, r, c.track) for c in others)

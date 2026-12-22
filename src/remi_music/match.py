@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 import httpx
 import numpy as np
 
-from . import vocab
+from . import followup, songsets, vocab
 from .atlas import GENRE_WEIGHTS, Atlas, load_atlas
 from .facets import explained, read, schools, topics
 from .intent import LENGTH
@@ -25,8 +25,8 @@ from .names import Names, guesses, tokens
 # How much each kind of evidence counts. Fitted on graded development requests; see docs/atlas.md.
 WEIGHTS = {
     "genre": 4.0, "sound": 2.2, "mood": 1.3, "scene": 1.5, "artist": 2.6, "reference": 4.0, "theme": 1.6,
-    "popularity": 1.1, "certainty": 0.5, "clash": -2.2, "off topic": -1.6, "taste": 0.4, "version": -1.5,
-    "language": -1.3,
+    "set": 6.0, "crowd": 2.0, "popularity": 1.1, "certainty": 0.5, "clash": -2.2, "off topic": -1.6,
+    "taste": 0.4, "version": -1.5, "language": -1.3,
 }
 _SONG_SHARE = 0.65  # of popularity. The rest is the artist's.
 _NONE = len(vocab.GENRES)
@@ -80,17 +80,20 @@ class Profile:
 class Matcher:
     def __init__(self, atlas: Atlas):
         self.atlas = atlas
-        self.names = Names(atlas)
+        self.names = Names(atlas, explained)
         similarity = np.zeros((_NONE, _NONE + 1), dtype=np.float32)
         similarity[:, :_NONE] = np.asarray(vocab.SIMILARITY, dtype=np.float32)
         self.similarity = similarity
         self.artist_keys = [norm(a.name) for a in atlas.artists]
         self.title_keys = [norm(t) for t in atlas.titles]
         self.titles = [tokens(t) for t in atlas.titles]
-        self.words: dict[str, list[int]] = defaultdict(list)  # theme or title word -> songs
+        self.words: dict[str, list[int]] = defaultdict(list)  # word in a subject or title -> songs
+        self.subjects: dict[str, list[int]] = defaultdict(list)  # word in a subject -> songs
         for i in range(len(atlas)):
-            subjects = atlas.about[i]
-            for w in {*(x for label in subjects for x in label.split()), *subjects, *self.titles[i]}:
+            subjects = {x for label in atlas.about[i] for x in (label, *label.split())}
+            for w in subjects:
+                self.subjects[w].append(i)
+            for w in subjects.union(self.titles[i]):
                 self.words[w].append(i)
         family = {g for g in vocab.GENRES if g == "classical" or "classical" in vocab.ancestors(g)}
         fame = np.minimum(1.0, np.log10(np.maximum(atlas.fans, 10)) / 7)
@@ -99,14 +102,31 @@ class Matcher:
         self._links = self._related()
         self._neighbors: dict[int, np.ndarray] = {}
         self._topics: dict[str, np.ndarray] = {}
+        self._listed: dict[str, np.ndarray] = {}
 
     # ---- reading -------------------------------------------------------------
     def read(self, prompt: str, find_artist: Callable[[str], str | None] | None = None) -> Intent:
-        """Understand a request. `find_artist` is asked about at most three names the atlas doesn't have."""
-        mentions = self.names.scan(prompt)
-        f, skipped = read(prompt, mentions)
+        """Understand a request and any changes made to it since ("sad songs → less slow")."""
+        first, changes = followup.split(prompt)
+        i = self._read(first, find_artist)
+        for text in changes:
+            i = followup.change(i, text, lambda said: self._read(said, find_artist))
+        i.raw_prompt = prompt
+        return i
+
+    def _read(self, prompt: str, find_artist: Callable[[str], str | None] | None) -> Intent:
+        """`find_artist` is asked about at most three names the atlas doesn't have."""
+        words, text = songsets.titled(prompt)
+        listed = songsets.scan(text, self.names)
+        named = [m for m in self.names.scan(text)
+                 if not any(s.start < m.end and m.start < s.end for s in listed)]
+        mentions = sorted([*named, *listed], key=lambda m: m.start)
+        f, skipped = read(text, mentions)
+        f.titled = words
         i = Intent(raw_prompt=prompt, facets=f)
         for k, m in enumerate(mentions):
+            if m.collection:
+                continue
             if k in skipped:
                 i.exclude_artists.append(m.name)
                 continue
@@ -117,7 +137,7 @@ class Matcher:
                 song = Track(m.title, m.name) if m.song is None else self.atlas.track(m.song)
                 i.reference_tracks.append(song)
         if find_artist:
-            for guess in guesses(prompt, mentions, self.words, explained)[:3]:
+            for guess in guesses(text, mentions, self.words, explained)[:3]:
                 if name := find_artist(guess.name):
                     (i.exclude_artists if guess.negative else i.seed_artists).append(name)
                     if guess.like:
@@ -125,8 +145,7 @@ class Matcher:
         i.seed_artists = list(dict.fromkeys(i.seed_artists))
         i.moods = [c for c, w in sorted(f.cues.items(), key=lambda x: -x[1]) if w >= 0.5]
         i.genres = list(dict.fromkeys(ask.style or ask.genres[0] for ask in f.asks))
-        if f.energy:
-            i.energy = "low" if f.energy[1] <= 4.5 else "high" if f.energy[0] >= 6 else None
+        i.energy = followup.level(f.energy)
         if count := LENGTH.search(prompt.lower()):
             i.length = max(5, min(int(count[1]), 100))
         elif f.minutes:
@@ -160,6 +179,17 @@ class Matcher:
         r.like = [j for j in dict.fromkeys(r.like) if j not in r.artists]
         return r
 
+    def listed(self, name: str) -> np.ndarray:
+        """The atlas's songs from a collection, most fitting first."""
+        if name not in self._listed:
+            found = []
+            for title, artist in songsets.by_name()[name].songs:
+                j = self.names.find(artist)
+                song = self.names.song(title, j) if j is not None else None
+                found.append(self.atlas.find(Track(title, artist)) if song is None else song)
+            self._listed[name] = np.array([i for i in dict.fromkeys(found) if i is not None], dtype=int)
+        return self._listed[name]
+
     def _place(self, name: str, catalog) -> dict[int, float]:
         near: dict[int, float] = {}
         try:
@@ -172,7 +202,7 @@ class Matcher:
 
     # ---- similarity ------------------------------------------------------------
     def neighbors(self, j: int) -> np.ndarray:
-        """Closeness of every artist to one artist: listed as related, or related to the same artists."""
+        """Closeness of every artist to one artist, from related-artist links and shared playlists."""
         if j not in self._neighbors:
             if len(self._neighbors) > 256:
                 self._neighbors.clear()
@@ -182,9 +212,23 @@ class Matcher:
             mine[col[at]] = weight[at]
             direct = mine / max(float(mine.max()), 1e-6)
             shared = np.bincount(row, weights=weight * mine[col], minlength=len(mine)).astype(np.float32)
-            self._neighbors[j] = 0.5 * direct + 0.5 * np.minimum(1.0, 1.6 * shared)
-            self._neighbors[j][j] = 1.0
+            near = 0.5 * direct + 0.5 * np.minimum(1.0, 1.6 * shared)
+            if j in self.atlas.together:
+                near = 0.3 * near + 0.7 * self._played_with(j)
+            near[j] = 1.0
+            self._neighbors[j] = near
         return self._neighbors[j]
+
+    def _played_with(self, j: int) -> np.ndarray:
+        """Artists on the same playlists as one artist, then the artists on the same playlists as those."""
+        near = np.zeros(len(self.atlas.artists), dtype=np.float32)
+        others, closeness = self.atlas.together[j]
+        near[others] = closeness
+        for k, x in zip(others.tolist(), closeness.tolist(), strict=True):
+            if x > 0.3 and k in self.atlas.together:
+                further, y = self.atlas.together[k]
+                near[further] = np.maximum(near[further], 0.8 * x * y)
+        return near
 
     def _related(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Related-artist links in both directions, each artist's scaled to unit length."""
@@ -234,7 +278,7 @@ class Matcher:
         allowed = np.ones(n, dtype=bool)
         groups: list[np.ndarray] = []
 
-        limits = self._limits(r)
+        limits = self.limits(r)
         if f.asks:
             fits = [self._ask(ask) for ask in f.asks]
             best = np.max(fits, axis=0)
@@ -264,6 +308,8 @@ class Matcher:
                     clash[label] = 1.6
         if f.energy or cues:
             parts["sound"] = self._sound(f)
+        if f.cues:
+            parts["crowd"] = a.crowd_fit(f.cues)
         if moods:
             parts["mood"] = a.mood_fit({k: w for k, w in moods.items() if k in vocab.MOODS})
         if scenes:
@@ -291,9 +337,21 @@ class Matcher:
             return self.similar(p)
 
         moved: list[np.ndarray] = []
-        if named or r.songs or guests:
+        works = [*f.like_sets, *(s for s in f.sets if songsets.kind(s) in songsets.ORIGINS)]
+        works = [songs for s in works if len(songs := self.listed(s))]
+        member = self._members(f.sets) if f.sets else np.zeros(n, dtype=np.float32)
+        if f.like_sets:
+            member = np.maximum(member, 0.2 * self._members(f.like_sets))
+        if f.sets or f.like_sets:
+            parts["set"] = member
+        if named or r.songs or guests or works:
             close = np.zeros(len(a.artists), dtype=np.float32)
             alike = []
+            for songs in works:
+                owners = dict.fromkeys(a.owner[songs[:12]].tolist())
+                near = 0.8 * np.max([self.neighbors(j) for j in owners], axis=0)
+                close = np.maximum(close, near)
+                alike.append((like(songs, 2.4), near))
             for g in guests:
                 near = np.zeros(len(a.artists), dtype=np.float32)
                 for j, x in g.near.items():
@@ -317,9 +375,10 @@ class Matcher:
                 gap = (a.sound - np.mean(moved, axis=0)) / np.array([1.0, 1.25, 1.35], dtype=np.float32)
                 parts["sound"] = np.exp(-(gap ** 2).sum(axis=1) / 5)
             if not r.artists:  # "like X" stays in X's neighborhood while it has enough to offer
-                enough = 80 if f.cues or f.asks else 50
-                allowed &= parts["artist"] >= next((x for x in (0.6, 0.45, 0.3, 0.2, 0.1) if (
-                    allowed & (parts["artist"] >= x)).sum() >= enough), 0.0)
+                need = 40 if f.cues or f.asks else 25  # artists
+                close = next((x for x in (0.6, 0.45, 0.3, 0.2, 0.1) if len(
+                    np.unique(a.owner[allowed & (parts["artist"] >= x)])) >= need), 0.0)
+                allowed &= (member > 0) | (parts["artist"] >= close)
             if len(alike) > 1:
                 groups += [s * (0.5 + 0.5 * near[a.owner]) for s, near in alike]
 
@@ -332,11 +391,11 @@ class Matcher:
             parts["theme"] = theme
         parts["popularity"] = self._popular * {-1: -1.4, 0: 1.0, 1: 2.0}[f.popularity]
         parts["certainty"] = np.array([-1.0, -1.0, 0.0, 0.5], dtype=np.float32)[a.sure]
-        parts["version"] = a.alternate.astype(np.float32)
+        parts["version"] = a.alternate.astype(np.float32) * (f.take in (None, "duet"))
         if taste:
             parts["taste"] = np.array([taste(k) for k in self.artist_keys], dtype=np.float32)[a.owner]
         if not (f.languages or f.avoid_languages):
-            parts["language"] = self._foreign(r)
+            parts["language"] = self._foreign(r, parts.get("genre"))
         parts = {k: WEIGHTS[k] * x for k, x in parts.items()}
         group = np.argmax(groups, axis=0) if groups else np.zeros(n, dtype=int)
         return parts, allowed, group
@@ -353,37 +412,42 @@ class Matcher:
         for less when the rest of the artist's work is something else.
         """
         a = self.atlas
-        core = np.clip((a.artist_fit(ask.genres) - 0.1) / 0.45, 0.08, 1.0)
-        genre = a.genre_fit(ask.genres)
+        labels = [ask.style] if ask.style in vocab.GENRES else ask.genres
+        core = np.clip((a.artist_fit(labels) - 0.1) / 0.45, 0.08, 1.0)
+        genre = a.genre_fit(labels)
         fit = genre ** 2 * core[a.owner]
         if ask.style:
-            # The artists who define the style, on the songs where they play it. Others only fill in.
             school = schools()[ask.style]
             member = np.zeros(len(a.artists), dtype=np.float32)
             for rank, name in enumerate(school.artists):
                 if (j := self.names.find(name)) is not None:
                     member[j] = max(member[j], 1.0 - 0.25 * rank / len(school.artists))
-            fit = np.maximum(0.55 * fit, member[a.owner] * np.maximum(0.45, genre))
+            if ask.style in vocab.GENRES:  # labels cover it, so its best-known artists only get a head start
+                fit = 0.85 * fit + 0.15 * member[a.owner] * (genre >= 0.45)
+            else:  # the artists who define the style, on songs where they play it, then others to fill in
+                fit = np.maximum(0.55 * fit, member[a.owner] * np.maximum(0.45, genre))
             if school.years and not ask.era:
                 fit = np.where(self._era(school.years) > 0, fit, 0.6 * fit)
         return fit * self._era(ask.era) if ask.era else fit
 
-    def _foreign(self, r: Request) -> np.ndarray:
+    def _foreign(self, r: Request, genre: np.ndarray | None) -> np.ndarray:
         """1 for songs in a language this kind of request rarely expects. Instrumentals never count."""
         a = self.atlas
         named = [*r.artists, *r.like, *(j for g in r.guests for j in list(g.near)[:5])]
-        if named or r.songs:
-            rows = np.concatenate([*(a.artist_songs(j) for j in named), np.array(r.songs, dtype=int)])
-        elif r.facets.asks:
-            rows = np.flatnonzero(a.genre_fit(r.facets.genres) >= 0.9)
+        listed = [self.listed(s) for s in (*r.facets.sets, *r.facets.like_sets)]
+        if named or r.songs or listed:
+            rows = np.concatenate([*(a.artist_songs(j) for j in named), *listed,
+                                   np.array(r.songs, dtype=int)])
+        elif genre is not None:
+            rows = np.flatnonzero(genre >= 0.8 * genre.max())
         else:
             rows = np.empty(0, dtype=int)
-        rows = rows[~a.instrumental[rows]]
+        rows = rows[~a.instrumental[rows] & (a.language[rows] != "xx")]
         share = Counter(a.language[rows].tolist()) if len(rows) else Counter(en=1)
         top = max(share.values(), default=1)
         expected = {lang: count / top for lang, count in share.items()}
         rare = np.array([1.0 - min(1.0, 1.6 * expected.get(x, 0.0)) for x in a.languages], dtype=np.float32)
-        return np.where(a.instrumental, 0.0, rare)
+        return np.where(a.instrumental | (a.language == "xx"), 0.0, rare)
 
     def _sound(self, f: Facets) -> np.ndarray:
         a = self.atlas
@@ -393,8 +457,10 @@ class Matcher:
         if f.energy:
             total, weight = a.range_fit(0, f.energy), 1.0
         columns = (0, "energy", 0.0 if f.energy else 1.0), (1, "valence", 0.6), (2, "dance", 0.4)
+        step = f.shift or (0.0, 0.0, 0.0)  # "sad → less sad", still within what songs can be
         for column, name, share in columns:
-            spans = [(getattr(c, name), w) for c, w in used if getattr(c, name)]
+            spans = [((min(s[0] + step[column], 7.5), max(s[1] + step[column], 2.5)), w)
+                     for c, w in used if (s := getattr(c, name))]
             if share and spans:
                 fit = sum(w * a.range_fit(column, s) for s, w in spans) / sum(w for _, w in spans)
                 total, weight = total + share * fit, weight + share
@@ -425,22 +491,38 @@ class Matcher:
     def _about(self, f: Facets) -> np.ndarray:
         fit = self._subjects(f.topics) if f.topics else np.zeros(len(self.atlas), dtype=np.float32)
         if f.about:
-            fit = np.maximum(fit, self._theme(f.about))
-        elif f.words:
-            fit = np.maximum(fit, 0.35 * self._theme(f.words))
+            fit = np.maximum(fit, self._theme(f.about, self.words))
+        elif f.words:  # words nothing explained are a hint at most, and say nothing about titles
+            fit = np.maximum(fit, 0.35 * self._theme(f.words, self.subjects))
         return fit
 
-    def _theme(self, words: Iterable[str]) -> np.ndarray:
+    def _theme(self, words: Iterable[str], table: dict[str, list[int]]) -> np.ndarray:
         fit = np.zeros(len(self.atlas), dtype=np.float32)
         words = list(words)
         for w in words:
             forms = {w, w.rstrip("s"), w + "s", re.sub(r"ing$", "", w), re.sub(r"ing$", "e", w)}
-            hits = {i for x in forms if len(x) > 2 for i in self.words.get(x, ())}
+            hits = {i for x in forms if len(x) > 2 for i in table.get(x, ())}
             if hits:
                 fit[list(hits)] += 1.0
         return np.minimum(1.0, fit / max(1, min(2, len(words))))
 
-    def _limits(self, r: Request) -> np.ndarray:
+    def _members(self, names: Iterable[str]) -> np.ndarray:
+        """How central each song is to any of these collections, from 0.7 to 1, or 0 outside them."""
+        fit = np.zeros(len(self.atlas), dtype=np.float32)
+        for songs in map(self.listed, names):
+            fit[songs] = np.maximum(fit[songs], np.linspace(1.0, 0.7, len(songs), dtype=np.float32))
+        return fit
+
+    def _takes(self, kind: str) -> np.ndarray:
+        """Songs that are a duet, cover, live recording or remix."""
+        words = {"duet": ("feat", "ft", "with"), "live": ("live",), "remix": ("remix",)}
+        named = {k: np.array([not {*w}.isdisjoint(t.split()) for t in self.title_keys])
+                 for k, w in words.items()}
+        if kind == "duet":
+            return named["duet"] | np.array([bool(c) for c in self.atlas.credits])
+        return self.atlas.alternate & ~named["live"] & ~named["remix"] if kind == "cover" else named[kind]
+
+    def limits(self, r: Request) -> np.ndarray:
         """Constraints a good playlist never breaks."""
         a, f = self.atlas, r.facets
         ok = np.ones(len(a), dtype=bool)
@@ -470,12 +552,14 @@ class Matcher:
             ok &= a.acoustic
         if f.clean or any(vocab.CUES[c].clean for c in f.cues if c in vocab.CUES):
             ok &= ~a.explicit
+        if f.take:
+            ok &= self._takes(f.take)
         if f.seconds:
             ok &= (a.seconds >= f.seconds[0]) & (a.seconds <= f.seconds[1])
         for genre in f.avoid_genres:
             ok &= a.genre_fit([genre]) < 0.75
         if f.avoid_about:
-            ok &= self._theme(f.avoid_about) == 0
+            ok &= self._theme(f.avoid_about, self.words) == 0
         if f.avoid_topics:
             ok &= self._subjects(dict.fromkeys(f.avoid_topics, 1.0)) < 0.45
         for name in f.avoid_cues:
@@ -488,11 +572,19 @@ class Matcher:
                     ok &= a.sound[:, 0] > span[1] - 1
             if name in ("sad", "melancholy", "heartbreak", "lonely"):
                 ok &= a.mood_fit({"sad": 1.0, "heartbroken": 1.0, "melancholic": 1.0, "lonely": 1.0}) < 0.6
+        asked = self._members(f.sets) > 0
         if "holiday" not in f.cues and "holiday" not in f.genres:
-            ok &= ~a.holiday
+            ok &= ~a.holiday | asked
         if not ({"children's", "disney"} & set(f.genres)) and "family" not in f.cues and not f.clean:
-            ok &= ~a.kids
-        return ok
+            ok &= ~a.kids | asked
+        if f.avoid_sets:
+            ok &= self._members(f.avoid_sets) == 0
+        for words in f.titled:
+            want = tokens(words)
+            ok &= np.array([any(t[x:x + len(want)] == want for x in range(len(t))) for t in self.titles])
+        # "Produced by X" and "with a sax solo" are requirements while enough songs meet them.
+        only = self._members(s for s in f.sets if songsets.kind(s) in ("producer", "sound", "list")) > 0
+        return ok & only if (ok & only).sum() >= 40 else ok
 
 
 def _whole(names: Iterable[str]) -> re.Pattern:

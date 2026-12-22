@@ -5,6 +5,7 @@ from collections.abc import Callable
 
 import httpx
 
+from ..followup import plain
 from ..history import TasteProfile
 from ..intent import (
     ACTIVITY,
@@ -145,7 +146,8 @@ def understand(prompt: str, matcher: Matcher | None, catalog, parser,
             simple = HeuristicIntentParser(catalog.artist_exists)
             return spotify_seeds(simple, text, taste.artist_weights, None)
 
-    intent, tracks = interpret(prompt, catalog, parse)
+    intent, tracks = interpret(plain(prompt), catalog, parse)
+    intent.raw_prompt = prompt
     scenes.enrich(intent)
     if not prompt_match.has_direction(intent):
         intent.reference_tracks = prompt_match.recover(intent, catalog)
