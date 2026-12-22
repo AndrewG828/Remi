@@ -140,8 +140,13 @@ def test_playlist_job_returns_tracks_with_art_and_breakdown(env):
 
 
 def test_recommend_job(env):
+    client = env[0]
+    _run(env, "/api/playlist", {"prompt": "Drake vibes"})
+    before = client.get("/api/playlists").json()
     res = _run(env, "/api/recommend", {"n": 5})
-    assert res["tracks"]
+    assert res["tracks"] and "playlist_id" not in res
+    _run(env, "/api/recommend", {"n": 5})
+    assert client.get("/api/playlists").json() == before
 
 
 def test_sync_does_not_block_generation_or_start_twice(env, monkeypatch):
@@ -180,7 +185,9 @@ def test_artwork_does_not_delay_or_overwrite_edits(env, monkeypatch):
                                                            Candidate(Track("Second", "Artist"))])
     mix = _run(env, "/api/recommend", {"n": 5})
     assert not calls
-    row = client.get("/api/playlists").json()[0]
+    assert client.get("/api/playlists").json() == []
+    row = client.post("/api/playlists", json=dict(title="For You", description="Discovery mix",
+                      tracks=mix["tracks"], saved=True)).json()
     row["tracks"].reverse()
     row["tracks"][0]["pinned"] = True
     row.update(title="Renamed", saved=True)
@@ -213,7 +220,7 @@ def test_refresh_reserves_the_pinned_slot(env, monkeypatch):
 def test_local_playlists_round_trip(env, tmp_path):
     client, _, sp, _ = env
     mix = _run(env, "/api/playlist", {"prompt": "Don Toliver late night", "length": 5})
-    picks = _run(env, "/api/recommend", {"n": 5})
+    picks = _run(env, "/api/playlist", {"prompt": "Drake vibes", "length": 5})
     assert (tmp_path / "playlists.sqlite3").is_file()
     response = client.get("/api/playlists")
     assert "no-store" in response.headers["cache-control"]
@@ -257,6 +264,18 @@ def test_local_playlists_isolate_accounts_and_fail_closed(env):
     assert client.post(path, json=guest).status_code == 503
     services._me = {"id": "andrew"}
     assert client.get(path).json() == [first]
+
+
+def test_legacy_automatic_for_you_is_hidden_but_saves_are_kept(env):
+    client = env[0]
+    path = "/api/playlists"
+    old = client.post(path, json=dict(title="For You", saved=False, tracks=[],
+                      description="Picked from your listening history by The Music")).json()
+    assert client.get(path).json() == []
+    saved = client.post(path, json=dict(old, saved=True)).json()
+    assert client.get(path).json() == [saved]
+    moved = client.post(path, json=dict(saved, saved=False)).json()
+    assert client.get(path).json() == [moved]
 
 
 def test_only_recent_playlists_expire(env):

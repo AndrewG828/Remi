@@ -289,7 +289,9 @@ to `themusic sync --export`.
 
 ## Web UI
 
-**Playlists** keeps the last 50 unsaved mixes from Create and For You under Recent.
+**Playlists** automatically keeps the last 50 unsaved Create mixes under Recent.
+Opening or refreshing For You never adds to history. Use Save playlist or Save to Spotify
+if you want to keep a particular For You mix.
 Choose **Save playlist** to keep a mix indefinitely, or use the bookmark on a Recent
 cover. Open a mix to rename it, reorder songs or remove tracks, then save your changes.
 Moving a favorite back to Recent makes it eligible to expire. Only **Save to Spotify**

@@ -356,8 +356,6 @@ def create_app(services: Services, jobs: JobManager | None = None,
 
     @app.post("/api/recommend")
     def recommend(body: RecommendIn) -> dict:
-        owner = playlist_owner()
-
         def run(job: Job) -> dict:
             taste = services.taste()
             if not taste.artist_weights:
@@ -367,9 +365,9 @@ def create_app(services: Services, jobs: JobManager | None = None,
             cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
             cands = engine.recommend(cat, services.embedder, taste, body.n)
             rows = candidates_json(cands, 0.9, False, taste, job)
-            item = playlists.write(owner, "For You", "Picked from your listening history by The Music",
-                                   rows, discovery=0.9)
-            return {"tracks": rows, "playlist_id": item["id"]}
+            # Visiting For You can generate the same mix repeatedly. Only explicit
+            # saves should persist it or consume a slot in playlist history.
+            return {"tracks": rows}
 
         return {"job_id": jobs.submit("recommend", run).id}
 

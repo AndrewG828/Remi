@@ -102,8 +102,9 @@ export function ForYou({
       {error && <ErrorNote message={error} onRetry={() => load()} />}
       {state.tracks && !job && (
         <PlaylistEditor
-          key={state.playlistId}
           playlistId={state.playlistId}
+          onStored={row => setState(s => s.tracks === state.tracks && !s.job
+            ? { ...s, playlistId: row.id } : s)}
           discovery={0.9}
           tracks={state.tracks}
           setTracks={(tracks) => setState((s) => s.tracks === state.tracks && !s.job ? { ...s, tracks } : s)}

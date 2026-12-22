@@ -233,6 +233,7 @@ export function PlaylistEditor({
       });
       setLocal(row);
       onStored?.(row);
+      return row.id;
     } catch (e) {
       setLocalError((e as Error).message);
     } finally {
@@ -342,6 +343,7 @@ export function PlaylistEditor({
             </button>
             {status?.logged_in ? (
               <SpotifyControls tracks={tracks} title={title} description={description}
+                ensureLocal={saveLocal} writing={writing}
                 playlistId={local?.id || playlistId} onLogin={onLogin}
                 onPlayback={() => { if (playing && current) toggle(current); }}
                 onLinked={() => {

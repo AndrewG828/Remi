@@ -70,14 +70,23 @@ class PlaylistStore:
                 LEFT JOIN spotify_links ON playlist_id = id
                 WHERE owner = ? AND (? IS NULL OR id = ?) ORDER BY updated DESC, p.rowid DESC
             """, (owner, playlist_id, playlist_id))
-            return [dict(json.loads(data), id=pid, saved=bool(saved), updated=updated,
-                         **({"spotify_id": sid, "url": url} if sid else {}))
-                    for pid, saved, updated, data, sid, url in rows]
+            items = []
+            for pid, saved, updated, data, sid, url in rows:
+                row = json.loads(data)
+                if not (playlist_id or saved or sid) and _legacy_auto_mix(row):
+                    continue
+                row.update(id=pid, saved=bool(saved), updated=updated)
+                if sid:
+                    row.update(spotify_id=sid, url=url)
+                items.append(row)
+            return items
 
     def write(self, owner: str, title: str, description: str, tracks: list[dict],
               saved: bool = False, playlist_id: str | None = None,
               discovery: float | None = None) -> dict | None:
         snapshot = {"title": title, "description": description, "tracks": tracks}
+        if playlist_id and not saved:
+            snapshot["moved_to_recent"] = True
         if discovery is not None:
             snapshot["discovery"] = discovery
         data = json.dumps(snapshot, allow_nan=False)
@@ -106,3 +115,9 @@ class PlaylistStore:
                     )
                 """, (owner,))
         return dict(snapshot, id=playlist_id, saved=saved, updated=updated)
+
+
+def _legacy_auto_mix(row: dict) -> bool:
+    """Hide old automatic suggestions without deleting them or hiding manual moves."""
+    return (row["title"] == "For You" and not row.get("moved_to_recent")
+            and row["description"] == "Picked from your listening history by The Music")

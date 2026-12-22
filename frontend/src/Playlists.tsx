@@ -74,7 +74,7 @@ export function Playlists({ status, onLogin, onCreate, onEdit }: Props) {
       <div>
         <h1 className="view__title">Playlists</h1>
         <p className="view__sub">{saved ? "Your favorites on this Mac." :
-          "Your last 50 unsaved mixes from Create and For You."}</p>
+          "Only Create mixes are added to Recent automatically."}</p>
       </div>
       <div className="seg" role="group" aria-label="Playlist collection">
         {[true, false].map(value => <button key={String(value)} className={saved === value ? "on" : ""}
@@ -88,7 +88,7 @@ export function Playlists({ status, onLogin, onCreate, onEdit }: Props) {
       {saved ? <Bookmark size={32} /> : <History size={32} />}
       <h3>{saved ? "Keep your favorite mixes here" : "No recent playlists yet"}</h3>
       <p>{saved ? "Choose Save playlist on any mix to keep it without sending it to Spotify." :
-        "Generate a mix and it will appear here automatically."}</p>
+        "Generate a playlist in Create to see it here."}</p>
       <button className="btn btn--primary" onClick={onCreate}>Create a playlist</button>
     </div> : <div className="shelf">
       {visible.map(row => {

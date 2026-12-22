@@ -9,6 +9,8 @@ interface Props {
   title: string;
   description: string;
   playlistId?: string;
+  ensureLocal: () => Promise<string | undefined>;
+  writing: boolean;
   onLogin: () => void;
   onLinked: () => void;
   onPlayback: () => void;
@@ -18,12 +20,8 @@ type Link = { spotify_id?: string | null; url?: string | null };
 type Conflict = { conflict: true; snapshot: string; added: string[]; removed: string[]; missing?: string[] };
 type Action = "play" | "save" | "spotify-update";
 
-export function SpotifyControls(props: Props) {
-  // Never carry a link or pending confirmation over to another playlist.
-  return <PlaylistControls key={props.playlistId} {...props} />;
-}
-
-function PlaylistControls({ tracks, title, description, playlistId, onLogin, onLinked, onPlayback }: Props) {
+export function SpotifyControls({ tracks, title, description, playlistId, ensureLocal, writing,
+  onLogin, onLinked, onPlayback }: Props) {
   const [link, setLink] = useState<Link | null>(playlistId ? null : {});
   const [checkFailed, setCheckFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -38,13 +36,13 @@ function PlaylistControls({ tracks, title, description, playlistId, onLogin, onL
     if (!playlistId) return;
     let live = true;
     api.get<Link[]>(`/api/playlists?playlist_id=${encodeURIComponent(playlistId)}`)
-      .then(rows => { if (live) setLink(rows[0] ?? {}); })
+      .then(rows => { if (live) setLink(prev => prev?.spotify_id ? prev : rows[0] ?? {}); })
       .catch(() => { if (live) setCheckFailed(true); });
     return () => { live = false; };
   }, [playlistId, attempt]);
 
   const linked = Boolean(link?.spotify_id || link?.url);
-  const disabled = !!busy || !tracks.length;
+  const disabled = !!busy || writing || !tracks.length;
   const songs = tracks.map(({ name, artist, spotify_uri }) => ({ name, artist, spotify_uri }));
   const draft = { id: playlistId, tracks: songs, name: title.trim() || "The Music", description: description.slice(0, 300) };
   const conflict = review?.draft === JSON.stringify(draft) ? review : null;
@@ -63,9 +61,12 @@ function PlaylistControls({ tracks, title, description, playlistId, onLogin, onL
         result = await runJob<{ played: number; missing: string[] }>("/api/play", { tracks: songs }, update);
         if (result.played) onPlayback();
       } else {
+        // For You is ephemeral until the listener explicitly saves or exports it.
+        const id = playlistId || await ensureLocal();
+        if (!id) return;
         const response = await runJob<SaveResult | Conflict>(
           `/api/${action}`,
-          action === "save" ? { ...draft, public: isPublic } : { ...draft, expected_snapshot: snapshot },
+          action === "save" ? { ...draft, id, public: isPublic } : { ...draft, id, expected_snapshot: snapshot },
           update,
         );
         if ("conflict" in response) {
@@ -74,7 +75,7 @@ function PlaylistControls({ tracks, title, description, playlistId, onLogin, onL
         }
         result = response;
         setLink({ spotify_id: result.id, url: result.url });
-        onLinked();
+        if (playlistId) onLinked();
       }
       const count = "played" in result ? result.played : result.saved;
       const verb = action === "play" ? "Playing" : action === "save" ? "Saved" : "Updated";
