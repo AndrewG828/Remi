@@ -88,6 +88,8 @@ MOOD_LEXICON = {
     "sunday": "chill", "morning": "morning", "melancholy": "melancholy", "aggressive": "aggressive",
     "angry": "aggressive", "furious": "aggressive", "blowing off steam": "aggressive",
     "blow off steam": "aggressive", "bad day": "sad",
+    "festival": "energetic", "singalongs": "singalong", "sing-alongs": "singalong",
+    "sing along": "singalong", "singing along": "singalong", "karaoke": "singalong",
     "peaceful": "chill", "relaxing": "chill", "calm": "chill", "cozy": "chill", "soft": "soft",
     "studying": "study", "reading": "focus", "working": "focus", "running": "workout",
     "working out": "workout", "road trip": "driving", "upbeat": "energetic", "energetic": "energetic",
@@ -182,6 +184,7 @@ ENERGY_WORDS = {
     "high": {"hype", "party", "workout", "gym", "turn up", "energetic", "aggressive", "banger", "bangers"},
 }
 FILLER = re.compile(
+    r"\b(?:when )?(?:i'm|i am|im|you're|you are) feeling\b|"
     r"\b(?:make it|keep it|a little|a bit|only the|side of|along the lines of|reminds me of|"
     r"(?:before|after|during|at)(?:[ \t]+|-)(?:work|school|class)|"
     r"make|create|build|generate|put together|me|give|a|an|playlist|songs?|tracks?|tunes?|"

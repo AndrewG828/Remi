@@ -27,6 +27,16 @@ def test_intense_moods_do_not_become_artist_seeds():
     assert parser.parse('songs by "Angry"').seed_artists == ["Angry"]
 
 
+def test_scene_words_preserve_artist_boundaries():
+    artists = ["Festival", "Miranda Lambert", "Dolly Parton", "Reba McEntire"]
+    parser = HeuristicIntentParser({name.lower(): name for name in artists}.get)
+    festival = parser.parse("festival EDM")
+    assert not festival.seed_artists and festival.energy == "high"
+    assert parser.parse("Miranda Lambert when I’m feeling nostalgic").seed_artists == ["Miranda Lambert"]
+    duo = parser.parse("Dolly Parton and Reba McEntire singalongs")
+    assert duo.seed_artists == ["Dolly Parton", "Reba McEntire"]
+
+
 def test_heuristic_mood_only():
     intent = HeuristicIntentParser().parse("late night chill rnb")
     assert intent.seed_artists == []
