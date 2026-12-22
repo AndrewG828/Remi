@@ -254,6 +254,7 @@
   .nav__item:hover { background: transparent; }
   .nav__item--on { color: var(--accent); }
   .compose { padding-top: 42px; }
+  .compose::before { right: -16px; }
 }
 @media (max-width: 670px) {
   .compose { padding-top: 38px; }
