@@ -346,10 +346,11 @@ Run `remi eval-prompts` for [offline prompt checks](docs/prompt-eval.md)
 covering artist selection, genre fit, mood and Discovery. These synthetic
 checks are separate from the held-out recommendation evaluation.
 
-For web mixes that combine a genre and a mood without a named artist or song,
-the heuristic engine uses [fitted prompt weights](docs/ranking-study.md).
-Other requests retain the original scoring. The judge ran offline, not in the
-app. Set `REMI_RANKER=classic` before starting the server to disable the fitted weights.
+Unpinned heuristic web mixes use [Balanced](docs/ridge-study.md) by default.
+It adjusts the [fitted baseline](docs/ranking-study.md) using weights trained
+offline. Pinned mixes keep the baseline; item models and For You are unchanged.
+Set `REMI_RANKER=fitted` to restore the previous default or `REMI_RANKER=classic`
+to disable both adjustments before starting the server.
 
 Choose **Save playlist** to keep a mix indefinitely, or use the bookmark on a Recent
 cover. Open a mix to rename it, reorder songs or remove tracks, then save your changes.

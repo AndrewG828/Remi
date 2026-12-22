@@ -1,9 +1,9 @@
 # Remi Music: prompt ranking follow-up
 
-Keep the [fitted default](ranking-study.md). The new Balanced model is available
-for experiments with `REMI_RANKER=balanced` and a restart. It did not meet the
-predeclared evidence threshold for replacing the default. Use `fitted` to return
-to the release model, or `classic` for neither adjustment. Modes have separate
+Balanced is now the default for unpinned heuristic prompt mixes by project
+choice: it had higher average scores on both tests but did not meet the
+predeclared statistical threshold. Set `REMI_RANKER=fitted` and restart to return
+to the [previous baseline](ranking-study.md), or use `classic` for neither adjustment. Modes have separate
 comparison versions. The parser improvements apply in every mode.
 
 ## What changed

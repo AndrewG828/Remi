@@ -78,7 +78,7 @@ def test_fitted_genre_evidence_repeat_cost_and_shared_pool(monkeypatch):
 
 
 def test_balanced_respects_holiday_context_and_reserved_tracks(monkeypatch):
-    monkeypatch.setenv("REMI_RANKER", "balanced")
+    monkeypatch.delenv("REMI_RANKER", raising=False)  # Exercise the application default.
     rec, pool = _fixture(monkeypatch, _pick("Christmas Lights", "A", 1.4),
                          _pick("Ordinary", "A", 1.1), _pick("Other", "B", 1))
     original = deepcopy(pool)

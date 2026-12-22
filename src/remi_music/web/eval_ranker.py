@@ -15,7 +15,7 @@ _HOLIDAY_CONTEXT = re.compile(r"\b(holiday|holidays|festive|advent|december)\b",
 
 
 def ranker_mode() -> str:
-    mode = os.getenv("REMI_RANKER", "fitted")
+    mode = os.getenv("REMI_RANKER", "balanced")
     return mode if mode in {"fitted", "balanced"} else "classic"
 
 
