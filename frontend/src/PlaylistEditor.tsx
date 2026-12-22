@@ -379,7 +379,7 @@ export function PlaylistEditor({
             {status?.logged_in ? (
               <SpotifyControls tracks={tracks} title={title} description={description}
                 ensureLocal={saveLocal} writing={writing}
-                playlistId={local?.id || playlistId} onLogin={onLogin}
+                playlistId={local?.id || playlistId} onLogin={status.multi_user ? undefined : onLogin}
                 onPlayback={() => { if (playing && current) toggle(current); }}
                 onLinked={() => {
                   if (latest.current === input) void saveLocal();
@@ -424,7 +424,7 @@ export function PlaylistEditor({
       </header>
 
       {localError && <p className="note" role="alert">{localError}</p>}
-      {local?.saved && same && <p className="local-note" role="status">Saved on this Mac in Playlists → Saved.</p>}
+      {local?.saved && same && <p className="local-note" role="status">Saved in Playlists → Saved.</p>}
       {!!tracks.length && <div className="mix-tools">
         <button type="button" className="btn btn--ghost btn--sm" onClick={refresh}
           disabled={!!refreshing || pinned === tracks.length} data-testid="refresh-mix">

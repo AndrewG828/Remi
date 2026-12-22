@@ -72,6 +72,11 @@ class SpotifyAuth:
         self.store = store
 
     def login(self, open_browser: bool = True, timeout: int = 180) -> dict:
+        url, state, verifier = self.authorize()
+        code = self._wait_for_code(url, state, open_browser, timeout)
+        return self.exchange(code, verifier)
+
+    def authorize(self, *, choose_account: bool = False) -> tuple[str, str, str]:
         verifier, challenge = _pkce_pair()
         state = secrets.token_urlsafe(16)
         url = AUTH_URL + "?" + urlencode(
@@ -83,9 +88,12 @@ class SpotifyAuth:
                 "code_challenge": challenge,
                 "scope": " ".join(SCOPES),
                 "state": state,
+                **({"show_dialog": "true"} if choose_account else {}),
             }
         )
-        code = self._wait_for_code(url, state, open_browser, timeout)
+        return url, state, verifier
+
+    def exchange(self, code: str, verifier: str) -> dict:
         resp = httpx.post(
             TOKEN_URL,
             data={

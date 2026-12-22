@@ -292,7 +292,7 @@
 }
 @media (max-width: 670px) {
   .compose { padding-top: 38px; }
-  .compose::before { inset: -18px -20px 42px 0; }
+  .compose::before { inset: -18px -16px 42px 0; }
   .compose h1 { font-size: clamp(35px, 9.4vw, 48px); margin-bottom: 38px; }
   .studio--compact h1 { font-size: 23px; }
   .prompt { padding: 14px 15px 14px 18px; }

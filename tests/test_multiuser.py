@@ -1,0 +1,170 @@
+"""Shared-server tests use synthetic identities, never Spotify or the owner's data."""
+
+import time
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from fastapi.testclient import TestClient
+
+from themusic.config import Settings
+from themusic.spotify import SpotifyAuth, SpotifyClient
+from themusic.web.multiuser import create_shared_app
+
+ORIGIN = "https://music.example.test"
+
+
+@pytest.fixture
+def settings(tmp_path, monkeypatch):
+    def exchange(self, code, verifier):
+        assert verifier
+        return self._store({"access_token": "synthetic:" + code, "scope": "user-modify-playback-state"})
+
+    def profile(self):
+        name = self._token().removeprefix("synthetic:")
+        if name == "unavailable":
+            raise RuntimeError("Not allowlisted")
+        return {"id": name, "display_name": name}
+
+    monkeypatch.setattr(SpotifyAuth, "exchange", exchange)
+    monkeypatch.setattr(SpotifyClient, "me", profile)
+    return Settings("demo", "", "", "", "", "", tmp_path)
+
+
+def browser(app):
+    return TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}, follow_redirects=False)
+
+
+def begin(client):
+    response = client.post("/api/login")
+    params = parse_qs(urlsplit(response.json()["url"]).query)
+    assert params["redirect_uri"] == [ORIGIN + "/callback"]
+    assert params["code_challenge_method"] == ["S256"]
+    return params["state"][0]
+
+
+def sign_in(client, name):
+    result = client.get("/callback", params={"state": begin(client), "code": name})
+    assert result.headers["location"] == "/"
+    cookie = result.headers["set-cookie"]
+    assert "HttpOnly" in cookie and "Secure" in cookie and "synthetic:" not in cookie
+    status = client.get("/api/status").json()
+    assert status["multi_user"] and status["user"]["id"] == name
+    client.headers["X-Music-Session"] = status["session_tag"]
+
+
+def test_simultaneous_private_libraries_and_restart(settings):
+    settings.token_path.write_text("untouched")
+    settings.history_path.write_text("untouched")
+    app = create_shared_app(settings, ORIGIN)
+    a, b = browser(app), browser(app)
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(sign_in, (a, b), ("Alice", "Bob")))
+    path = "/api/playlists"
+    row = a.post(path, json=dict(title="Private", description="", tracks=[], saved=True)).json()
+    assert a.get(path).json() == [row]
+    assert b.get(path).json() == []
+    assert b.post(path, json=row).status_code == 404
+    assert not b.get("/api/search?q=private").json()["playlists"]
+    assert a.get("/api/search?q=private").json()["playlists"][0]["id"] == row["id"]
+    assert a.post("/api/logout").is_success
+    assert a.get(path).status_code == 401
+    assert b.get("/api/status").json()["user"]["id"] == "Bob"
+    assert settings.token_path.read_text() == settings.history_path.read_text() == "untouched"
+    assert not list((settings.home / "accounts").rglob("spotify_token.json"))
+    reopened = browser(create_shared_app(settings, ORIGIN))
+    reopened.cookies.update(b.cookies)
+    assert reopened.get(path).status_code == 401
+    sign_in(reopened, "Alice")
+    assert reopened.get(path).json() == [row]
+
+
+def test_shared_login_bound_to_browser_and_one_time(settings):
+    app = create_shared_app(settings, ORIGIN)
+    a, b = browser(app), browser(app)
+    assert a.get("/api/status").json()["logged_in"] is False
+    assert a.get("/api/taste").status_code == 401
+    assert a.post("/api/login", headers={"Origin": "https://other.example"}).status_code == 403
+    state = begin(a)
+    params = {"state": state, "code": "Alice"}
+    assert "expired" in b.get("/callback", params=params).headers["location"]
+    old = dict(a.cookies)
+    assert a.get("/callback", params=params).headers["location"] == "/"
+    b.cookies.update(old)
+    assert "expired" in b.get("/callback", params=params).headers["location"]
+    assert a.post("/api/sync").status_code == 401  # no page tag
+    assert a.post("/api/logout", headers={"X-Music-Session": "stale"}).status_code == 401
+    assert a.get("/api/status").json()["logged_in"]
+
+
+def test_expiry_and_last_logout(settings):
+    app = create_shared_app(settings, ORIGIN)
+    a, b = browser(app), browser(app)
+    sign_in(a, "Alice")
+    sign_in(b, "Alice")
+    registry = app.state.registry
+    tokens = registry.accounts["Alice"].tokens
+    assert a.post("/api/logout").status_code == 200
+    assert tokens.load() is not None
+    next(iter(registry.sessions.values())).expires = 0
+    assert b.get("/api/playlists").status_code == 401
+    assert tokens.load() is None
+
+
+def test_callback_denial_cooldown_and_expired_flow(settings):
+    app = create_shared_app(settings, ORIGIN)
+    c = browser(app)
+    registry = app.state.registry
+    state = begin(c)
+    next(iter(registry.flows.values())).expires = 0
+    assert "expired" in c.get(f"/callback?state={state}&code=a").headers["location"]
+    assert "denied" in c.get(f"/callback?state={begin(c)}&error=denied").headers["location"]
+    assert "failed" in c.get(f"/callback?state={begin(c)}&code=unavailable").headers["location"]
+    registry.usage.block_until(time.time() + 60, "rate")
+    assert "paused" in c.get(f"/callback?state={begin(c)}&code=a").headers["location"]
+    assert not registry.accounts and not registry.sessions
+
+
+def test_shared_requires_secure_origin(settings):
+    for origin in ["http://music.example.test", "https://music.example.test/path", "not-a-url"]:
+        with pytest.raises(ValueError):
+            create_shared_app(settings, origin)
+
+
+def test_play_save_and_update_use_the_right_spotify_account(settings, monkeypatch):
+    calls = []
+
+    def fake_request(self, method, path, **kwargs):
+        who = self._token().removeprefix("synthetic:")
+        calls.append((who, method, path))
+        if path == "/me/playlists":
+            return {"id": who, "external_urls": {"spotify": f"https://open.spotify.com/playlist/{who}"}}
+        return {"snapshot_id": "v1", "name": "Mix", "description": ""}
+
+    monkeypatch.setattr(SpotifyClient, "_request", fake_request)
+    app = create_shared_app(settings, ORIGIN)
+    a, b = browser(app), browser(app)
+    sign_in(a, "Alice")
+    sign_in(b, "Bob")
+    tracks = [dict(name="Song", artist="Artist", key="one", spotify_uri="spotify:track:abc")]
+    row = a.post("/api/playlists", json=dict(title="Mix", description="", tracks=tracks, saved=True)).json()
+    body = dict(id=row["id"], name="Mix", tracks=tracks)
+
+    def run(client, owner, path):
+        job_id = client.post(path, json=body).json()["job_id"]
+        job = app.state.registry.accounts[owner].app.state.jobs.wait(job_id)
+        assert job.status == "done", job.error
+        other = b if client is a else a
+        assert other.get("/api/jobs/" + job_id).status_code == 404
+
+    run(a, "Alice", "/api/save")
+    assert b.post("/api/spotify-update", json=body).status_code == 404
+    run(b, "Bob", "/api/play")
+    run(a, "Alice", "/api/spotify-update")
+    assert calls == [
+        ("Alice", "POST", "/me/playlists"),
+        ("Alice", "POST", "/playlists/Alice/items"),
+        ("Bob", "PUT", "/me/player/play"),
+        ("Alice", "GET", "/playlists/Alice"),
+        ("Alice", "PUT", "/playlists/Alice/items"),
+    ]

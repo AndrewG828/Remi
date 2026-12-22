@@ -164,9 +164,10 @@ def recommend(
 
 @app.command()
 def serve(
-    host: str = typer.Option("127.0.0.1", help="Keep this on loopback: the API can use your Spotify login."),
+    host: str = typer.Option("127.0.0.1", help="Bind address. Local mode must stay on loopback."),
     port: int = typer.Option(8000),
     open_browser: bool = typer.Option(True, "--open/--no-open", help="Open the UI in your browser."),
+    shared_origin: str | None = typer.Option(None, help="Enable separate accounts at this HTTPS origin."),
 ) -> None:
     """Run the web UI at http://127.0.0.1:8000."""
     import threading
@@ -181,11 +182,23 @@ def serve(
     if not (STATIC_DIR / "index.html").exists():
         console.print("[yellow]Frontend not built; serving the API only. Build it with "
                       "`npm --prefix frontend ci && npm --prefix frontend run build`.[/yellow]")
-    url = f"http://{host}:{port}"
+    if shared_origin:
+        from .web.multiuser import create_shared_app
+
+        url = shared_origin.rstrip("/")
+        try:
+            server = create_shared_app(load_settings(), url)
+        except (ValueError, RuntimeError) as exc:
+            raise typer.BadParameter(str(exc)) from exc
+    else:
+        if host not in {"127.0.0.1", "::1", "localhost"}:
+            raise typer.BadParameter("Local mode requires loopback. Use --shared-origin for shared access.")
+        url = f"http://{'[::1]' if host == '::1' else host}:{port}"
+        server = create_app(default_services(), warm=True)
     console.print(f"[green]The Music is running at {url}[/green]  (Ctrl+C to stop)")
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
-    uvicorn.run(create_app(default_services(), warm=True), host=host, port=port, log_level="warning")
+    uvicorn.run(server, host=host, port=port, log_level="warning", access_log=not shared_origin)
 
 
 def _show(tracks: list[Candidate], explain: bool) -> None:

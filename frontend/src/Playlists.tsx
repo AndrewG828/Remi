@@ -77,7 +77,7 @@ export function Playlists({ status, onLogin, onCreate, onEdit, initialId }: Prop
       <div>
         <h1 className="view__title">Playlists</h1>
         {visible.length > 0 && <p className="view__sub">{saved
-          ? `${visible.length} saved ${visible.length === 1 ? "playlist" : "playlists"} on this Mac`
+          ? `${visible.length} saved ${visible.length === 1 ? "playlist" : "playlists"} ${status?.multi_user ? "in your account" : "on this Mac"}`
           : "Your last 50 unsaved mixes from Create"}</p>}
       </div>
       <div className="seg" role="group" aria-label="Playlist collection">
@@ -100,7 +100,7 @@ export function Playlists({ status, onLogin, onCreate, onEdit, initialId }: Prop
         </svg>
       </div>
       <h2>{saved ? "Keep your favorite mixes here" : "No recent playlists yet"}</h2>
-      <p>{saved ? "Choose Save playlist on a mix to keep it on this Mac without adding it to Spotify." :
+      <p>{saved ? "Choose Save playlist on a mix to keep it here without adding it to Spotify." :
         "Create a mix and it’ll appear here automatically. Recent keeps your last 50 unsaved mixes."}</p>
       <button className="btn btn--primary" onClick={onCreate}><Plus size={18} /> Create a playlist</button>
     </div> : <div className="shelf">

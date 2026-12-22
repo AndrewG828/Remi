@@ -1,7 +1,7 @@
 """The one place the web app touches the recommender.
 
-The engine is picked once per process: the best trained item model under
-THEMUSIC_HOME/models (ALS first, then item2vec; see `themusic train`), else the
+The engine is picked once per app: the best trained item model under its
+home/models (ALS first, then item2vec; see `themusic train`), else the
 M1 heuristic ranker. Set THEMUSIC_ENGINE=heuristic|als|item2vec to force one.
 """
 
@@ -20,125 +20,111 @@ from ..itemmodel import ItemModel, load_item_model
 from ..models import Candidate, Intent, Track
 from ..recommender import CandidatePool, Catalog, Recommender, Weights
 
-_lock = threading.Lock()
-_loaded: dict[tuple[str, str], ItemModel | None] = {}
 _POOL_TTL = 5 * 60
 _POOL_LIMIT = 12
-_pools: OrderedDict[tuple, tuple[float, CandidatePool]] = OrderedDict()
-_generation = 0
 
 
-def _home() -> Path:
-    return Path(os.getenv("THEMUSIC_HOME", "~/.themusic")).expanduser()
+class Ranking:
+    """An app's lazy model and candidate pools, never shared across account homes."""
 
+    def __init__(self, home: Path):
+        self.home = home
+        self.lock = threading.Lock()
+        self.pools: OrderedDict[tuple, tuple[float, CandidatePool]] = OrderedDict()
+        self.generation = 0
+        self._loaded = False
+        self._model: ItemModel | None = None
 
-def _requested() -> str:
-    return os.getenv("THEMUSIC_ENGINE", "auto")
+    def item_model(self) -> ItemModel | None:
+        with self.lock:
+            if not self._loaded:
+                try:
+                    self._model = load_item_model(self.home, os.getenv("THEMUSIC_ENGINE", "auto"))
+                except Exception:  # a broken or partial model shouldn't take the app down
+                    self._model = None
+                self._loaded = True
+            return self._model
 
+    def clear_pools(self) -> None:
+        """Invalidate this app's Create pools after sync, including builds still in flight."""
+        with self.lock:
+            self.generation += 1
+            self.pools.clear()
 
-def item_model() -> ItemModel | None:
-    """The trained item model for this process (loaded once), or None."""
-    key = (str(_home()), _requested())
-    with _lock:
-        if key not in _loaded:
-            try:
-                _loaded[key] = load_item_model(_home(), key[1])
-            except Exception:  # a broken or partial model shouldn't take the app down
-                _loaded[key] = None
-        return _loaded[key]
+    def engine_name(self) -> str:
+        m = self.item_model()
+        return m.name if m is not None else "heuristic"
 
+    def weights(self) -> Weights:
+        return Weights.with_model() if self.item_model() is not None else Weights()
 
-def reset() -> None:
-    """Forget the loaded model (e.g. after `themusic train`); tests use this too."""
-    with _lock:
-        _loaded.clear()
-    clear_pools()
+    def build_recommender(self, catalog: Catalog, embedder: Embedder, taste: TasteProfile) -> Recommender:
+        return Recommender(catalog, embedder, taste, item_model=self.item_model())
 
+    def playlist(self, catalog: Catalog, embedder: Embedder, taste: TasteProfile, intent: Intent,
+                 seed_tracks: tuple[Track, ...] = (), in_library=None, *, pool_key: str = "",
+                 pinned: tuple[Track, ...] = (), exclude_keys: tuple[str, ...] = ()) -> list[Candidate]:
+        """Reuse scoring across slider changes, never a previous account's final selection.
 
-def clear_pools() -> None:
-    """Invalidate all Create pools after sync, including builds still in flight."""
-    global _generation
-    with _lock:
-        _generation += 1
-        _pools.clear()
+        pool_key is the authenticated owner (or explicit guest namespace). An empty key
+        disables caching. The caller reserves pinned slots and adjusts intent accordingly.
+        """
+        if intent.length <= 0:
+            return []
+        rec = self.build_recommender(catalog, embedder, taste)
+        if not (pool_key or pinned or exclude_keys):
+            return rec.playlist(intent, seed_tracks, in_library)
 
+        pool = None
+        if pool_key:
+            # The profile is deserialized afresh per job. Fingerprint values, not object
+            # identity or just counts; don't retain a copy of the user's full track list.
+            key = (pool_key, taste.spotify_derived, hash(tuple(taste.artist_weights.items())),
+                   hash(tuple(taste.track_weights.items())), intent.raw_prompt, tuple(intent.seed_artists),
+                   tuple(intent.moods), tuple(intent.genres), intent.energy, tuple(intent.exclude_artists),
+                   type(catalog), type(embedder), id(rec.item_model))
+            pools = self.pools
+            with self.lock:
+                generation = self.generation
+                now = monotonic()
+                for k in [k for k, (expiry, _) in pools.items() if expiry <= now]:
+                    del pools[k]
+                if key in pools:
+                    expiry, pool = pools[key]
+                    pools.move_to_end(key)
 
-def engine_name() -> str:
-    m = item_model()
-    return m.name if m is not None else "heuristic"
+        # Catalog/model work is deliberately outside the lock (web jobs already run serially).
+        if pool is None:
+            pool = rec.prepare(intent)
+            expiry = monotonic() + _POOL_TTL
 
+        def select(pool: CandidatePool) -> list[Candidate]:
+            return rec.select(pool, intent, seed_tracks, in_library, pinned=pinned,
+                              exclude_keys=exclude_keys, mix=True)
 
-def weights() -> Weights:
-    return Weights.with_model() if item_model() is not None else Weights()
+        chosen = select(pool)
+        if pool.expandable:
+            target = math.floor(intent.length * intent.discovery + 0.5)
+            fresh = sum(not (taste.knows(c.track) or (in_library and in_library(c.track))) for c in chosen)
+            # A deeper catalog can't find more familiar songs for an artist if all
+            # qualifying history was already included and there's no separate library.
+            short = (fresh < target or (in_library and len(chosen) - fresh < intent.length - target)
+                     or (intent.discovery > 0 and len(chosen) < intent.length))
+            if short or any(c.track.key in exclude_keys for c in chosen):
+                pool = rec.refill(pool, intent)
+                chosen = select(pool)
 
+        if pool_key:
+            with self.lock:
+                if generation == self.generation:
+                    pools[key] = (expiry, pool)
+                    while len(pools) > _POOL_LIMIT:
+                        pools.popitem(last=False)
+        return chosen
 
-def build_recommender(catalog: Catalog, embedder: Embedder, taste: TasteProfile) -> Recommender:
-    return Recommender(catalog, embedder, taste, item_model=item_model())
-
-
-def playlist(catalog: Catalog, embedder: Embedder, taste: TasteProfile, intent: Intent,
-             seed_tracks: tuple[Track, ...] = (), in_library=None, *, pool_key: str = "",
-             pinned: tuple[Track, ...] = (), exclude_keys: tuple[str, ...] = ()) -> list[Candidate]:
-    """Reuse scoring across slider changes, never a previous account's final selection.
-
-    pool_key is the authenticated owner (or explicit guest namespace). An empty key
-    disables caching. The caller reserves pinned slots and adjusts intent accordingly.
-    """
-    if intent.length <= 0:
-        return []
-    rec = build_recommender(catalog, embedder, taste)
-    if not (pool_key or pinned or exclude_keys):
-        return rec.playlist(intent, seed_tracks, in_library)
-
-    pool = None
-    if pool_key:
-        # The profile is deserialized afresh per job. Fingerprint values, not object
-        # identity or just counts; don't retain a copy of the user's full track list.
-        key = (pool_key, taste.spotify_derived, hash(tuple(taste.artist_weights.items())),
-               hash(tuple(taste.track_weights.items())), intent.raw_prompt, tuple(intent.seed_artists),
-               tuple(intent.moods), tuple(intent.genres), intent.energy, tuple(intent.exclude_artists),
-               type(catalog), type(embedder), id(rec.item_model))
-        with _lock:
-            generation = _generation
-            now = monotonic()
-            for k in [k for k, (expiry, _) in _pools.items() if expiry <= now]:
-                del _pools[k]
-            if key in _pools:
-                expiry, pool = _pools[key]
-                _pools.move_to_end(key)
-
-    # Catalog/model work is deliberately outside the lock (web jobs already run serially).
-    if pool is None:
-        pool = rec.prepare(intent)
-        expiry = monotonic() + _POOL_TTL
-
-    def select(pool: CandidatePool) -> list[Candidate]:
-        return rec.select(pool, intent, seed_tracks, in_library, pinned=pinned,
-                          exclude_keys=exclude_keys, mix=True)
-
-    chosen = select(pool)
-    if pool.expandable:
-        target = math.floor(intent.length * intent.discovery + 0.5)
-        fresh = sum(not (taste.knows(c.track) or (in_library and in_library(c.track))) for c in chosen)
-        # A deeper catalog can't find more familiar songs for an artist if all
-        # qualifying history was already included and there's no separate library.
-        short = (fresh < target or (in_library and len(chosen) - fresh < intent.length - target)
-                 or (intent.discovery > 0 and len(chosen) < intent.length))
-        if short or any(c.track.key in exclude_keys for c in chosen):
-            pool = rec.refill(pool, intent)
-            chosen = select(pool)
-
-    if pool_key:
-        with _lock:
-            if generation == _generation:
-                _pools[key] = (expiry, pool)
-                while len(_pools) > _POOL_LIMIT:
-                    _pools.popitem(last=False)
-    return chosen
-
-
-def recommend(catalog: Catalog, embedder: Embedder, taste: TasteProfile, n: int) -> list[Candidate]:
-    return build_recommender(catalog, embedder, taste).recommend(n)
+    def recommend(self, catalog: Catalog, embedder: Embedder, taste: TasteProfile,
+                  n: int) -> list[Candidate]:
+        return self.build_recommender(catalog, embedder, taste).recommend(n)
 
 
 # Human-readable names for the ranking features, in display order.
@@ -160,7 +146,7 @@ def contributions(c: Candidate, discovery: float, prompt_mode: bool = True,
     Whatever isn't explained by the weighted features (neighborhood penalties and
     their embedding refunds, untagged-track penalty) is reported as "adjust".
     """
-    w = w or weights()
+    w = w or Weights()
     vibe_w, tag_w = (w.vibe, w.tag_hit) if prompt_mode else (0.0, 0.0)
     f = c.features
     parts = {

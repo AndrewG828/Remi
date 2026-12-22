@@ -42,6 +42,8 @@ export interface Job<R = unknown> {
 }
 
 export interface Status {
+  multi_user?: boolean;
+  session_tag?: string;
   engine: string;
   catalog: string;
   llm_parser: boolean;
@@ -85,8 +87,15 @@ export interface SaveResult {
   missing: string[];
 }
 
+// Bind writes to the session that mounted this document, never a later status refresh.
+let sessionTag: string | undefined;
+export function bindSession(tag: string) {
+  sessionTag = tag;
+}
+
 async function handle<T>(r: Response): Promise<T> {
   if (!r.ok) {
+    if (r.status === 401 && sessionTag) window.location.reload();
     let msg = `${r.status} ${r.statusText}`;
     try {
       const body = await r.json();
@@ -97,15 +106,20 @@ async function handle<T>(r: Response): Promise<T> {
     }
     throw new Error(msg);
   }
-  return r.json() as Promise<T>;
+  return r.status === 204 ? undefined as T : r.json() as Promise<T>;
 }
 
 export const api = {
-  get: <T>(path: string) => fetch(path).then((r) => handle<T>(r)),
+  get: <T>(path: string, signal?: AbortSignal) => fetch(path, {
+    signal, headers: sessionTag ? { "X-Music-Session": sessionTag } : {},
+  }).then((r) => handle<T>(r)),
   post: <T>(path: string, body: unknown = {}) =>
     fetch(path, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(sessionTag && path !== "/api/login" ? { "X-Music-Session": sessionTag } : {}),
+      },
       body: JSON.stringify(body),
     }).then((r) => handle<T>(r)),
 };

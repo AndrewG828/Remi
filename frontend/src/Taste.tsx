@@ -58,10 +58,10 @@ export function Taste({
             {(firstSync || syncing === "full") && <RefreshCw size={16} className={syncing === "full" ? "spin" : ""} />}
             {syncing === "full" ? "Syncing" : "Full sync"}
           </button>
-          <button className="btn btn--ghost" onClick={onLogin} disabled={busy || !status.spotify_configured}
+          {!status.multi_user && <button className="btn btn--ghost" onClick={onLogin} disabled={busy || !status.spotify_configured}
             data-testid="button-reconnect">
             {loggingIn ? "Waiting for Spotify" : "Reconnect Spotify"}
-          </button>
+          </button>}
         </>
       ) : (
         <button className="btn btn--primary" onClick={onLogin} disabled={busy || !status?.spotify_configured}

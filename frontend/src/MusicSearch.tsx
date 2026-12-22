@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, ChevronRight, Clock3, ListEnd, Pause, Play, Plus, Search, Sparkles, X } from "lucide-react";
-import type { Track } from "./api";
+import { api, type Track } from "./api";
 import { usePlayer } from "./player";
 import { Cover } from "./ui";
 
@@ -55,9 +55,7 @@ export function MusicSearch({ active, paused, busy, onMix, onOpen }: Props) {
     const timer = setTimeout(async () => {
       try {
         const params = new URLSearchParams({ q: query, scope });
-        const r = await fetch(`/api/search?${params}`, { signal: abort.signal });
-        if (!r.ok) throw Error();
-        const data: Results = await r.json();
+        const data = await api.get<Results>(`/api/search?${params}`, abort.signal);
         if (!abort.signal.aborted) setResults(data);
       } catch {
         if (!abort.signal.aborted) setFailed(true);

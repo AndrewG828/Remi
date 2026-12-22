@@ -32,7 +32,7 @@ signals from Deezer's free public API and your listening history. Only Personal-
 - **M2:** ALS and item2vec on collected playlists only, with offline tests for continuation and artist discovery.
 - **M3:** learned ranker (LightGBM LambdaRank) using feedback (skips/saves), sequential model
   (SASRec-style) for "what you're into right now".
-- **M4:** hosted web app for you and friends. (A local web UI already ships; see below.)
+- **M4:** opt-in shared server for invited friends. Hosting is separate; see Shared mode below.
 
 ## How recommendations work
 
@@ -366,6 +366,53 @@ need `themusic login` or the **Connect Spotify** button in the app.
 
 **Dev mode** (hot reload): keep `themusic serve --no-open` running for the API, then run
 `npm --prefix frontend run dev` and open http://127.0.0.1:5173. Vite proxies `/api` to port 8000.
+
+### Shared mode for invited friends
+
+The default server uses your local login and stays on loopback. **Never forward that server to
+other people.** Start a separate instance with `--shared-origin` to require a Spotify sign-in
+before showing anyone a library. Friends do not need the repo, developer credentials, or an API key.
+
+1. Build the frontend above. Set `SPOTIFY_CLIENT_ID` on the server. Keep the existing CLI
+   redirect URI; shared mode derives its own from the origin.
+2. In the [Spotify dashboard](https://developer.spotify.com/dashboard), add the exact redirect URI
+   `http://127.0.0.1:8000/callback` for a local test. Under [User Management](https://developer.spotify.com/personal/documentation/web-api/concepts/user-management),
+   add each friend's Spotify email. For shared hosting, also register the HTTPS origin plus
+   `/callback`, e.g. `https://music.example.com/callback`.
+3. Stop any server using port 8000. To test with two accounts on one machine, run:
+
+   ```bash
+   .venv/bin/themusic serve --shared-origin http://127.0.0.1:8000
+   ```
+
+   Use two different browser profiles, not two tabs of one profile. Each person signs in,
+   opens **Your Taste**, and runs their first full sync. Check the displayed Spotify name
+   before saving. The account's first shared library starts empty, including for the owner.
+   Nothing imports or replaces your local login, history, trained models, or playlists.
+4. For friends on different devices, use one persistent server process behind a trusted
+   HTTPS reverse proxy. Replace the example domain with your real host:
+
+   ```bash
+   .venv/bin/themusic serve --no-open --shared-origin https://music.example.com
+   ```
+
+   Forward the entire origin, including `/callback`, to loopback port 8000. Preserve the
+   original Host and Origin headers. Do not cache API responses or log callback query strings.
+   Restrict access to the server, rate-limit login requests and protect the data directory
+   and backups. The command does not provision hosting, DNS, or TLS.
+
+**Storage and sessions.** Each verified Spotify ID gets its own directory under
+`THEMUSIC_HOME/accounts/` (default `~/.themusic/accounts/`), jobs, search index, and ranking
+cache. The host administrator can access the files. A shared account without its own trained
+model uses heuristic ranking. All accounts share the Spotify request budget and cooldown;
+the six-hour sync schedule is per account. Sessions last up to seven days. Sign out on
+shared devices. Signing out ends that browser session, not other devices or the saved library.
+Spotify credentials and sessions are in memory only, so restarting signs everyone out.
+Do not run multiple workers or replicas. Playback controls target the signed-in user's
+[active Premium device](https://developer.spotify.com/personal/documentation/web-api/reference/start-a-users-playback);
+the in-app player is still for previews.
+
+### Web architecture
 
 **How it fits together**
 

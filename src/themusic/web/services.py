@@ -85,14 +85,19 @@ class Services:
             return TasteProfile()
 
 
-def default_services(settings: Settings | None = None) -> Services:
+def default_services(settings: Settings | None = None, *, usage: SpotifyUsage | None = None,
+                     token_store: TokenStore | None = None) -> Services:
+    """Keep account data under settings.home, optionally sharing the API budget."""
     s = settings or load_settings()
+    s.home.mkdir(mode=0o700, parents=True, exist_ok=True)
     cache = Cache(s.cache_path)
-    usage = SpotifyUsage(s.usage_path)
+    if usage is None:
+        usage = SpotifyUsage(s.usage_path)
     catalog = Deezer(cache)
     parser = (LLMIntentParser(s.llm_api_key, s.llm_base_url, s.llm_model)
               if s.llm_api_key and s.llm_model else HeuristicIntentParser(catalog.artist_exists))
-    auth = (SpotifyAuth(s.spotify_client_id, s.spotify_redirect_uri, TokenStore(s.token_path))
+    store = token_store if token_store is not None else TokenStore(s.token_path)
+    auth = (SpotifyAuth(s.spotify_client_id, s.spotify_redirect_uri, store)
             if s.spotify_client_id else None)
 
     def spotify() -> SpotifyClient:
@@ -109,7 +114,7 @@ def default_services(settings: Settings | None = None) -> Services:
         spotify=spotify,
         parser=parser,
         embedder_factory=lambda: make_embedder(s.embedding_model),
-        logged_in=lambda: s.token_path.exists(),
+        logged_in=lambda: store.load() is not None if token_store is not None else s.token_path.exists(),
         auth=auth,
         history_mtime=lambda: s.history_path.stat().st_mtime if s.history_path.exists() else None,
         llm=bool(s.llm_api_key and s.llm_model),

@@ -77,13 +77,8 @@ class FakeSpotify:
 @pytest.fixture(autouse=True)
 def _no_trained_models(tmp_path, monkeypatch):
     """Keep tests off the real ~/.themusic models: an empty home means the heuristic engine."""
-    from themusic.web import engine
-
     monkeypatch.setenv("THEMUSIC_HOME", str(tmp_path))
     monkeypatch.delenv("THEMUSIC_ENGINE", raising=False)
-    engine.reset()
-    yield
-    engine.reset()
 
 
 @pytest.fixture
@@ -228,7 +223,8 @@ def test_sync_does_not_block_generation_or_start_twice(env, monkeypatch):
 
 def test_artwork_does_not_delay_or_overwrite_edits(env, monkeypatch):
     from themusic.models import Candidate
-    from themusic.web import engine
+
+    engine = env[0].app.state.ranking
 
     client = env[0]
     calls = []
@@ -254,7 +250,8 @@ def test_artwork_does_not_delay_or_overwrite_edits(env, monkeypatch):
 
 def test_refresh_reserves_the_pinned_slot(env, monkeypatch):
     from themusic.models import Candidate
-    from themusic.web import engine
+
+    engine = env[0].app.state.ranking
 
     def picks(cat, embedder, taste, intent, seeds, contains, *, pinned, exclude_keys, pool_key):
         assert len(pinned) == 1 and pinned[0].name == "Fireworks"

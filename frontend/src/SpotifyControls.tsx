@@ -11,7 +11,7 @@ interface Props {
   playlistId?: string;
   ensureLocal: () => Promise<string | undefined>;
   writing: boolean;
-  onLogin: () => void;
+  onLogin?: () => void;
   onLinked: () => void;
   onPlayback: () => void;
 }
@@ -130,7 +130,7 @@ export function SpotifyControls({ tracks, title, description, playlistId, ensure
       {error && (
         <div className="spotify-feedback" role="alert">
           {error}{" "}
-          {/permission|scope|reconnect|authoriz|log in|token|401|403/i.test(error) && (
+          {onLogin && /permission|scope|reconnect|authoriz|log in|token|401|403/i.test(error) && (
             <button type="button" className="btn btn--ghost btn--sm" onClick={onLogin}>Reconnect Spotify</button>
           )}
         </div>

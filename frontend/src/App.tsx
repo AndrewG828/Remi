@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AudioLines, CirclePause, Disc3, ListMusic, LoaderCircle, Search, Sparkles, X } from "lucide-react";
+import { AudioLines, CirclePause, Disc3, ListMusic, LoaderCircle, LogOut, Search, Sparkles, X } from "lucide-react";
 import { MusicSearch } from "./MusicSearch";
 import { Playlists } from "./Playlists";
 import { api, pollJob, type Status } from "./api";
@@ -10,7 +10,6 @@ import { useSpotifyUsage, type SyncMode } from "./SpotifyUsage";
 import { Cover, Progress, pct, type JobProgress } from "./ui";
 
 type Tab = "create" | "foryou" | "taste" | "playlists" | "search";
-const SYNC_KEY = "themusic:spotify-sync";
 const TABS: { id: Tab; label: string; icon: typeof Sparkles }[] = [
   { id: "create", label: "Create", icon: Sparkles },
   { id: "foryou", label: "For You", icon: Disc3 },
@@ -24,10 +23,11 @@ const tabFromHash = (): Tab => {
   return (TABS.find((t) => t.id === h)?.id ?? "create") as Tab;
 };
 
-export function App() {
+export function App({ initialStatus }: { initialStatus: Status }) {
+  const syncKey = "themusic:spotify-sync" + (initialStatus.multi_user ? ":" + initialStatus.session_tag : "");
   const [tab, setTabState] = useState<Tab>(tabFromHash);
   const [openPlaylist, setOpenPlaylist] = useState<string>();
-  const [status, setStatus] = useState<Status | null>(null);
+  const [status, setStatus] = useState(initialStatus);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [create, setCreate] = useState<CreateState>(emptyCreate);
   const [forYou, setForYou] = useState<ForYouState>(emptyForYou);
@@ -41,6 +41,7 @@ export function App() {
   const syncing = useRef(false);
   const statusRequest = useRef(0);
   const [loggingIn, setLoggingIn] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
   const setTab = useCallback((t: Tab) => {
@@ -76,14 +77,14 @@ export function App() {
       .get<Status>("/api/status")
       .then((s) => {
         if (request !== statusRequest.current) return;
+        if (s.session_tag !== initialStatus.session_tag) return window.location.reload();
         setStatus(s);
         setStatusError(null);
       })
       .catch((e) => {
         if (request === statusRequest.current) setStatusError(e.message);
       });
-  }, []);
-  useEffect(refreshStatus, [refreshStatus]);
+  }, [initialStatus.session_tag]);
   useEffect(() => {
     if (wasCoolingDown.current && !cooldown) refreshStatus();
     wasCoolingDown.current = !!cooldown;
@@ -108,8 +109,8 @@ export function App() {
     try {
       const jobId = resumeId ?? (await api.post<{ job_id: string }>("/api/sync", { mode })).job_id;
       try {
-        sessionStorage.setItem(SYNC_KEY + ":mode", mode);
-        sessionStorage.setItem(SYNC_KEY, jobId);
+        sessionStorage.setItem(syncKey + ":mode", mode);
+        sessionStorage.setItem(syncKey, jobId);
       } catch { /* Storage can be unavailable in a private window. */ }
       const result = await pollJob<{ mode: SyncMode; tracks: number; artists: number }>(jobId, ({ progress, message }) =>
         setSync({ mode, progress, message }),
@@ -123,20 +124,20 @@ export function App() {
       setSyncNotice({ error: mode, message: `Spotify sync failed: ${(e as Error).message}` });
     } finally {
       try {
-        sessionStorage.removeItem(SYNC_KEY);
-        sessionStorage.removeItem(SYNC_KEY + ":mode");
+        sessionStorage.removeItem(syncKey);
+        sessionStorage.removeItem(syncKey + ":mode");
       } catch { /* Storage is optional. */ }
       syncing.current = false;
       setSync(null);
     }
-  }, [refreshStatus, refreshUsage]);
+  }, [refreshStatus, refreshUsage, syncKey]);
 
   useEffect(() => {
     try {
-      const jobId = sessionStorage.getItem(SYNC_KEY);
-      if (jobId) void syncSpotify(sessionStorage.getItem(SYNC_KEY + ":mode") === "quick" ? "quick" : "full", jobId);
+      const jobId = sessionStorage.getItem(syncKey);
+      if (jobId) void syncSpotify(sessionStorage.getItem(syncKey + ":mode") === "quick" ? "quick" : "full", jobId);
     } catch { /* Storage is optional. */ }
-  }, [syncSpotify]);
+  }, [syncSpotify, syncKey]);
 
   useEffect(() => {
     const synced = status?.profile.synced_at;
@@ -179,7 +180,7 @@ export function App() {
   }, [status, loggingIn, cooldown, !!spotify.usage, sync, syncSpotify, refreshUsage]);
 
   async function login() {
-    if (loggingIn || cooldown || syncing.current) return;
+    if (status.multi_user || loggingIn || cooldown || syncing.current) return;
     setLoginError(null);
     const win = window.open("about:blank", "_blank");
     setLoggingIn(true);
@@ -204,6 +205,18 @@ export function App() {
       setLoggingIn(false);
       refreshStatus();
       void refreshUsage();
+    }
+  }
+
+  async function logout() {
+    setLoggingOut(true);
+    setLoginError(null);
+    try {
+      await api.post("/api/logout");
+      window.location.reload();
+    } catch {
+      setLoggingOut(false);
+      setLoginError("Could not sign out. Please try again.");
     }
   }
 
@@ -262,13 +275,16 @@ export function App() {
                 <span className="me__sub">Spotify connected</span>
               </div>
             </div>
-          ) : status && !accountPaused ? (
+          ) : !status.multi_user && !accountPaused ? (
             <button className="btn btn--primary btn--block" onClick={login} disabled={!!cooldown || !!sync || loggingIn || !status.spotify_configured} data-testid="button-login">
               {loggingIn ? <LoaderCircle size={16} className="spin" /> : null}
               {loggingIn ? "Waiting for Spotify" : "Connect Spotify"}
             </button>
           ) : null}
-          {loginError && <p className="side__err">{loginError}</p>}
+          {status.multi_user && <button className="btn btn--ghost btn--block" onClick={logout} disabled={loggingOut}>
+            <LogOut size={16} /> Sign out
+          </button>}
+          {loginError && <p className="side__err" role="alert">{loginError}</p>}
           {status?.user_error && !status.user && !accountPaused && <p className="side__err">{status.user_error}</p>}
         </div>
       </aside>
@@ -284,7 +300,7 @@ export function App() {
               <Cover src={status.user.image} alt="" size={28} round />
               <span className="me__name">{status.user.name}</span>
             </div>
-          ) : status && !accountPaused ? (
+          ) : !status.multi_user && !accountPaused ? (
             <button
               className="btn btn--primary btn--sm"
               onClick={login}
@@ -295,6 +311,9 @@ export function App() {
               {loggingIn ? "Waiting" : "Connect Spotify"}
             </button>
           ) : null)}
+          {status.multi_user && <button className="icon-btn" aria-label="Sign out" title="Sign out" onClick={logout} disabled={loggingOut}>
+            <LogOut size={19} />
+          </button>}
         </header>
         {loginError && <p className="mobile-err" role="alert">{loginError}</p>}
         {sync && (

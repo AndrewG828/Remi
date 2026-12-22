@@ -1407,6 +1407,33 @@ h3 {
 }
 
 /* ---- mobile header (account entry when the sidebar becomes a tab bar) -- */
+.session {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(ellipse at top, var(--accent-soft), transparent 65%);
+}
+.session__content { width: min(100%, 390px); text-align: center; }
+.session .brand { display: flex; justify-content: center; margin: 0 0 36px; padding: 0; }
+.session h1 { font-size: clamp(32px, 7vw, 46px); line-height: 1.05; letter-spacing: -.045em; text-wrap: balance; }
+.session p { margin: 18px 0 28px; color: var(--text-muted); line-height: 1.6; }
+.session [role="alert"] { color: var(--error); overflow-wrap: anywhere; }
+.session .btn { min-height: 48px; }
+.session small { display: block; margin-top: 16px; color: var(--text-muted); }
+.session-art { display: flex; justify-content: center; margin: 52px 0; isolation: isolate; }
+.session-art img {
+  width: 44%; aspect-ratio: 1; border-radius: 8px; object-fit: cover;
+  box-shadow: 0 12px 34px #0009; animation: rise .45s ease-out;
+}
+.session-art img:first-child { rotate: -14deg; margin-right: -21%; translate: 0 8%; }
+.session-art img:nth-child(2) { z-index: 1; }
+.session-art img:last-child { rotate: 14deg; margin-left: -21%; translate: 0 8%; }
+@media (max-height: 720px) {
+  .session-art { margin: 26px 0 36px; }
+  .session-art img { width: 36%; }
+}
 .mobile-top {
   display: none;
   align-items: center;

@@ -1,0 +1,221 @@
+"""Opt-in, single-process shared server. No fallback to the local owner's login."""
+
+from __future__ import annotations
+
+import hashlib
+import secrets
+import threading
+import time
+from dataclasses import dataclass, replace
+from urllib.parse import urlsplit
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.concurrency import run_in_threadpool
+from starlette.types import Receive, Scope, Send
+
+from ..config import Settings
+from ..spotify import SpotifyAuth, SpotifyClient, TokenStore
+from ..spotify.usage import SpotifyRateLimit, SpotifyUsage
+from .app import create_app, mount_frontend
+from .services import default_services
+
+FLOW_TTL = 600
+SESSION_TTL = 7 * 86400
+
+
+class MemoryTokens(TokenStore):
+    """Shared mode never writes a Spotify credential into the owner's token file."""
+
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.token: dict | None = None
+
+    def load(self) -> dict | None:
+        with self.lock:
+            return self.token
+
+    def save(self, token: dict | None) -> None:
+        with self.lock:
+            self.token = token
+
+
+@dataclass
+class Flow:
+    state: str
+    verifier: str
+    expires: float
+
+
+@dataclass
+class Account:
+    app: FastAPI
+    tokens: MemoryTokens
+
+
+@dataclass
+class Session:
+    account: Account
+    tag: str
+    expires: float
+
+
+class Registry:
+    def __init__(self, settings: Settings):
+        self.settings = settings
+        self.usage = SpotifyUsage(settings.usage_path)
+        self.accounts: dict[str, Account] = {}
+        self.sessions: dict[str, Session] = {}
+        self.flows: dict[str, Flow] = {}
+        self.lock = threading.RLock()
+
+    def remove(self, sid: str) -> None:
+        with self.lock:
+            old = self.sessions.pop(sid, None)
+            if old and not any(s.account is old.account for s in self.sessions.values()):
+                old.account.tokens.save(None)
+
+    def prune(self) -> None:
+        with self.lock:
+            now = time.monotonic()
+            for sid, session in list(self.sessions.items()):
+                if session.expires <= now:
+                    self.remove(sid)
+            for key, flow in list(self.flows.items()):
+                if flow.expires <= now:
+                    del self.flows[key]
+
+    def current(self, sid: str) -> Session | None:
+        with self.lock:
+            self.prune()
+            return self.sessions.get(sid)
+
+    def sign_in(self, profile: dict, token: dict) -> str:
+        # The account comes only from Spotify /me, never from browser input.
+        uid = profile["id"]
+        if not isinstance(uid, str) or not uid.strip():
+            raise ValueError("Missing Spotify identity")
+        with self.lock:
+            if uid not in self.accounts:
+                home = self.settings.home / "accounts" / hashlib.sha256(uid.encode()).hexdigest()
+                home.mkdir(mode=0o700, parents=True, exist_ok=True)
+                tokens = MemoryTokens()
+                services = default_services(replace(self.settings, home=home),
+                                            usage=self.usage, token_store=tokens)
+                self.accounts[uid] = Account(create_app(services, static_dir=None, shared=True), tokens)
+            account = self.accounts[uid]
+            account.tokens.save(token)
+            account.app.state.services._me = profile
+            sid = secrets.token_urlsafe(32)
+            self.sessions[sid] = Session(account, secrets.token_urlsafe(16), time.monotonic() + SESSION_TTL)
+            return sid
+
+
+def create_shared_app(settings: Settings, origin: str) -> FastAPI:
+    """Serve the UI and its OAuth callback on the same trusted origin."""
+    settings.require("spotify_client_id")
+    origin = origin.rstrip("/")
+    url = urlsplit(origin)
+    secure = url.scheme == "https"
+    if (not url.hostname or url.username is not None or url.netloc != url.netloc.lower()
+            or origin != f"{url.scheme}://{url.netloc}"
+            or not (secure or (url.scheme == "http" and url.hostname in {"127.0.0.1", "::1"}))):
+        raise ValueError("Use an HTTPS origin without a path, or http://127.0.0.1:8000 for local testing.")
+    settings = replace(settings, spotify_redirect_uri=origin + "/callback")
+    registry = Registry(settings)
+    app = FastAPI(openapi_url=None)
+    app.state.registry = registry
+    prefix = "__Host-" if secure else ""
+    session_cookie, flow_cookie = prefix + "music_session", prefix + "music_flow"
+    cookie_options = dict(httponly=True, secure=secure, samesite="lax", path="/")
+
+    @app.middleware("http")
+    async def boundaries(request: Request, call_next):
+        if request.headers.get("host") != url.netloc:
+            return JSONResponse({"detail": "Unexpected host"}, status_code=400)
+        if request.method not in {"GET", "HEAD"} and request.headers.get("origin") != origin:
+            return JSONResponse({"detail": "Unexpected origin"}, status_code=403)
+        sid = request.cookies.get(session_cookie, "")
+        session = await run_in_threadpool(registry.current, sid)
+        request.state.session = session
+        if session:
+            request.state.session_tag = session.tag
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    @app.post("/api/login")
+    def login(request: Request):
+        if request.state.session:
+            raise HTTPException(409, "Sign out before switching accounts.")
+        auth = SpotifyAuth(settings.spotify_client_id, settings.spotify_redirect_uri, MemoryTokens())
+        target, state, verifier = auth.authorize(choose_account=True)
+        key = secrets.token_urlsafe(32)
+        with registry.lock:
+            registry.flows.pop(request.cookies.get(flow_cookie, ""), None)
+            if len(registry.flows) >= 128:
+                raise HTTPException(429, "Too many pending logins. Try again later.")
+            registry.flows[key] = Flow(state, verifier, time.monotonic() + FLOW_TTL)
+        response = JSONResponse({"url": target})
+        response.set_cookie(flow_cookie, key, max_age=FLOW_TTL, **cookie_options)
+        return response
+
+    @app.get("/callback")
+    def callback(request: Request, state: str = "", code: str = "", error: str = ""):
+        key = request.cookies.get(flow_cookie, "")
+        with registry.lock:
+            flow = registry.flows.get(key)
+            if not flow or state != flow.state or request.state.session:
+                return RedirectResponse("/?login_error=expired", 303)
+            del registry.flows[key]
+        if error or not code:
+            return RedirectResponse("/?login_error=denied", 303)
+        try:
+            if registry.usage.summary()["retry_at"]:
+                return RedirectResponse("/?login_error=paused", 303)
+            auth = SpotifyAuth(settings.spotify_client_id, settings.spotify_redirect_uri, MemoryTokens())
+            token = auth.exchange(code, flow.verifier)
+            profile = SpotifyClient(auth.access_token, usage=registry.usage).me()
+            sid = registry.sign_in(profile, token)
+        except SpotifyRateLimit:
+            return RedirectResponse("/?login_error=paused", 303)
+        except (httpx.HTTPError, RuntimeError, ValueError, KeyError, TypeError, OSError):
+            return RedirectResponse("/?login_error=failed", 303)
+        response = RedirectResponse("/", 303)
+        response.delete_cookie(flow_cookie, **cookie_options)
+        response.set_cookie(session_cookie, sid, max_age=SESSION_TTL, **cookie_options)
+        return response
+
+    @app.post("/api/logout")
+    def logout(request: Request):
+        session = request.state.session
+        if session and request.headers.get("x-music-session") != session.tag:
+            raise HTTPException(401, "Session changed")
+        registry.remove(request.cookies.get(session_cookie, ""))
+        response = JSONResponse({"ok": True})
+        response.delete_cookie(session_cookie, **cookie_options)
+        return response
+
+    async def private_api(scope: Scope, receive: Receive, send: Send):
+        request = Request(scope)
+        session = request.state.session
+        if not session and scope["path"] == "/api/status" and request.method == "GET":
+            response = JSONResponse({"multi_user": True, "logged_in": False,
+                                     "spotify_configured": True, "login": {"status": "idle"}})
+        elif not session or ((request.method != "GET" or "x-music-session" in request.headers) and
+                             request.headers.get("x-music-session") != session.tag):
+            response = JSONResponse({"detail": "Sign in again"}, status_code=401)
+        else:
+            # Account routers already include /api. Keep their jobs and caches bound
+            # to the same services even after the initiating browser has disconnected.
+            await session.account.app({**scope, "root_path": ""}, receive, send)
+            return
+        await response(scope, receive, send)
+
+    app.mount("/api", private_api)
+    mount_frontend(app)
+    return app

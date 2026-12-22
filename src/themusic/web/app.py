@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -85,14 +85,19 @@ def track_json(t: Track) -> dict:
 
 
 def create_app(services: Services, jobs: JobManager | None = None,
-               static_dir: Path | None = STATIC_DIR, warm: bool = False) -> FastAPI:
+               static_dir: Path | None = STATIC_DIR, warm: bool = False, *,
+               shared: bool = False) -> FastAPI:
     """Build the app. `warm=True` precomputes the taste view in the background so the
     first visit to "Your taste" doesn't wait on ~50 cold Deezer lookups."""
-    app = FastAPI(title="The Music", docs_url="/api/docs", openapi_url="/api/openapi.json")
+    app = FastAPI(title="The Music", docs_url="/api/docs",
+                  openapi_url=None if shared else "/api/openapi.json")
     jobs = jobs or JobManager()
     previews = PreviewCache()
     usage = getattr(services, "usage", None) or SpotifyUsage()
-    playlists = PlaylistStore(services.library_home or load_settings().home)
+    home = services.library_home or load_settings().home
+    playlists = PlaylistStore(home)
+    ranking = engine.Ranking(home)
+    app.state.ranking = ranking
     login_state: dict[str, Any] = {"status": "idle", "error": None, "url": None}
     app.state.services, app.state.jobs = services, jobs
 
@@ -229,13 +234,14 @@ def create_app(services: Services, jobs: JobManager | None = None,
                         job: Job) -> list[dict]:
         lib = library()
         out = []
+        weights = ranking.weights()
         job.update(0.94, "Arranging your mix")
         for c in cands:
             out.append({
                 **track_json(c.track),
                 "score": round(c.score, 3),
                 "features": {k: round(v, 3) for k, v in c.features.items()},
-                "contributions": engine.contributions(c, discovery, prompt_mode),
+                "contributions": engine.contributions(c, discovery, prompt_mode, weights),
                 "sources": sorted(c.sources),
                 "tags": c.track.tags[:6],
                 "known": taste.knows(c.track) or bool(lib and lib.contains(c.track)),
@@ -243,7 +249,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
         return out
 
     def expected_calls(intent: Intent, taste) -> dict[str, int]:
-        cfg = engine.build_recommender(services.catalog, services.embedder, taste).cfg
+        cfg = ranking.build_recommender(services.catalog, services.embedder, taste).cfg
         tags = len(intent.moods) + len(intent.genres)
         return {
             "similar": len(intent.seed_artists) + min(cfg.taste_artists, len(taste.artist_weights)),
@@ -254,7 +260,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
 
     # ---- status & taste ----------------------------------------------------
     @app.get("/api/status")
-    def status() -> dict:
+    def status(request: Request) -> dict:
         taste = services.taste()
         user, user_error = None, None
         try:
@@ -266,9 +272,10 @@ def create_app(services: Services, jobs: JobManager | None = None,
         except Exception as e:
             user_error = str(e)
         return {
-            "engine": engine.engine_name(),
+            "engine": ranking.engine_name(),
             "catalog": type(services.catalog).__name__.lower(),
             "llm_parser": services.llm,
+            **({"multi_user": True, "session_tag": request.state.session_tag} if shared else {}),
             "spotify_configured": services.auth is not None,
             "logged_in": services.logged_in(),
             "user": user,
@@ -381,7 +388,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
             job.update(0.05, "Loading the ranking model")
             cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
             lib = library()
-            cands = engine.playlist(cat, services.embedder, taste, i, tuple(tracks),
+            cands = ranking.playlist(cat, services.embedder, taste, i, tuple(tracks),
                                     lib.contains if lib else None, pool_key=owner)
             if not cands:
                 raise ValueError("No matches for this mix. Try another artist or move Discovery toward 50%.")
@@ -405,7 +412,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
             job.update(0.05, "Loading the ranking model")
             i = Intent(length=body.n, discovery=0.9)
             cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
-            cands = engine.recommend(cat, services.embedder, taste, body.n)
+            cands = ranking.recommend(cat, services.embedder, taste, body.n)
             rows = candidates_json(cands, 0.9, False, taste, job)
             # Visiting For You can generate the same mix repeatedly. Only explicit
             # saves should persist it or consume a slot in playlist history.
@@ -433,13 +440,13 @@ def create_app(services: Services, jobs: JobManager | None = None,
                 i.length = len(old)
                 i.discovery = max(0.0, min(1.0, (target - pinned_new) / len(old)))
                 cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
-                cands = engine.playlist(cat, services.embedder, taste, i, tuple(seeds),
+                cands = ranking.playlist(cat, services.embedder, taste, i, tuple(seeds),
                                         lib.contains if lib else None, pool_key=owner,
                                         pinned=tuple(pinned), exclude_keys=old)
             else:
                 i = Intent(length=len(old), discovery=0.9)
                 cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
-                pool = engine.recommend(cat, services.embedder, taste, 2 * len(body.tracks))
+                pool = ranking.recommend(cat, services.embedder, taste, 2 * len(body.tracks))
                 keep = {t.key for t in pinned}
                 cands = sorted((c for c in pool if c.track.key not in keep),
                                key=lambda c: c.track.key in old)[:len(old)]
@@ -457,7 +464,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
 
     def invalidate_caches() -> None:
         search_index.cache_clear()
-        engine.clear_pools()
+        ranking.clear_pools()
         with parse_lock:
             parsed.clear()
         with taste_lock:
@@ -510,7 +517,6 @@ def create_app(services: Services, jobs: JobManager | None = None,
         return RedirectResponse(url, status_code=307)
 
     # ---- Spotify login -----------------------------------------------------
-    @app.post("/api/login")
     def login() -> dict:
         auth = services.auth
         if auth is None:
@@ -542,6 +548,9 @@ def create_app(services: Services, jobs: JobManager | None = None,
         ready.wait(5)
         return dict(login_state)
 
+    if not shared:
+        app.post("/api/login")(login)
+
     if warm:
         def warm_taste() -> None:
             try:
@@ -551,7 +560,11 @@ def create_app(services: Services, jobs: JobManager | None = None,
 
         threading.Thread(target=warm_taste, daemon=True, name="warm-taste").start()
 
-    # ---- frontend ----------------------------------------------------------
+    mount_frontend(app, static_dir)
+    return app
+
+
+def mount_frontend(app: FastAPI, static_dir: Path | None = STATIC_DIR) -> None:
     if static_dir and (static_dir / "index.html").exists():
         static_dir = static_dir.resolve()
         app.mount("/assets", StaticFiles(directory=static_dir / "assets"), name="assets")
@@ -572,5 +585,3 @@ def create_app(services: Services, jobs: JobManager | None = None,
                 "<code>npm --prefix frontend ci &amp;&amp; npm --prefix frontend run build</code>, "
                 "then restart <code>themusic serve</code>.</p>"
             )
-
-    return app
