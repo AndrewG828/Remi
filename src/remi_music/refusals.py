@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from .names import MARK
-from .wording import GAP, SKIP, STOP, phrases, split, styles
+from .wording import GAP, SKIP, STOP, phrases, split, styles, topic_names
 from .years import MUSIC
 
 NAME = f"[{chr(MARK)}-\uf8ff]"  # stands for an artist, a song or a collection found earlier
@@ -40,7 +40,7 @@ def divide(text: str) -> tuple[str, list[str]]:
     text = _FIXED.sub(_fixed, _NOT_MINE.sub(r"no \1", text))
     wanted, refused, start = [], [], 0
     for m in _REFUSAL.finditer(text):
-        if m.start() < start or re.search(r"\babout\s+(?:\w+\s+)?$", text[:m.start()], re.I):
+        if m.start() < start or _subject(text, m.start()):
             continue  # "songs about not giving up"
         stop = _end(text, m.end())
         if m["feeling"] and not _musical(text[m.end():stop]):
@@ -52,10 +52,25 @@ def divide(text: str) -> tuple[str, list[str]]:
     return f" {GAP} ".join([*wanted, text[start:]]), refused
 
 
+def subject_end(text: str, at: int) -> int:
+    """Where a listed subject that starts here ends, or here if none does."""
+    at = re.compile(rf"\s*(?:(?:{'|'.join(SKIP)})\s+)*", re.I).match(text, at).end()
+    end, hit = at, topic_names().at(split(text[at:]), 0)
+    while hit and len(split(text[at:end])) < hit[0]:
+        end = re.compile(r"[^\w&+$]*[\w&+$]+(?:['’]\w+)*").match(text, end).end()
+    return end
+
+
+def _subject(text: str, at: int) -> bool:
+    """Whether the word here is part of what songs are about: "rock and roll will never die"."""
+    about = list(re.finditer(r"\babout\s+", text[:at], re.I))
+    return bool(about) and (subject_end(text, about[-1].end()) > at or len(text[about[-1].end():at].split()) < 2)
+
+
 def _fixed(m: re.Match) -> str:
     words = split(m.string[m.start():m.start() + 80])
-    listed = phrases().at(words, 0)
-    return m[0] if listed and listed[0] > 1 else f" {GAP} "
+    hits = [table.at(words, 0) for table in (phrases(), topic_names())]
+    return m[0] if any(hit and hit[0] > 1 for hit in hits) else f" {GAP} "
 
 
 def _end(text: str, at: int) -> int:

@@ -15,7 +15,7 @@ from .intent import normalize_request
 from .lengths import measure
 from .models import Ask, Facets
 from .names import MARK, Mention, mask
-from .refusals import NAME, divide
+from .refusals import NAME, divide, subject_end
 from .wording import GAP, STOP, Style, blank, phrases, split, styles, topic_names, topics
 from .years import MUSIC, Span, ever, limits, named, period
 
@@ -114,7 +114,7 @@ _BALLADS = re.compile(r"\b(?:power |slow |sad |love |soft )?(?:ballads?|slow (?:
 _QUIET = {"drums": "energetic", "percussion": "energetic", "screaming": "aggressive", "guitar solos": "intense", "drops": "energetic"}
 
 # ---- subjects and joined sounds -----------------------------------------------------
-_ABOUT = re.compile(r"(?<!\bhow )(?<!\bwhat )(?<!\bthink )(?<!\bthinking )(?<!\bout and )(?<!\bup and )\babout\s+(?!to\b|\d)"
+_ABOUT = re.compile(r"(?<!\bhow )(?<!\bwhat )(?<!\bthink )(?<!\bthinking )(?<!\bout and )(?<!\bup and )\babout\s+(?!to\b|\d+\s*(?:min|hour|song|track|bpm))"
                     r"([^,.;:!?\n]+?)(?=[,.;:!?\n]|\s+(?:but|for|while|when|with|that|to (?:play|listen|help))\b|$)", re.I)
 _AND = re.compile(r"\s*(?:,\s*(?:and\s+|or\s+)?|\s+(?:and|or|plus)\s+|&|/)\s*", re.I)
 _LISTED = re.compile(rf"{_AND.pattern}([\w' -]+?)(?=[,.;:!?\n&/]|\s+(?:and|or|plus|but|for|while|when|with|that)\b|$)", re.I)
@@ -329,10 +329,7 @@ def _subject(f: Facets, text: str) -> Set[int]:
     m = _ABOUT.search(text)
     if not m:
         return frozenset()
-    end = m.end(1)
-    if hit := topic_names().at(split(text[m.start(1):]), 0):  # a listed subject may go on: "falling for a friend"
-        while end < len(text) and len(split(text[m.start(1):end])) < hit[0]:
-            end += 1
+    end = max(m.end(1), subject_end(text, m.start(1)))  # a listed subject may go on: "friends with benefits"
     # "Love, loss and hope" is a list of subjects. "Summer, upbeat and fun" isn't.
     while (n := _LISTED.match(text, end)) and n[1] in topic_names():
         end = n.end()

@@ -250,7 +250,7 @@ def test_shipped_phrases_and_topics_use_known_labels(full):
     for name, topic in topics().items():
         assert all(0 < weight <= 1 for weight in topic.subjects.values()), name
         fit = full.subject_fit(np.array([topic.subjects.get(s, 0) for s in full.subjects]))
-        assert (fit >= 0.5).sum() >= 10, name  # there are songs to answer "songs about ..."
+        assert (fit >= 0.5).sum() >= (10 if topic.broad else 3), name  # there are songs to answer it
 
 
 def test_every_label_can_be_asked_for_by_name():

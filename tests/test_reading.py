@@ -202,7 +202,10 @@ def test_number_of_songs(prompt, fewest, most):
     ("songs about moving away", {"leaving"}, set()), ("country songs about my dad", {"fathers"}, set()),
     ("something about summer", {"summer"}, set()), ("no songs about love", set(), {"love"}),
     ("songs about love but not about heartbreak", {"love"}, {"breakup"}),
-    ("songs about being broke", {"broke"}, set()),  # not a topic of its own, so the word is kept
+    ("songs about being broke", {"being broke"}, set()),
+    ("songs about friends with benefits", {"friends with benefits"}, set()),
+    ("songs about war", {"protest", "war"}, set()),  # one side of a broad subject, so the word is kept
+    ("songs about zebras", {"zebras"}, set()),  # not listed, so the word is kept
     ("songs about not giving up", {"resilience"}, set()), ("no love songs", set(), {"love"}),
 ])
 def test_what_songs_are_about(prompt, subjects, refused):
