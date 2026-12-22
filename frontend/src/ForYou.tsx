@@ -1,19 +1,41 @@
 import { useEffect, useRef } from "react";
-import { ArrowRight, RefreshCw } from "lucide-react";
+import { ArrowRight, RefreshCw, Undo2 } from "lucide-react";
 import { runJob, type PlaylistResult, type Status, type Track } from "./api";
 import { PlaylistEditor } from "./PlaylistEditor";
 import { ErrorNote, Progress, SkeletonRows, type JobProgress } from "./ui";
+import "./ForYou.css";
 
-export interface ForYouState {
-  job: JobProgress | null;
-  error: string | null;
+interface Mix {
   playlistId?: string;
   tracks: Track[] | null;
   title: string;
   n: number;
 }
 
-export const emptyForYou: ForYouState = { tracks: null, title: "For You", n: 30, job: null, error: null };
+export interface ForYouState extends Mix {
+  job: JobProgress | null;
+  error: string | null;
+  requested?: number;
+  previous?: Mix;
+  recent: string[];
+  revision: number;
+}
+
+export const emptyForYou: ForYouState = {
+  tracks: null, title: "For You", n: 30, job: null, error: null, recent: [], revision: 0,
+};
+
+function withPins(current: Track[], incoming: Track[], n: number) {
+  const pins = current.filter(t => t.pinned);
+  const keys = new Set(pins.map(t => t.key));
+  const uris = new Set(pins.map(t => t.spotify_uri).filter(Boolean));
+  const next = incoming.filter(t => !keys.has(t.key) && !(t.spotify_uri && uris.has(t.spotify_uri)))
+    .slice(0, n - pins.length);
+  current.forEach((t, index) => {
+    if (t.pinned) next.splice(index, 0, t);
+  });
+  return next;
+}
 
 export function ForYou({
   state,
@@ -32,21 +54,46 @@ export function ForYou({
   // StrictMode can repeat the initial effect before App renders the queued state.
   const loading = useRef(false);
   const hasHistory = (status?.profile.artists ?? 0) > 0;
+  const current = state.tracks ?? [];
+  const pinned = current.filter(t => t.pinned).length;
 
   async function load(n = state.n) {
-    if (job || loading.current) return;
+    if (job || loading.current || pinned > n) return;
     loading.current = true;
-    setState((s) => ({ ...s, n, error: null, job: { progress: 0, message: "Queued" } }));
+    setState((s) => ({ ...s, requested: n, error: null, job: { progress: 0, message: "Queued" } }));
     try {
-      const res = await runJob<PlaylistResult>("/api/recommend", { n }, ({ progress, message }) =>
+      const current_keys = current.map(t => t.key).slice(0, 100);
+      const recent_keys = [...new Set([...current_keys, ...state.recent])].slice(0, 300);
+      const res = await runJob<PlaylistResult>("/api/recommend", { n, current_keys, recent_keys }, ({ progress, message }) =>
         setState((s) => ({ ...s, job: { progress, message } })),
       );
-      setState((s) => ({ ...s, job: null, playlistId: res.playlist_id, title: "For You", tracks: res.tracks }));
+      if (!res.tracks.length) throw new Error("No recommendations found. Try syncing your listening history.");
+      const tracks = withPins(current, res.tracks, n);
+      if (state.n === n && tracks.every(t => current_keys.includes(t.key))) {
+        throw new Error("No new matches this time. Your mix is unchanged.");
+      }
+      setState(s => {
+        if (s.tracks !== state.tracks || s.title !== state.title) {
+          return { ...s, job: null, error: "Your edits were kept. Refresh again to use the new selection." };
+        }
+        const previous = s.tracks?.length
+          ? { tracks: s.tracks, n: s.n, playlistId: s.playlistId, title: s.title } : undefined;
+        return {
+          ...emptyForYou, tracks, n, previous, revision: s.revision + 1,
+          recent: [...new Set([...tracks.map(t => t.key), ...recent_keys])].slice(0, 300),
+        };
+      });
     } catch (e) {
       setState((s) => ({ ...s, job: null, error: (e as Error).message }));
     } finally {
       loading.current = false;
     }
+  }
+
+  function undo() {
+    setState(s => s.previous && !s.job ? {
+      ...s, ...s.previous, previous: undefined, revision: s.revision + 1, error: null, requested: undefined,
+    } : s);
   }
 
   useEffect(() => {
@@ -70,14 +117,15 @@ export function ForYou({
                   className={state.n === n ? "on" : ""}
                   aria-pressed={state.n === n}
                   onClick={() => load(n)}
-                  disabled={!!job}
+                  disabled={!!job || pinned > n}
+                  title={pinned > n ? "Unpin some songs to choose a smaller mix" : undefined}
                   data-testid={`button-foryou-${n}`}
                 >
                   {n}
                 </button>
               ))}
             </div>
-            <button className="btn btn--ghost" onClick={() => load()} disabled={!!job} data-testid="button-foryou-refresh">
+            <button className="btn btn--ghost" onClick={() => load()} disabled={!!job || pinned >= state.n} data-testid="button-foryou-refresh">
               <RefreshCw size={16} className={job ? "spin" : ""} /> Refresh
             </button>
           </div>
@@ -105,20 +153,32 @@ export function ForYou({
       {(!status || job) && (
         <div className="working">
           {job && <Progress label="Building For You" value={job.progress} message={job.message} />}
-          <SkeletonRows />
+          {!state.tracks && <SkeletonRows />}
         </div>
       )}
-      {error && <ErrorNote message={error} onRetry={() => load()} />}
-      {state.tracks && !job && (
+      {error && <ErrorNote message={error} onRetry={() => load(state.requested)} />}
+      {state.tracks && (
+        <div className="foryou-actions">
+          <span role="status">{pinned ? `${pinned} pinned · ${current.length - pinned} to refresh` :
+            "Pin songs to keep them when you refresh."}</span>
+          {state.previous && <button type="button" className="btn btn--ghost btn--sm"
+            onClick={undo} disabled={!!job} data-testid="button-foryou-undo">
+            <Undo2 size={15} /> Undo refresh
+          </button>}
+        </div>
+      )}
+      {state.tracks && (
         <PlaylistEditor
+          key={state.revision}
+          hideRefresh
           playlistId={state.playlistId}
-          onStored={row => setState(s => s.tracks === state.tracks && !s.job
+          onStored={row => setState(s => s.tracks === state.tracks
             ? { ...s, playlistId: row.id } : s)}
           discovery={0.9}
           tracks={state.tracks}
-          setTracks={(tracks) => setState((s) => s.tracks === state.tracks && !s.job ? { ...s, tracks } : s)}
+          setTracks={(tracks) => setState((s) => s.tracks === state.tracks ? { ...s, tracks } : s)}
           title={state.title}
-          setTitle={(title) => setState((s) => ({ ...s, title }))}
+          setTitle={(title) => setState((s) => s.revision === state.revision ? { ...s, title } : s)}
           description="Picked from your listening history by The Music"
           status={status}
           onLogin={onLogin}

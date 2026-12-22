@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, ArrowUpRight, ChevronLeft, ChevronRight, LoaderCircle, RotateCcw, Shuffle } from "lucide-react";
 import { runJob, type Intent, type PlaylistResult, type Status, type Track } from "./api";
 import { PlaylistEditor } from "./PlaylistEditor";
+import { WelcomeMix } from "./WelcomeMix";
 import { ErrorNote, Progress, SkeletonRows, pct, type JobProgress } from "./ui";
 
 const IDEAS = [
@@ -58,6 +59,7 @@ function MoodShelf({ generate }: { generate: (prompt: string) => void }) {
 }
 
 export interface CreateState {
+  starterArtists?: string[];
   job: JobProgress | null;
   error: string | null;
   playlistId?: string;
@@ -134,11 +136,17 @@ export function Create({
   setState,
   status,
   onLogin,
+  welcome, onDismiss, onFirstSync, cooldown, checking,
 }: {
   state: CreateState;
   setState: (fn: (s: CreateState) => CreateState) => void;
   status: Status | null;
   onLogin: () => void;
+  welcome: boolean;
+  onDismiss: () => void;
+  onFirstSync: () => void;
+  cooldown: string | null;
+  checking: boolean;
 }) {
   const { job, error } = state;
   const input = useRef<HTMLTextAreaElement>(null);
@@ -156,15 +164,15 @@ export function Create({
 
   const set = (patch: Partial<CreateState>) => setState((s) => ({ ...s, ...patch }));
 
-  async function generate(prompt = state.prompt) {
+  async function generate(prompt = state.prompt, starters = prompt === state.prompt ? state.starterArtists : undefined) {
     if (!prompt.trim() || job) return;
     // Only App state is updated by the job, even while this tab is unmounted.
-    set({ prompt, intent: null, tracks: null, playlistId: undefined, error: null,
+    set({ prompt, starterArtists: starters, intent: null, tracks: null, playlistId: undefined, error: null,
       job: { progress: 0, message: "Queued" } });
     try {
       const res = await runJob<PlaylistResult>(
         "/api/playlist",
-        { prompt, length: state.length, discovery: state.discovery },
+        { prompt, length: state.length, discovery: state.discovery, starter_artists: starters },
         ({ progress, message, meta }) =>
           setState((s) => ({ ...s, job: { progress, message }, intent: s.intent ?? meta.intent ?? null })),
       );
@@ -178,6 +186,14 @@ export function Create({
   const discovery = state.discovery ?? state.intent?.discovery ?? 0.5;
   const length = state.length ?? state.intent?.length ?? 25;
 
+  if (welcome && !job && !state.tracks) {
+    return <WelcomeMix onSync={onFirstSync} onSkip={onDismiss} cooldown={cooldown} checking={checking}
+      onMix={artists => {
+        onDismiss();
+        void generate(artists.join(" and ") + " vibes", artists);
+      }} />;
+  }
+
   return (
     <div className={`view studio${job || state.tracks ? " studio--compact" : ""}`}>
       <section className="compose" aria-labelledby="compose-h">
@@ -189,7 +205,7 @@ export function Create({
             const next = idea < 0 ? 0 : (idea + 1 + Math.floor(Math.random() * (IDEAS.length - 1))) % IDEAS.length;
             if (state.prompt !== IDEAS[idea]?.[1]) setDraft(state.prompt);
             setIdea(next);
-            set({ prompt: IDEAS[next][1] });
+            set({ prompt: IDEAS[next][1], starterArtists: undefined });
             input.current?.focus();
           }}>
           <img key={idea} alt="" src={`/art/${IDEAS[Math.max(0, idea)][0]}.webp`} />
@@ -216,7 +232,7 @@ export function Create({
             rows={1}
             value={state.prompt}
             placeholder={narrow ? "Describe a playlist…" : "Describe a playlist, an artist, or a feeling…"}
-            onChange={(e) => set({ prompt: e.target.value })}
+            onChange={(e) => set({ prompt: e.target.value, starterArtists: undefined })}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();

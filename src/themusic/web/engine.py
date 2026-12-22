@@ -63,7 +63,8 @@ class Ranking:
 
     def playlist(self, catalog: Catalog, embedder: Embedder, taste: TasteProfile, intent: Intent,
                  seed_tracks: tuple[Track, ...] = (), in_library=None, *, pool_key: str = "",
-                 pinned: tuple[Track, ...] = (), exclude_keys: tuple[str, ...] = ()) -> list[Candidate]:
+                 pinned: tuple[Track, ...] = (), exclude_keys: tuple[str, ...] = (),
+                 less_keys: frozenset[str] = frozenset()) -> list[Candidate]:
         """Reuse scoring across slider changes, never a previous account's final selection.
 
         pool_key is the authenticated owner (or explicit guest namespace). An empty key
@@ -72,7 +73,7 @@ class Ranking:
         if intent.length <= 0:
             return []
         rec = self.build_recommender(catalog, embedder, taste)
-        if not (pool_key or pinned or exclude_keys):
+        if not (pool_key or pinned or exclude_keys or less_keys):
             return rec.playlist(intent, seed_tracks, in_library)
 
         pool = None
@@ -100,7 +101,7 @@ class Ranking:
 
         def select(pool: CandidatePool) -> list[Candidate]:
             return rec.select(pool, intent, seed_tracks, in_library, pinned=pinned,
-                              exclude_keys=exclude_keys, mix=True)
+                              exclude_keys=exclude_keys, less_keys=less_keys, mix=True)
 
         chosen = select(pool)
         if pool.expandable:
@@ -123,8 +124,11 @@ class Ranking:
         return chosen
 
     def recommend(self, catalog: Catalog, embedder: Embedder, taste: TasteProfile,
-                  n: int) -> list[Candidate]:
-        return self.build_recommender(catalog, embedder, taste).recommend(n)
+                  n: int, *, recent_keys: tuple[str, ...] = (), current_keys: tuple[str, ...] = (),
+                  less_keys: frozenset[str] = frozenset()) -> list[Candidate]:
+        return self.build_recommender(catalog, embedder, taste).recommend(
+            n, recent_keys=recent_keys, current_keys=current_keys, less_keys=less_keys,
+        )
 
 
 # Human-readable names for the ranking features, in display order.

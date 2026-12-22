@@ -2,6 +2,7 @@ export type Contributions = Record<string, number>;
 
 export interface Track {
   pinned?: boolean;
+  feedback_key?: string;
   key: string;
   name: string;
   artist: string;

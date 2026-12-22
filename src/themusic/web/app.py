@@ -21,6 +21,7 @@ from ..intent import spotify_seeds
 from ..models import Candidate, Intent, Track, norm
 from ..spotify.usage import SpotifyUsage
 from . import engine, search
+from .feedback import Feedback, register_feedback
 from .jobs import Job, JobManager
 from .library import Library, account_path, local_index
 from .playlists import PlaylistStore
@@ -33,12 +34,16 @@ STATIC_DIR = Path(__file__).parent / "static"
 
 class PromptIn(BaseModel):
     prompt: str = Field(min_length=1, max_length=500)
+    starter_artists: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(
+        default_factory=list, max_length=5)
     length: int | None = Field(default=None, ge=5, le=100)
     discovery: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 class RecommendIn(BaseModel):
     n: int = Field(default=30, ge=5, le=100)
+    recent_keys: list[Annotated[str, Field(max_length=2000)]] = Field(default_factory=list, max_length=300)
+    current_keys: list[Annotated[str, Field(max_length=2000)]] = Field(default_factory=list, max_length=100)
 
 
 class LocalTrack(SaveTrack, extra="allow"):
@@ -175,6 +180,8 @@ def create_app(services: Services, jobs: JobManager | None = None,
         return local_index(services.taste(), owner, library())
 
     register_spotify_actions(app, services, jobs, playlists, playlist_owner, local_matches)
+    feedback = Feedback(home)
+    register_feedback(app, feedback, playlist_owner)
 
     @app.get("/api/spotify-usage")
     def spotify_usage(response: Response) -> dict:
@@ -239,6 +246,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
         for c in cands:
             out.append({
                 **track_json(c.track),
+                "feedback_key": c.track.feedback_key,
                 "score": round(c.score, 3),
                 "features": {k: round(v, 3) for k, v in c.features.items()},
                 "contributions": engine.contributions(c, discovery, prompt_mode, weights),
@@ -366,7 +374,12 @@ def create_app(services: Services, jobs: JobManager | None = None,
     parsed: dict[tuple, tuple] = {}
     parse_lock = threading.Lock()
 
-    def parse_prompt(prompt, taste):
+    def parse_prompt(prompt, taste, starter_artists=()):
+        # The listener already picked these artists. Do not reinterpret them or
+        # require Spotify search, a synced history, or an LLM for the starter mix.
+        names = list(dict.fromkeys(name.strip() for name in starter_artists if name.strip()))
+        if names:
+            return Intent(raw_prompt=prompt, seed_artists=names, discovery=1.0), []
         key = (playlist_owner(), prompt, *taste_fingerprint(taste))
         with parse_lock:
             cached = parsed.get(key)
@@ -382,7 +395,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
 
     @app.post("/api/intent")
     def intent(body: PromptIn) -> dict:
-        i, _ = parse_prompt(body.prompt, services.taste())
+        i, _ = parse_prompt(body.prompt, services.taste(), body.starter_artists)
         if body.length:
             i.length = body.length
         if body.discovery is not None:
@@ -397,7 +410,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
         def run(job: Job) -> dict:
             job.update(0.02, "Understanding your prompt")
             taste = services.taste()
-            i, tracks = parse_prompt(body.prompt, taste)
+            i, tracks = parse_prompt(body.prompt, taste, body.starter_artists)
             if body.length:
                 i.length = body.length
             if body.discovery is not None:
@@ -407,7 +420,8 @@ def create_app(services: Services, jobs: JobManager | None = None,
             cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
             lib = library()
             cands = ranking.playlist(cat, services.embedder, taste, i, tuple(tracks),
-                                    lib.contains if lib else None, pool_key=owner)
+                                    lib.contains if lib else None, pool_key=owner,
+                                    less_keys=feedback.keys(owner))
             if not cands:
                 raise ValueError("No matches for this mix. Try another artist or move Discovery toward 50%.")
             rows = candidates_json(cands, i.discovery, True, taste, job)
@@ -423,6 +437,8 @@ def create_app(services: Services, jobs: JobManager | None = None,
 
     @app.post("/api/recommend")
     def recommend(body: RecommendIn) -> dict:
+        owner = playlist_owner()
+
         def run(job: Job) -> dict:
             taste = services.taste()
             if not taste.artist_weights:
@@ -430,7 +446,10 @@ def create_app(services: Services, jobs: JobManager | None = None,
             job.update(0.05, "Loading the ranking model")
             i = Intent(length=body.n, discovery=0.9)
             cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
-            cands = ranking.recommend(cat, services.embedder, taste, body.n)
+            cands = ranking.recommend(cat, services.embedder, taste, body.n,
+                                      current_keys=tuple(body.current_keys),
+                                      recent_keys=tuple(body.recent_keys),
+                                      less_keys=feedback.keys(owner))
             rows = candidates_json(cands, 0.9, False, taste, job)
             # Visiting For You can generate the same mix repeatedly. Only explicit
             # saves should persist it or consume a slot in playlist history.
@@ -460,11 +479,13 @@ def create_app(services: Services, jobs: JobManager | None = None,
                 cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
                 cands = ranking.playlist(cat, services.embedder, taste, i, tuple(seeds),
                                         lib.contains if lib else None, pool_key=owner,
-                                        pinned=tuple(pinned), exclude_keys=old)
+                                        pinned=tuple(pinned), exclude_keys=old,
+                                        less_keys=feedback.keys(owner))
             else:
                 i = Intent(length=len(old), discovery=0.9)
                 cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
-                pool = ranking.recommend(cat, services.embedder, taste, 2 * len(body.tracks))
+                pool = ranking.recommend(cat, services.embedder, taste, 2 * len(body.tracks),
+                                         current_keys=old, less_keys=feedback.keys(owner))
                 keep = {t.key for t in pinned}
                 cands = sorted((c for c in pool if c.track.key not in keep),
                                key=lambda c: c.track.key in old)[:len(old)]

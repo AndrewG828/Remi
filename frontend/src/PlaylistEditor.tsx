@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Ellipsis,
   Pin,
   GripVertical,
   Info,
@@ -20,6 +21,7 @@ import {
 } from "lucide-react";
 import { api, runJob, type LocalPlaylist, type Status, type Track } from "./api";
 import { SpotifyControls } from "./SpotifyControls";
+import { SongOptions } from "./Feedback";
 import { useArtwork } from "./useArtwork";
 import "./mix.css";
 import { usePlayer } from "./player";
@@ -173,6 +175,7 @@ function TitleInput({
 }
 
 interface Props {
+  hideRefresh?: boolean;
   discovery?: number;
   prompt?: string;
   playlistId?: string;
@@ -189,6 +192,7 @@ interface Props {
 }
 
 export function PlaylistEditor({
+  hideRefresh = false,
   discovery = 0.5,
   prompt,
   playlistId,
@@ -246,6 +250,16 @@ export function PlaylistEditor({
   const { toggle, current, playing, enqueue } = usePlayer();
   const queueDialog = useRef<HTMLDialogElement>(null);
   const [queueTrack, setQueueTrack] = useState<Track | null>(null);
+  const [selected, setSelected] = useState<Track | null>(null);
+
+  const songOptions = (t: Track, i: number) => (
+    <button type="button" className={view === "grid" ? "card__remove icon-btn" : "icon-btn"}
+      aria-haspopup="dialog" aria-label={`Song options for ${t.name}`}
+      title="Remove from mix or play less like this" data-testid={`button-song-options-${i}`}
+      onClick={() => setSelected(t)}>
+      <Ellipsis size={18} />
+    </button>
+  );
 
   const queueButton = (t: Track) => current && t.has_preview && t.deezer_id ? (
     <button type="button" className="icon-btn queue-add" aria-haspopup="dialog"
@@ -325,6 +339,8 @@ export function PlaylistEditor({
 
   return (
     <section className="editor" aria-label="Playlist">
+      {selected && <SongOptions track={selected} onClose={() => setSelected(null)}
+        onRemove={() => remove(selected.key)} />}
       <dialog className="preview-full queue-options" ref={queueDialog} aria-label="Queue options">
         <div className="preview-current">
           <Cover src={queueTrack?.image_url} alt="" size={44} />
@@ -425,7 +441,7 @@ export function PlaylistEditor({
 
       {localError && <p className="note" role="alert">{localError}</p>}
       {local?.saved && same && <p className="local-note" role="status">Saved in Playlists → Saved.</p>}
-      {!!tracks.length && <div className="mix-tools">
+      {!hideRefresh && !!tracks.length && <div className="mix-tools">
         <button type="button" className="btn btn--ghost btn--sm" onClick={refresh}
           disabled={!!refreshing || pinned === tracks.length} data-testid="refresh-mix">
           <RefreshCw size={15} className={refreshing ? "spin" : ""} /> Refresh mix
@@ -556,15 +572,7 @@ export function PlaylistEditor({
                   >
                     <Info size={16} />
                   </button>
-                  <button
-                    className="icon-btn"
-                    onClick={() => remove(t.key)}
-                    aria-label={`Remove ${t.name}`}
-                    title="Remove"
-                    data-testid={`button-remove-${i}`}
-                  >
-                    <X size={16} />
-                  </button>
+                  {songOptions(t, i)}
                 </div>
               </div>
               {open === t.key && (
@@ -606,14 +614,7 @@ export function PlaylistEditor({
                 {pin(t)}
                 {queueButton(t)}
                 <PlayButton t={t} queue={tracks} className="play-overlay--lg" />
-                <button
-                  className="card__remove icon-btn"
-                  onClick={() => remove(t.key)}
-                  aria-label={`Remove ${t.name}`}
-                  data-testid={`button-card-remove-${i}`}
-                >
-                  <X size={14} />
-                </button>
+                {songOptions(t, i)}
                 {!t.known && <span className="card__new">New</span>}
               </div>
               <div className="card__name">{t.name}</div>

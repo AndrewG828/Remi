@@ -1,0 +1,28 @@
+.song-options > p {
+  color: #ccc;
+  margin: 4px 16px 10px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.song-feedback summary {
+  cursor: pointer;
+  font-size: 18px;
+  font-weight: 600;
+  padding-block: 10px;
+}
+.song-feedback p, .song-feedback span {
+  display: block;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+.song-feedback ul { list-style: none; padding: 0; }
+.song-feedback li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.song-feedback li button { flex-shrink: 0; min-height: 44px; }

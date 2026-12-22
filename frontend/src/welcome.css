@@ -1,0 +1,29 @@
+.welcome-mix {
+  max-width: 650px; gap: 20px; padding-top: clamp(20px, 7vh, 84px);
+  align-items: stretch; text-align: center;
+}
+.welcome-mix h1 { font-size: clamp(32px, 5vw, 54px); line-height: 1.04; letter-spacing: -.055em; }
+.welcome-mix p { margin: 0 auto; max-width: 49ch; color: var(--text-muted); line-height: 1.5; text-wrap: pretty; }
+.welcome-mix .welcome-note { color: var(--accent); font-size: 14px; }
+.welcome-art { display: flex; justify-content: center; margin: 12px 0 32px; isolation: isolate; }
+.welcome-art img { width: 32%; aspect-ratio: 1; border-radius: 8%; box-shadow: 0 14px 36px #000a; }
+.welcome-art img:first-child { rotate: -12deg; margin-right: -9%; translate: 0 8%; }
+.welcome-art img:nth-child(2) { z-index: 1; }
+.welcome-art img:last-child { rotate: 12deg; margin-left: -9%; translate: 0 8%; }
+.welcome-buttons, .artist-picks { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.artist-picks button, .welcome-results button {
+  display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px;
+  max-width: 100%; background: var(--surface-2); border-radius: 24px; padding: 8px 16px; overflow-wrap: anywhere;
+}
+.artist-picks button[aria-label] { background: var(--accent-soft); color: var(--accent); }
+.welcome-results button { width: 100%; justify-content: start; background: transparent; text-align: left; border-radius: 12px; }
+.welcome-results button svg:last-child { margin-left: auto; flex-shrink: 0; }
+.welcome-skip { min-height: 44px; color: var(--text-muted); align-self: center; font-size: 14px; }
+.welcome-mix .find-box { margin: 0; }
+.welcome-mix button:hover:enabled { filter: brightness(1.18); }
+@media (max-width: 550px) {
+  .welcome-mix { gap: 16px; padding-top: 18px; }
+  .welcome-buttons { flex-direction: column; }
+  .artist-picks { gap: 8px; }
+  .artist-picks button { padding: 6px 12px; font-size: 14px; }
+}

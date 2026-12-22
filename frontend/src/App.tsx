@@ -43,6 +43,15 @@ export function App({ initialStatus }: { initialStatus: Status }) {
   const [loggingIn, setLoggingIn] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const welcomeKey = "themusic:welcome:" + initialStatus.session_tag;
+  const [welcome, setWelcome] = useState(() => {
+    if (!initialStatus.multi_user || initialStatus.profile.synced_at || initialStatus.profile.artists) return false;
+    try { return !sessionStorage.getItem(welcomeKey); } catch { return true; }
+  });
+  function dismissWelcome() {
+    setWelcome(false);
+    try { sessionStorage.setItem(welcomeKey, "done"); } catch { /* Optional. */ }
+  }
 
   const setTab = useCallback((t: Tab) => {
     if (t !== "playlists") setOpenPlaylist(undefined);
@@ -337,7 +346,10 @@ export function App({ initialStatus }: { initialStatus: Status }) {
         )}
         <MusicSearch active={tab === "search"} key={status?.user?.id || "guest"} paused={!!cooldown}
           busy={!!create.job} onMix={startFrom} onOpen={id => { setOpenPlaylist(id); setTab("playlists"); }} />
-        {tab === "create" && <Create state={create} setState={setCreate} status={status} onLogin={login} />}
+        {tab === "create" && <Create state={create} setState={setCreate} status={status} onLogin={login}
+          welcome={welcome && !sync && !status.profile.synced_at && !status.profile.artists && !create.prompt}
+          onDismiss={dismissWelcome} cooldown={cooldown} checking={!spotify.usage && !spotify.failed}
+          onFirstSync={() => { dismissWelcome(); setTab("taste"); void syncSpotify("full"); }} />}
         {tab === "playlists" && <Playlists key={status?.user?.id} status={status} onLogin={login} initialId={openPlaylist}
           onEdit={({ id, title, tracks }) => {
             setCreate(s => s.playlistId === id ? { ...s, title, tracks } : s);

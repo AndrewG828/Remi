@@ -307,6 +307,16 @@ def train(
         console.print(f"[green]item2vec[/green]: {len(m2)} songs -> {root / 'item2vec'}")
 
 
+@app.command(name="eval-prompts")
+def eval_prompts() -> None:
+    """Check prompt relevance and Discovery against a synthetic offline catalog; prints JSON."""
+    import json
+
+    from .prompt_eval import run_prompt_eval
+
+    typer.echo(json.dumps(run_prompt_eval(), indent=2))
+
+
 @app.command(name="eval")
 def eval_cmd() -> None:
     """Offline evaluation of every engine; writes THEMUSIC_HOME/models/eval.json."""

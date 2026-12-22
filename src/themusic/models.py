@@ -31,6 +31,15 @@ class Track:
     def key(self) -> str:
         return f"{norm(self.artist)}::{norm(self.name)}"
 
+    @property
+    def feedback_key(self) -> str:
+        """Unlike the discovery key, retain versions and non-Latin characters."""
+        def clean(value: str) -> str:
+            return " ".join(unicodedata.normalize("NFC", value).casefold().split())
+
+        artist = clean(self.artist)
+        return f"{len(artist)}:{artist}:{clean(self.name)}"
+
     def profile_text(self) -> str:
         tags = ", ".join(self.tags[:12]) if self.tags else "unknown"
         return f"{self.name} by {self.artist}. Tags: {tags}"
@@ -70,3 +79,4 @@ class Candidate:
     sources: set[str] = field(default_factory=set)
     features: dict[str, float] = field(default_factory=dict)
     score: float = 0.0
+    artist_genres: tuple[str, ...] = ()

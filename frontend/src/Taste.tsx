@@ -3,6 +3,7 @@ import { Pause, Play, Plus, RefreshCw } from "lucide-react";
 import { api, timeAgo, type Status, type Taste as TasteData } from "./api";
 import { usePlayer } from "./player";
 import { Library } from "./Library";
+import { FeedbackList } from "./Feedback";
 import { SpotifyUsage, type SyncMode, type useSpotifyUsage } from "./SpotifyUsage";
 import { Cover, ErrorNote, pct } from "./ui";
 
@@ -121,6 +122,7 @@ export function Taste({
         </div>
       )}
 
+      <FeedbackList key={status?.user?.id} />
       {data && !empty && (
         <>
           <section aria-labelledby="top-artists-h">

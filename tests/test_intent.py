@@ -23,6 +23,23 @@ def test_heuristic_mood_only():
     assert intent.genres == ["rnb"]
 
 
+def test_negated_genre_is_not_a_positive_tag_or_part_of_a_seed():
+    parser = HeuristicIntentParser({"jigitz": "Jigitz"}.get)
+    intent = parser.parse("jigitz vibes, house/EDM but not rap")
+    assert set(intent.genres) == {"house", "electronic"}
+    assert intent.seed_artists == ["Jigitz"]
+    assert parser.parse("jigitz vibes (house/EDM not rap)").seed_artists == ["Jigitz"]
+    assert parser.parse("Drake without hip hop").genres == []
+
+
+def test_discovery_modifiers_do_not_hide_the_artist():
+    parser = HeuristicIntentParser(fake_catalog().artist_exists)
+    for prompt in ("familiar Drake vibes", "Drake throwbacks", "my top Drake songs"):
+        intent = parser.parse(prompt)
+        assert intent.seed_artists == ["Drake"]
+        assert intent.discovery == 0.2
+
+
 def test_heuristic_gym_is_high_energy_and_discovery():
     intent = HeuristicIntentParser().parse("new gym bangers")
     assert intent.energy == "high"

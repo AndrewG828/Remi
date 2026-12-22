@@ -292,6 +292,25 @@ to `themusic sync --export`.
 **Playlists** automatically keeps the last 50 unsaved Create mixes under Recent.
 Opening or refreshing For You never adds to history. Use Save playlist or Save to Spotify
 if you want to keep a particular For You mix.
+
+For You remembers up to 300 recent song keys while the app is open. Refresh
+aims to replace at least 80% of the songs when the catalog and pins allow it.
+Pin favorites to keep them, or use **Undo refresh** to restore the previous
+mix. A failed refresh leaves the current mix in place.
+
+In a song’s menu, **Remove from mix** edits only that playlist. **Play less
+like this** lowers the priority of that recording in future web mixes, not
+the entire artist. Undo it immediately or restore it under **Your taste →
+Play less often**. Preferences live in the local account-scoped
+`preferences.sqlite3` store, not in Spotify.
+
+New shared accounts can sync after signing in or choose up to five artists
+for a first playlist. Artist selection uses Deezer and works during a Spotify
+cooldown without requiring listening history or an LLM.
+
+Run `themusic eval-prompts` for [offline prompt checks](docs/prompt-eval.md)
+covering artist selection, genre fit, mood and Discovery. These synthetic
+checks are separate from the held-out recommendation evaluation.
 Choose **Save playlist** to keep a mix indefinitely, or use the bookmark on a Recent
 cover. Open a mix to rename it, reorder songs or remove tracks, then save your changes.
 Moving a favorite back to Recent makes it eligible to expire. Only **Save to Spotify**

@@ -230,7 +230,7 @@ def test_artwork_does_not_delay_or_overwrite_edits(env, monkeypatch):
     calls = []
     catalog = client.app.state.services.catalog
     monkeypatch.setattr(catalog, "find_track", lambda *args: calls.append(args))
-    monkeypatch.setattr(engine, "recommend", lambda *args: [Candidate(Track("First", "Artist")),
+    monkeypatch.setattr(engine, "recommend", lambda *args, **kwargs: [Candidate(Track("First", "Artist")),
                                                            Candidate(Track("Second", "Artist"))])
     mix = _run(env, "/api/recommend", {"n": 5})
     assert not calls
@@ -253,7 +253,8 @@ def test_refresh_reserves_the_pinned_slot(env, monkeypatch):
 
     engine = env[0].app.state.ranking
 
-    def picks(cat, embedder, taste, intent, seeds, contains, *, pinned, exclude_keys, pool_key):
+    def picks(cat, embedder, taste, intent, seeds, contains, *, pinned, exclude_keys, pool_key, less_keys):
+        assert not less_keys
         assert len(pinned) == 1 and pinned[0].name == "Fireworks"
         assert len(exclude_keys) == 2 and pool_key == "spotify:andrew"
         assert intent.length == 2 and intent.discovery == 1

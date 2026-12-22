@@ -41,6 +41,19 @@ SKIP_TITLE = re.compile(
 )
 
 
+def _genre_family(tag: str) -> str:
+    # Catalog genres vary in granularity. Keep subgenres close without treating
+    # broad mood tags (e.g. "late night") as evidence of an artist's sound.
+    label = norm(tag)
+    if label in {"dance", "edm", "house", "deep house", "techno", "electronica", "electronic"}:
+        return "electronic"
+    if label in {"hip hop", "hip hop rap", "rap hip hop", "rap", "hiphop"}:
+        return "hip hop"
+    if label in {"r b", "rnb", "r b soul"}:
+        return "rnb"
+    return label
+
+
 @dataclass
 class Weights:
     vibe: float = 1.0
@@ -181,7 +194,7 @@ class Recommender:
 
     def select(self, pool: CandidatePool, intent: Intent, seed_tracks: tuple[Track, ...] = (),
                in_library=None, *, pinned: tuple[Track, ...] = (), exclude_keys: tuple[str, ...] = (),
-               mix: bool = False) -> list[Candidate]:
+               mix: bool = False, less_keys: frozenset[str] = frozenset()) -> list[Candidate]:
         """Reapply only the discovery-dependent score term and sequence fresh copies."""
         if intent.length <= 0:
             return []
@@ -195,9 +208,9 @@ class Recommender:
                 if hit := hits.get(c.track.key):
                     c.track = replace(c.track, spotify_uri=hit.spotify_uri or c.track.spotify_uri,
                                       image_url=c.track.image_url or hit.image_url)
-        if mix or in_library or self.taste.spotify_derived or pinned or exclude_keys:
+        if mix or in_library or self.taste.spotify_derived or pinned or exclude_keys or less_keys:
             chosen = self._discovery_mix(cands, intent, pool.seed_sim, seed_tracks, in_library,
-                                         pinned=pinned, exclude_keys=exclude_keys)
+                                         pinned=pinned, exclude_keys=exclude_keys, less_keys=less_keys)
         else:
             chosen = sequence(cands, intent.length, self.embedder, seeds)
             if not chosen and hits:
@@ -208,7 +221,7 @@ class Recommender:
         return deepcopy(chosen)
 
     def _discovery_mix(self, cands, intent, seed_sim, seed_tracks, in_library, *,
-                       pinned=(), exclude_keys=()):
+                       pinned=(), exclude_keys=(), less_keys=frozenset()):
         """Apply library membership after scoring. Never train or encode archive rows."""
         n = intent.length
         new_count = math.floor(n * intent.discovery + 0.5)
@@ -250,9 +263,28 @@ class Recommender:
         # Prefer unseen replacements even if that costs some artist diversity.
         # Only reuse old tracks to satisfy the requested mix when alternatives run out.
         passes = [groups]
+        if seeds:
+            # When the catalog has genre evidence, don't let frequently played
+            # but unrelated neighbors outrank matches. Unknowns remain eligible.
+            genres = {_genre_family(g) for g in intent.genres}
+            if not genres:
+                genres = {_genre_family(g) for c in cands if norm(c.track.artist) in seeds
+                          for g in c.artist_genres[:2]}
+            if genres:
+                def mismatch(c):
+                    return (norm(c.track.artist) not in seeds and bool(c.artist_genres)
+                            and not any(_genre_family(g) in genres for g in c.artist_genres))
+
+                passes = [[[c for c in group if mismatch(c) == wrong] for group in groups]
+                          for wrong in (False, True)]
         if avoid:
-            passes = [[[c for c in group if (c.track.key in avoid) == repeat] for group in groups]
-                      for repeat in (False, True)]
+            passes = [[[c for c in group if (c.track.key in avoid) == repeat] for group in batch]
+                      for repeat in (False, True) for batch in passes]
+        if less_keys:
+            # Prefer ordinary matches, including repeats, before explicitly
+            # downranked songs. Keep these as a fallback within each ratio bucket.
+            passes = [[[c for c in group if (c.track.feedback_key in less_keys) == less]
+                       for group in batch] for less in (False, True) for batch in passes]
         for batch in passes:
             for cap in (max(2, n // 10), n):
                 for side in (0, 1):
@@ -284,8 +316,12 @@ class Recommender:
             out.append(options.pop(j))
         return out
 
-    def recommend(self, n: int = 30) -> list[Candidate]:
+    def recommend(self, n: int = 30, *, recent_keys: tuple[str, ...] = (),
+                  current_keys: tuple[str, ...] = (),
+                  less_keys: frozenset[str] = frozenset()) -> list[Candidate]:
         """Pure taste-based discovery: new songs near what you already play."""
+        if n <= 0:
+            return []
         intent = Intent(length=n, discovery=0.9)
         cands, seed_sim, taste_aff = self._generate(intent)
         self._tag(cands)
@@ -293,7 +329,48 @@ class Recommender:
         weights = replace(self.cfg.weights, vibe=0.0, tag_hit=0.0)
         self._score(cands, intent, seed_sim, taste_aff, weights=weights)
         self._apply_emb(cands, intent, seed_sim, taste_aff)
-        return sequence(cands, n, self.embedder, set())
+        if not (recent_keys or current_keys or less_keys):
+            return sequence(cands, n, self.embedder, set())
+
+        # Apply session preferences only at selection time, never to model inputs
+        # or the scores used to explain a track. The newest repeats cost most.
+        current = set(current_keys)
+        recent = dict.fromkeys(recent_keys)
+        penalty = {key: weights.pop + 0.25 * (1 - i / len(recent)) for i, key in enumerate(recent)}
+        fresh, repeats, less = [], [], []
+        for c in sorted(cands, key=lambda c: penalty.get(c.track.key, 0) - c.score):
+            if less_keys and c.track.feedback_key in less_keys:
+                less.append(c)
+            elif c.track.key in current:
+                repeats.append(c)
+            else:
+                fresh.append(c)
+
+        # Prefer an artist-diverse mix. With few artists, relax the cap to
+        # reach 80% replacements before reusing current songs. Feedback is
+        # stronger than freshness, but a small catalog can still fill the mix.
+        chosen = []
+        counts: dict[str, int] = {}
+        cap = max(2, n // 10)
+
+        def take(batch: list[Candidate], limit: int, target: int) -> list[Candidate]:
+            deferred = []
+            for i, c in enumerate(batch):
+                if len(chosen) >= target:
+                    return deferred + batch[i:]
+                artist = norm(c.track.artist)
+                if counts.get(artist, 0) >= limit:
+                    deferred.append(c)
+                    continue
+                chosen.append(c)
+                counts[artist] = counts.get(artist, 0) + 1
+            return deferred
+
+        remaining = take(fresh, cap, n)
+        remaining = take(remaining, n, math.ceil(0.8 * n))
+        old = take(repeats, cap, n)
+        chosen.extend((remaining + old + less)[:n - len(chosen)])
+        return order_for_flow(chosen, self.embedder)
 
     # ---- stage 1: candidates --------------------------------------------
     def _generate(self, intent: Intent, expandable: list[tuple[str, str]] | None = None):
@@ -380,6 +457,7 @@ class Recommender:
             a = norm(c.track.artist)
             if a not in artist_tags:
                 artist_tags[a] = self.catalog.artist_tags(c.track.artist)
+            c.artist_genres = tuple(artist_tags[a])
             track_tags = (
                 self.catalog.track_tags(c.track.artist, c.track.name)
                 if i < self.cfg.max_tagged_candidates else []

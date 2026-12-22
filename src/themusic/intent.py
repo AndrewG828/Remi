@@ -94,6 +94,12 @@ GENRE_LEXICON = {
     "punk": "punk", "metal": "metal", "kpop": "k-pop", "k-pop": "k-pop", "latin": "latin",
     "reggaeton": "reggaeton", "alternative": "alternative", "electronic": "electronic",
 }
+# Direct negations should not generate positive charts or artist lookups.
+# This is not a hard exclusion of tracks with those tags.
+NEGATED_GENRE = re.compile(
+    r"\b(?:but\s+)?(?:not|no|without)\s+(?:"
+    + "|".join(map(re.escape, sorted(GENRE_LEXICON, key=len, reverse=True))) + r")\b"
+)
 ENERGY_WORDS = {
     "low": {"chill", "mellow", "sleep", "sad", "relax", "calm", "soft", "late night", "rainy", "focus"},
     "high": {"hype", "party", "workout", "gym", "turn up", "energetic", "aggressive", "banger", "bangers"},
@@ -140,7 +146,7 @@ class HeuristicIntentParser:
         self.resolve = artist_resolver or (lambda _: None)
 
     def parse(self, prompt: str) -> Intent:
-        text = prompt.lower()
+        text = NEGATED_GENRE.sub(" , ", prompt.lower())
         moods, genres = [], []
         for phrase in sorted(MOOD_LEXICON, key=len, reverse=True):
             if re.search(rf"(?<![a-z]){re.escape(phrase)}(?![a-z])", text):
@@ -168,9 +174,10 @@ class HeuristicIntentParser:
         # chunk with the catalog resolver.
         leftovers = FILLER.sub(" ", text)
         leftovers = re.sub(r"\b(new artists?|new|discover|deep cuts?|fresh|underground|"
-                           r"bangers?|my favorites?|my favourites?|mostly new)\b", " ", leftovers)
+                           r"bangers?|(?:my )?favou?rites?|mostly new|familiar|my top|throwbacks?)\b",
+                           " ", leftovers)
         for chunk in re.split(r",|\band\b|&|\+|/|\bx\b|\bor\b", leftovers, flags=re.I):
-            chunk = re.sub(r"\s+", " ", chunk).strip(" .!?-'\"")
+            chunk = re.sub(r"\s+", " ", chunk).strip(" .!?-'\"()")
             if len(chunk) < 2:
                 continue
             name = self.resolve(chunk)
