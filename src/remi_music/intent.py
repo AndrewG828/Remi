@@ -97,6 +97,9 @@ MOOD_LEXICON = {
     "chill out": "chill", "smooth": "smooth", "downtempo": "mellow", "slow": "mellow",
     "cruising": "driving", "cruise": "driving", "drives": "driving", "commute": "driving",
     "after dark": "late night", "after hours": "late night", "golden hour": "sunset",
+    "highway": "driving", "freeway": "driving", "way home": "driving",
+    "sunrise": "morning", "dawn": "morning", "dusk": "sunset",
+    "dance practice": "danceable", "dance rehearsal": "danceable", "fast": "energetic",
     "sunsets": "sunset", "rooftop": "rooftop", "poolside": "summer", "pre-game": "party",
     "pregame": "party", "dance floor": "party", "club": "party", "danceable": "danceable",
     "lifting": "workout", "run": "workout", "cardio": "workout", "pump up": "hype",
@@ -220,14 +223,24 @@ def _strip_titles(text: str) -> str:
 
 _TAGS = sorted(MOOD_LEXICON.keys() | GENRE_LEXICON.keys(), key=len, reverse=True)
 TAG_PATTERN = re.compile(rf"\b(?:{'|'.join(map(re.escape, _TAGS))})\b", re.I)
-# A purpose clause describes the setting, not another catalog request. Stop
-# before a new list member, explicit music cue, quote, credit or exclusion.
+# Separate the setting from catalog queries, without swallowing an explicit
+# name or title. Bare "with" can introduce an artist; require a social noun.
 QUOTED = re.compile(r'''"[^"]+"|(?<!\w)'(?:[^']|'(?=\w))+'(?!\w)''')
+_DETERMINER = r"(?:a|an|the|my|our|your|this|that)"
+_ACTIVITY_START = (
+    r"(?:i|we)[ \t]+(?:just|recently)[ \t]+(?:got|came|arrived|started|finished|left)\b|"
+    rf"(?:for|after|before|during|on|at|in)[ \t]+{_DETERMINER}[ \t]+|"
+    rf"with[ \t]+(?:{_DETERMINER}[ \t]+)?(?:friends|family|classmates|coworkers|roommates)\b|"
+    r"(?:for|while|during|after|before|at)[ \t]+(?=(?:[a-z]{3,}ing|breakfast|brunch|lunch|dinner|"
+    r"dawn|dusk|sunrise|sunset|night|midnight|(?:\w+[ \t]+)?(?:practice|rehearsal|training))\b)"
+)
 ACTIVITY = re.compile(
-    r"\bfor[ \t]+(?:a|an|the|my|our|your|this|that)[ \t]+"
+    r"(?<!like )(?<!by )(?<!include )(?<!without )(?<!skip )(?<!no )(?<!avoid )(?<!with )"
+    rf"\b(?:{_ACTIVITY_START})"
     # Consume tags atomically so "drum and bass" and "R&B" stay intact.
-    rf"(?>{TAG_PATTERN.pattern}|.)*?"
-    r"""(?=[,;\n+&"]|(?<!\w)'|\b(?:and|or|plus|but|with|including|alongside|like|by|"""
+    # A trailing "by" makes this a credited title, not a setting.
+    rf"(?:(?!\bby\b)(?>{TAG_PATTERN.pattern}|.))*?"
+    r"""(?=[,;\n+&"]|(?<!\w)'|\b(?:and|or|plus|but|with|including|alongside|like|"""
     r"similar to|inspired by|based on|featuring|include|add|play|from|for)\b|"
     rf"{NEGATION.pattern}|\Z)", re.I,
 )
@@ -330,8 +343,8 @@ class HeuristicIntentParser:
                 cache[candidate] = self.resolve(candidate)
             return cache.get(candidate)
 
-        text = _strip_titles(normalize_request(prompt))
-        text = _SCENE_OR_QUOTE.sub(_scene_hints, text)
+        text = _SCENE_OR_QUOTE.sub(_scene_hints, normalize_request(prompt))
+        text = _strip_titles(text)
         text, protected = _protect_names(text, lookup)
         text = text.lower()
         count = LENGTH.search(text)

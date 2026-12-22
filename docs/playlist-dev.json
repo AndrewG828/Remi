@@ -1,0 +1,1086 @@
+{
+  "manifest": [
+    {
+      "id": "r3-r1-final-country-0",
+      "family": "country",
+      "prompt": "country for a family dinner"
+    },
+    {
+      "id": "r3-r1-final-country-1",
+      "family": "country",
+      "prompt": "sad country like Morgan Wallen"
+    },
+    {
+      "id": "r3-r1-final-country-2",
+      "family": "country",
+      "prompt": "country for a long drive after work"
+    },
+    {
+      "id": "r3-r1-final-country-3",
+      "family": "country",
+      "prompt": "like Wagon Wheel by Darius Rucker"
+    },
+    {
+      "id": "r3-r1-final-edm-0",
+      "family": "edm",
+      "prompt": "house for an outdoor party"
+    },
+    {
+      "id": "r3-r1-final-edm-1",
+      "family": "edm",
+      "prompt": "melodic EDM for a night drive"
+    },
+    {
+      "id": "r3-r1-final-edm-2",
+      "family": "edm",
+      "prompt": "like Wake Me Up by Avicii"
+    },
+    {
+      "id": "r3-r1-final-edm-3",
+      "family": "edm",
+      "prompt": "Calvin Harris with a summer vibe"
+    },
+    {
+      "id": "r3-r1-final-kpop-0",
+      "family": "kpop",
+      "prompt": "K-pop for an early workout"
+    },
+    {
+      "id": "r3-r1-final-kpop-1",
+      "family": "kpop",
+      "prompt": "TWICE and Red Velvet for dancing"
+    },
+    {
+      "id": "r3-r1-final-kpop-2",
+      "family": "kpop",
+      "prompt": "kpop like Dynamite by BTS"
+    },
+    {
+      "id": "r3-r1-final-kpop-3",
+      "family": "kpop",
+      "prompt": "mellow k-pop before class"
+    },
+    {
+      "id": "r3-r1-final-latin-0",
+      "family": "latin",
+      "prompt": "reggaeton for a birthday party"
+    },
+    {
+      "id": "r3-r1-final-latin-1",
+      "family": "latin",
+      "prompt": "Latin pop like Enrique Iglesias"
+    },
+    {
+      "id": "r3-r1-final-latin-2",
+      "family": "latin",
+      "prompt": "bachata for a romantic evening"
+    },
+    {
+      "id": "r3-r1-final-latin-3",
+      "family": "latin",
+      "prompt": "like D\u00e1kiti by Bad Bunny"
+    },
+    {
+      "id": "r3-r1-final-pop-0",
+      "family": "pop",
+      "prompt": "bright pop for a run"
+    },
+    {
+      "id": "r3-r1-final-pop-1",
+      "family": "pop",
+      "prompt": "Ariana Grande for a summer party"
+    },
+    {
+      "id": "r3-r1-final-pop-2",
+      "family": "pop",
+      "prompt": "chill pop after class"
+    },
+    {
+      "id": "r3-r1-final-pop-3",
+      "family": "pop",
+      "prompt": "like Blinding Lights by The Weeknd"
+    },
+    {
+      "id": "r3-r1-final-rap-0",
+      "family": "rap",
+      "prompt": "rap for a tough gym session"
+    },
+    {
+      "id": "r3-r1-final-rap-1",
+      "family": "rap",
+      "prompt": "Drake and Lil Wayne for a party"
+    },
+    {
+      "id": "r3-r1-final-rap-2",
+      "family": "rap",
+      "prompt": "like Goosebumps by Travis Scott"
+    },
+    {
+      "id": "r3-r1-final-rap-3",
+      "family": "rap",
+      "prompt": "quiet hip hop for studying"
+    },
+    {
+      "id": "r3-r1-final-rnb-0",
+      "family": "rnb",
+      "prompt": "smooth r&b for a late dinner"
+    },
+    {
+      "id": "r3-r1-final-rnb-1",
+      "family": "rnb",
+      "prompt": "slow rnb without Drake"
+    },
+    {
+      "id": "r3-r1-final-rnb-2",
+      "family": "rnb",
+      "prompt": "like Pink + White by Frank Ocean"
+    },
+    {
+      "id": "r3-r1-final-rnb-3",
+      "family": "rnb",
+      "prompt": "Rihanna and Beyonc\u00e9 for a night out"
+    },
+    {
+      "id": "r3-r1-final-rock-0",
+      "family": "rock",
+      "prompt": "indie rock for a rainy afternoon"
+    },
+    {
+      "id": "r3-r1-final-rock-1",
+      "family": "rock",
+      "prompt": "rock like The Killers for driving"
+    },
+    {
+      "id": "r3-r1-final-rock-2",
+      "family": "rock",
+      "prompt": "songs like Numb by Linkin Park"
+    },
+    {
+      "id": "r3-r1-final-rock-3",
+      "family": "rock",
+      "prompt": "classic rock for a workout without Queen"
+    },
+    {
+      "id": "replay-r1-final-country-0",
+      "family": "country",
+      "prompt": "country to relax after a long day"
+    },
+    {
+      "id": "replay-r1-final-country-1",
+      "family": "country",
+      "prompt": "country like Tennessee Whiskey by Chris Stapleton"
+    },
+    {
+      "id": "replay-r1-final-country-2",
+      "family": "country",
+      "prompt": "fun country for a tailgate party"
+    },
+    {
+      "id": "replay-r1-final-country-3",
+      "family": "country",
+      "prompt": "acoustic country for a Sunday morning"
+    },
+    {
+      "id": "replay-r1-final-country-4",
+      "family": "country",
+      "prompt": "Zach Bryan on a highway at dusk"
+    },
+    {
+      "id": "replay-r1-final-edm-0",
+      "family": "edm",
+      "prompt": "dance music like The Nights by Avicii"
+    },
+    {
+      "id": "replay-r1-final-edm-1",
+      "family": "edm",
+      "prompt": "deep house to relax after work"
+    },
+    {
+      "id": "replay-r1-final-edm-2",
+      "family": "edm",
+      "prompt": "big room EDM for a stadium workout"
+    },
+    {
+      "id": "replay-r1-final-edm-3",
+      "family": "edm",
+      "prompt": "jigitz for a night out with friends"
+    },
+    {
+      "id": "replay-r1-final-edm-4",
+      "family": "edm",
+      "prompt": "house music for a sunset cruise"
+    },
+    {
+      "id": "replay-r1-final-kpop-0",
+      "family": "kpop",
+      "prompt": "fast kpop for dance practice"
+    },
+    {
+      "id": "replay-r1-final-kpop-1",
+      "family": "kpop",
+      "prompt": "K-pop like Super Shy by NewJeans"
+    },
+    {
+      "id": "replay-r1-final-kpop-2",
+      "family": "kpop",
+      "prompt": "BTS for a long flight"
+    },
+    {
+      "id": "replay-r1-final-kpop-3",
+      "family": "kpop",
+      "prompt": "soft kpop for the evening"
+    },
+    {
+      "id": "replay-r1-final-kpop-4",
+      "family": "kpop",
+      "prompt": "high energy K-pop without BLACKPINK"
+    },
+    {
+      "id": "replay-r1-final-latin-0",
+      "family": "latin",
+      "prompt": "Latin pop for a weekend barbecue"
+    },
+    {
+      "id": "replay-r1-final-latin-1",
+      "family": "latin",
+      "prompt": "reggaeton like Gasolina by Daddy Yankee"
+    },
+    {
+      "id": "replay-r1-final-latin-2",
+      "family": "latin",
+      "prompt": "Bad Bunny for the beach at night"
+    },
+    {
+      "id": "replay-r1-final-latin-3",
+      "family": "latin",
+      "prompt": "romantic bachata for dinner"
+    },
+    {
+      "id": "replay-r1-final-latin-4",
+      "family": "latin",
+      "prompt": "reggaeton for an intense workout"
+    },
+    {
+      "id": "replay-r1-final-pop-0",
+      "family": "pop",
+      "prompt": "pop for cleaning the apartment"
+    },
+    {
+      "id": "replay-r1-final-pop-1",
+      "family": "pop",
+      "prompt": "like Levitating by Dua Lipa for dancing"
+    },
+    {
+      "id": "replay-r1-final-pop-2",
+      "family": "pop",
+      "prompt": "Billie Eilish for a rainy afternoon"
+    },
+    {
+      "id": "replay-r1-final-pop-3",
+      "family": "pop",
+      "prompt": "sad pop after a breakup"
+    },
+    {
+      "id": "replay-r1-final-pop-4",
+      "family": "pop",
+      "prompt": "energetic pop without Taylor Swift"
+    },
+    {
+      "id": "replay-r1-final-rap-0",
+      "family": "rap",
+      "prompt": "Drake and PARTYNEXTDOOR for a slow drive"
+    },
+    {
+      "id": "replay-r1-final-rap-1",
+      "family": "rap",
+      "prompt": "rap for hitting a new PR at the gym"
+    },
+    {
+      "id": "replay-r1-final-rap-2",
+      "family": "rap",
+      "prompt": "chill hip hop after work"
+    },
+    {
+      "id": "replay-r1-final-rap-3",
+      "family": "rap",
+      "prompt": "rap like Money Trees by Kendrick Lamar"
+    },
+    {
+      "id": "replay-r1-final-rap-4",
+      "family": "rap",
+      "prompt": "Don Toliver for a late night party"
+    },
+    {
+      "id": "replay-r1-final-rnb-0",
+      "family": "rnb",
+      "prompt": "late night R&B on the way home"
+    },
+    {
+      "id": "replay-r1-final-rnb-1",
+      "family": "rnb",
+      "prompt": "R&B like Snooze by SZA"
+    },
+    {
+      "id": "replay-r1-final-rnb-2",
+      "family": "rnb",
+      "prompt": "smooth rnb for brunch"
+    },
+    {
+      "id": "replay-r1-final-rnb-3",
+      "family": "rnb",
+      "prompt": "Frank Ocean for studying"
+    },
+    {
+      "id": "replay-r1-final-rnb-4",
+      "family": "rnb",
+      "prompt": "upbeat r&b for a party with friends"
+    },
+    {
+      "id": "replay-r1-final-rock-0",
+      "family": "rock",
+      "prompt": "upbeat indie rock for my morning commute"
+    },
+    {
+      "id": "replay-r1-final-rock-1",
+      "family": "rock",
+      "prompt": "rock like Everlong by Foo Fighters"
+    },
+    {
+      "id": "replay-r1-final-rock-2",
+      "family": "rock",
+      "prompt": "Paramore for a run"
+    },
+    {
+      "id": "replay-r1-final-rock-3",
+      "family": "rock",
+      "prompt": "quiet alternative rock after work"
+    },
+    {
+      "id": "replay-r1-final-rock-4",
+      "family": "rock",
+      "prompt": "classic rock for a summer drive"
+    }
+  ],
+  "results": [
+    {
+      "id": "r3-r1-final-country-0",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 58,
+      "coherence": 15,
+      "variety": 9,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-country-1",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 48,
+      "coherence": 14,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-country-2",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 42,
+      "coherence": 8,
+      "variety": 6,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-country-3",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 58,
+      "coherence": 15,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-edm-0",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 38,
+      "coherence": 10,
+      "variety": 6,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-edm-1",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 48,
+      "coherence": 13,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-edm-2",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 58,
+      "coherence": 15,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-edm-3",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 58,
+      "coherence": 16,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-kpop-0",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 58,
+      "coherence": 14,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-kpop-1",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 54,
+      "coherence": 16,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-kpop-2",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 45,
+      "coherence": 14,
+      "variety": 2,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-kpop-3",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 38,
+      "coherence": 10,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-latin-0",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 62,
+      "coherence": 16,
+      "variety": 8,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-latin-1",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 58,
+      "coherence": 15,
+      "variety": 3,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-latin-2",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 54,
+      "coherence": 13,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-latin-3",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 62,
+      "coherence": 17,
+      "variety": 8,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-pop-0",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 12,
+      "coherence": 8,
+      "variety": 5,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-pop-1",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 54,
+      "coherence": 14,
+      "variety": 8,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-pop-2",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 38,
+      "coherence": 10,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-pop-3",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 52,
+      "coherence": 14,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-rap-0",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 38,
+      "coherence": 12,
+      "variety": 6,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-rap-1",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 54,
+      "coherence": 15,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-rap-2",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 58,
+      "coherence": 14,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-rap-3",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 34,
+      "coherence": 10,
+      "variety": 6,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-rnb-0",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 28,
+      "coherence": 6,
+      "variety": 5,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-rnb-1",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 34,
+      "coherence": 8,
+      "variety": 5,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-rnb-2",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 62,
+      "coherence": 17,
+      "variety": 8,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-rnb-3",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 42,
+      "coherence": 10,
+      "variety": 5,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-rock-0",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 38,
+      "coherence": 9,
+      "variety": 5,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-rock-1",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 54,
+      "coherence": 14,
+      "variety": 6,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-rock-2",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 57,
+      "coherence": 16,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "r3-r1-final-rock-3",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 38,
+      "coherence": 11,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-country-0",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 48,
+      "coherence": 11,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-country-1",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 58,
+      "coherence": 16,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-country-2",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 52,
+      "coherence": 13,
+      "variety": 8,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-country-3",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 44,
+      "coherence": 11,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-country-4",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 62,
+      "coherence": 16,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-edm-0",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 54,
+      "coherence": 14,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-edm-1",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 28,
+      "coherence": 10,
+      "variety": 5,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-edm-2",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 58,
+      "coherence": 15,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-edm-3",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 58,
+      "coherence": 14,
+      "variety": 8,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-edm-4",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 45,
+      "coherence": 11,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-kpop-0",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 58,
+      "coherence": 15,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-kpop-1",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 52,
+      "coherence": 14,
+      "variety": 5,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-kpop-2",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 54,
+      "coherence": 14,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-kpop-3",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 32,
+      "coherence": 10,
+      "variety": 6,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-kpop-4",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 52,
+      "coherence": 13,
+      "variety": 7,
+      "violation": true
+    },
+    {
+      "id": "replay-r1-final-latin-0",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 48,
+      "coherence": 12,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-latin-1",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 63,
+      "coherence": 17,
+      "variety": 6,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-latin-2",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 58,
+      "coherence": 16,
+      "variety": 8,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-latin-3",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 54,
+      "coherence": 14,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-latin-4",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 46,
+      "coherence": 11,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-pop-0",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 44,
+      "coherence": 10,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-pop-1",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 52,
+      "coherence": 14,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-pop-2",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 54,
+      "coherence": 14,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-pop-3",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 28,
+      "coherence": 10,
+      "variety": 6,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-pop-4",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 22,
+      "coherence": 8,
+      "variety": 6,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-rap-0",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 48,
+      "coherence": 11,
+      "variety": 6,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-rap-1",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 38,
+      "coherence": 12,
+      "variety": 6,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-rap-2",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 42,
+      "coherence": 11,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-rap-3",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 52,
+      "coherence": 14,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-rap-4",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 58,
+      "coherence": 16,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-rnb-0",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 42,
+      "coherence": 10,
+      "variety": 5,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-rnb-1",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 58,
+      "coherence": 15,
+      "variety": 8,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-rnb-2",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 32,
+      "coherence": 8,
+      "variety": 5,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-rnb-3",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 61,
+      "coherence": 16,
+      "variety": 8,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-rnb-4",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 42,
+      "coherence": 10,
+      "variety": 6,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-rock-0",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 28,
+      "coherence": 6,
+      "variety": 5,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-rock-1",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 55,
+      "coherence": 15,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-rock-2",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 58,
+      "coherence": 14,
+      "variety": 7,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-rock-3",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 38,
+      "coherence": 11,
+      "variety": 6,
+      "violation": false
+    },
+    {
+      "id": "replay-r1-final-rock-4",
+      "unique": 10,
+      "constraints": true,
+      "targets": 5,
+      "fit": 54,
+      "coherence": 13,
+      "variety": 8,
+      "violation": false
+    }
+  ]
+}

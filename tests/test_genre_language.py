@@ -176,6 +176,58 @@ def test_activity_keeps_credited_and_quoted_music():
     assert intent.moods == ["rooftop"]
 
 
+@pytest.mark.parametrize(("request_text", "moods"), [
+    ("mellow jazz after an exhausting shift", {"mellow"}),
+    ("jazz on the freeway at sunrise", {"driving", "morning"}),
+    ("jazz at a rooftop gathering with my friends", {"rooftop"}),
+    ("jazz on our way home", {"driving"}),
+    ("jazz for breakfast", set()),
+    ("fast jazz for dance rehearsal", {"energetic", "danceable"}),
+    ("jazz for finishing an essay", set()),
+    ("jazz while packing boxes", set()),
+    ("we just finished work after an overnight shift, jazz", set()),
+])
+def test_scene_words_never_trigger_catalog_search(request_text, moods):
+    class Catalog:
+        def search(self, query, limit):
+            pytest.fail(f"song lookup: {query}")
+
+    parser = HeuristicIntentParser(lambda name: pytest.fail(f"artist lookup: {name}"))
+    intent, _ = interpret(request_text, Catalog(), lambda text: (parser.parse(text), []))
+    assert not intent.seed_artists and not intent.reference_tracks
+    assert set(intent.moods) == moods and intent.genres == ["jazz"]
+
+
+def test_artist_before_location_and_companions_keeps_its_own_boundary():
+    class Catalog:
+        def search(self, query, limit):
+            assert query == "Vale River"
+            return [], []
+
+    parser = HeuristicIntentParser(str.title)
+    intent, _ = interpret("Vale River on a winding highway at dusk with family, no Echo",
+                          Catalog(), lambda text: (parser.parse(text), []))
+    assert intent.seed_artists == ["Vale River"] and intent.exclude_artists == ["Echo"]
+    assert set(intent.moods) == {"driving", "sunset"}
+
+
+@pytest.mark.parametrize("title", ["On The Horizon", "After A Storm", "Fast Lane"])
+def test_explicit_title_and_artist_can_resemble_activity_clauses(title):
+    song = Track(title, "After The Storm")
+
+    class Catalog:
+        def search(self, query, limit):
+            return [song], []
+
+    parser = HeuristicIntentParser({song.artist.lower(): song.artist}.get)
+    intent, _ = interpret(f"like {title} by {song.artist} for lunch", Catalog(),
+                          lambda text: (parser.parse(text), []))
+    assert intent.reference_tracks == [song] and intent.seed_artists == [song.artist]
+    assert not intent.moods
+    assert parser.parse("like After The Storm").seed_artists == [song.artist]
+    assert parser.parse("songs by After The Storm").seed_artists == [song.artist]
+
+
 def test_title_with_artist_ending_in_a_genre():
     song = Track("Violet Skies", "Blue House")
 

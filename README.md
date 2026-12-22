@@ -352,6 +352,9 @@ offline. Pinned mixes keep the baseline; item models and For You are unchanged.
 Set `REMI_RANKER=fitted` to restore the previous default or `REMI_RANKER=classic`
 to disable both adjustments before starting the server.
 
+The [playlist success benchmark](docs/playlist-success.md) scores whole requests
+against a fixed quality threshold, separately from pairwise preference.
+
 Choose **Save playlist** to keep a mix indefinitely, or use the bookmark on a Recent
 cover. Open a mix to rename it, reorder songs or remove tracks, then save your changes.
 Moving a favorite back to Recent makes it eligible to expire. Only **Save to Spotify**

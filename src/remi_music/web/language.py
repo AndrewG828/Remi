@@ -119,7 +119,8 @@ def interpret(
                 if credit and fold(song.artist) == fold(full_credit):
                     hi = len(phrase)
                 references.setdefault(song.feedback_key, song)
-                phrase = f"{phrase[:lo]} , {song.artist} , {phrase[hi:]}"
+                # Keep a confirmed credit literal even when it resembles a setting.
+                phrase = f'{phrase[:lo]} , "{song.artist}" , {phrase[hi:]}'
         delimiter = separator[0].lower()
         if delimiter in (",", ";", "\n", "but"):
             negative = False
