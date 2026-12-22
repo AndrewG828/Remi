@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AudioLines, CirclePause, Disc3, ListMusic, LoaderCircle, LogOut, Search, Sparkles, X } from "lucide-react";
 import { MusicSearch } from "./MusicSearch";
 import { Playlists } from "./Playlists";
-import { api, pollJob, type Status } from "./api";
-import { Create, emptyCreate, type CreateState } from "./Create";
+import { api, pollJob, type MixStarters, type Status } from "./api";
+import { Create, emptyCreate, generateMix, type CreateState } from "./Create";
 import { ForYou, emptyForYou, type ForYouState } from "./ForYou";
 import { Taste } from "./Taste";
 import { useSpotifyUsage, type SyncMode } from "./SpotifyUsage";
@@ -31,6 +31,7 @@ export function App({ initialStatus }: { initialStatus: Status }) {
   const tabs = guest ? GUEST_TABS : TABS;
   const [tab, setTabState] = useState<Tab>(() => tabFromHash(tabs));
   const [openPlaylist, setOpenPlaylist] = useState<string>();
+  const [searchRequest, setSearchRequest] = useState<{ prompt: string }>();
   const [status, setStatus] = useState(initialStatus);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [create, setCreate] = useState<CreateState>(emptyCreate);
@@ -233,9 +234,12 @@ export function App({ initialStatus }: { initialStatus: Status }) {
     }
   }
 
-  const startFrom = (prompt: string) => {
+  const startFrom = (prompt: string, starters?: MixStarters) => {
     if (create.job) return;
-    setCreate({ ...emptyCreate, prompt });
+    const draft = { ...emptyCreate, prompt, starters };
+    // Start selected mixes in the click handler, never a mount effect or state updater.
+    if (starters) void generateMix(draft, setCreate, guest);
+    else setCreate(draft);
     setTab("create");
   };
 
@@ -352,8 +356,10 @@ export function App({ initialStatus }: { initialStatus: Status }) {
           </div>
         )}
         <MusicSearch active={tab === "search"} key={status?.user?.id || "guest"} paused={!!cooldown} guest={guest}
+          request={searchRequest}
           busy={!!create.job} onMix={startFrom} onOpen={id => { setOpenPlaylist(id); setTab("playlists"); }} />
         {tab === "create" && <Create state={create} setState={setCreate} status={status} onLogin={login}
+          onFind={prompt => { setSearchRequest({ prompt }); setTab("search"); }}
           welcome={welcome && !sync && !status.profile.synced_at && !status.profile.artists && !create.prompt}
           onDismiss={dismissWelcome} cooldown={cooldown} checking={!spotify.usage && !spotify.failed}
           onFirstSync={() => { dismissWelcome(); setTab("taste"); void syncSpotify("full"); }} />}

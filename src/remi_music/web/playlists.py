@@ -83,13 +83,14 @@ class PlaylistStore:
 
     def write(self, owner: str, title: str, description: str, tracks: list[dict],
               saved: bool = False, playlist_id: str | None = None,
-              discovery: float | None = None) -> dict | None:
+              discovery: float | None = None, *, starter_artists: list[str] | None = None) -> dict | None:
         snapshot = {"title": title, "description": description, "tracks": tracks}
         if playlist_id and not saved:
             snapshot["moved_to_recent"] = True
         if discovery is not None:
             snapshot["discovery"] = discovery
-        data = json.dumps(snapshot, allow_nan=False)
+        if starter_artists:
+            snapshot["starter_artists"] = starter_artists
         # Serialize edits and pruning together, even across multiple app instances.
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("PRAGMA foreign_keys = ON")
@@ -99,12 +100,19 @@ class PlaylistStore:
                 playlist_id = uuid.uuid4().hex
                 db.execute("""
                     INSERT INTO playlists (id, owner, saved, updated, snapshot) VALUES (?, ?, ?, ?, ?)
-                """, (playlist_id, owner, saved, updated, data))
+                    """, (playlist_id, owner, saved, updated, json.dumps(snapshot, allow_nan=False)))
             else:
+                # Keep the original search context through saves, renames and edits.
+                previous = db.execute("SELECT snapshot FROM playlists WHERE owner=? AND id=?",
+                                      (owner, playlist_id)).fetchone()
+                if not previous:
+                    return None
+                if artists := json.loads(previous[0]).get("starter_artists"):
+                    snapshot["starter_artists"] = artists
                 result = db.execute("""
                     UPDATE playlists SET saved = ?, updated = ?, snapshot = ?
                     WHERE owner = ? AND id = ?
-                """, (saved, updated, data, owner, playlist_id))
+                """, (saved, updated, json.dumps(snapshot, allow_nan=False), owner, playlist_id))
                 if not result.rowcount:
                     return None
             if not saved:

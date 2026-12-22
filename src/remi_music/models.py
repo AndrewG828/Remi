@@ -5,14 +5,23 @@ import unicodedata
 from dataclasses import dataclass, field
 
 
-def norm(s: str) -> str:
-    """Normalize a name for matching across Spotify and Deezer."""
-    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
-    s = s.lower().replace("'", "").replace("\u2019", "")
+def _without_version(s: str) -> str:
     s = re.sub(r"\(.*?\)|\[.*?\]", " ", s)  # drop "(feat. X)", "[Remastered]"
-    s = re.sub(r"\s-\s.*$", " ", s)  # drop " - Remastered 2011"
-    s = re.sub(r"[^a-z0-9 ]+", " ", s)
-    return re.sub(r"\s+", " ", s).strip()
+    return re.sub(r"\s-\s.*$", " ", s)  # drop " - Remastered 2011"
+
+
+def norm(s: str) -> str:
+    """Preserve nonempty historical keys used by saved profiles and trained models."""
+    ascii_name = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+    base = _without_version(ascii_name.lower().replace("'", ""))
+    legacy = " ".join(re.sub(r"[^a-z0-9 ]+", " ", base).split())
+    if legacy:
+        return legacy
+
+    # Only formerly empty keys need a fallback. Escape the Track.key separator.
+    original = unicodedata.normalize("NFC", s.casefold())
+    fallback = _without_version(original).strip() or original
+    return " ".join(fallback.split()).replace("%", "%25").replace(":", "%3A")
 
 
 @dataclass

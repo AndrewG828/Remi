@@ -65,7 +65,7 @@ def build_index(owner: str, profile: TasteProfile | None, library: Library | Non
     return index
 
 
-def _typo(a: str, b: str) -> bool:
+def one_edit_apart(a: str, b: str) -> bool:
     """One insertion, deletion, substitution or swap of neighboring letters."""
     if abs(len(a) - len(b)) > 1:
         return False
@@ -89,7 +89,7 @@ def _score(terms: list[str], words: list[str]) -> int:
             score += 3
         elif len(term) >= 3 and any(term in word for word in words):
             score += 2
-        elif len(term) >= 4 and any(_typo(term, word) for word in words):
+        elif len(term) >= 4 and any(one_edit_apart(term, word) for word in words):
             score += 1
         else:
             return 0

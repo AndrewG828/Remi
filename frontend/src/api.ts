@@ -19,6 +19,13 @@ export interface Track {
   weight?: number;
 }
 
+export type StarterTrack = Pick<Track, "name" | "artist" | "deezer_id" | "spotify_uri" | "image_url">;
+
+export interface MixStarters {
+  starter_artists: string[];
+  starter_tracks?: StarterTrack[];
+}
+
 export interface Intent {
   seed_artists: string[];
   moods: string[];
@@ -39,7 +46,7 @@ export interface Job<R = unknown> {
   message: string;
   result: R | null;
   error: string | null;
-  meta: { intent?: Intent };
+  meta: { intent?: Intent; needs_match?: boolean };
 }
 
 export interface Status {
@@ -71,6 +78,7 @@ export interface PlaylistResult {
 }
 
 export interface LocalPlaylist {
+  starter_artists?: string[];
   discovery?: number;
   spotify_id?: string;
   url?: string;

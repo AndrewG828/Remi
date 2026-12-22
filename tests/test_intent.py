@@ -23,6 +23,64 @@ def test_heuristic_mood_only():
     assert intent.genres == ["rnb"]
 
 
+def test_legacy_search_prompt_keeps_credits_not_features_or_title_words():
+    parser = HeuristicIntentParser(fake_catalog().artist_exists)
+    intent = parser.parse("VOGUE (feat. Tame Impala & FKA Twigs) by Don Toliver "
+                          "and One Dance by Drake and NOKIA by Drake vibes")
+    assert intent.seed_artists == ["Don Toliver", "Drake"]
+    assert not intent.genres and not intent.moods and intent.length == 25
+
+
+def test_mixed_credits_keep_request_modifiers_and_ignore_titles():
+    names = ["The Weeknd", "AC/DC", "Earth Wind & Fire", "Florence and the Machine", "50 Cent"]
+    parser = HeuristicIntentParser({name.lower(): name for name in names}.get)
+    prompt = ('Make me 18 tracks of chill R&B like “Rock, Love and Party” by The Weeknd, '
+              'Thunderstruck by AC/DC\nSeptember by Earth Wind & Fire and '
+              'Dog Days Are Over by Florence and the Machine, plus 50 Cent for studying')
+    intent = parser.parse(prompt)
+    assert intent.seed_artists == names
+    assert set(intent.moods) == {"chill", "study"}
+    assert intent.genres == ["rnb"]
+    assert intent.energy == "low" and intent.length == 18
+    assert intent.raw_prompt == prompt
+
+
+def test_numeric_names_and_features_are_not_lengths():
+    names = ["21 Savage", "50 Cent", "The 1975", "AC/DC"]
+    parser = HeuristicIntentParser({name.lower(): name for name in names}.get)
+    intent = parser.parse('21 Savage feat. 50 Cent, "The 1975" & AC/DC')
+    assert intent.seed_artists == names
+    assert intent.length == 25
+    assert parser.parse("a 40-song playlist like 21 Savage").length == 40
+
+
+def test_exclusions_win_over_seed_mentions_and_do_not_add_tags():
+    parser = HeuristicIntentParser(fake_catalog().artist_exists)
+    intent = parser.parse("Can you make a mix like Drake and Don Toliver but without Drake, no party")
+    assert intent.seed_artists == ["Don Toliver"]
+    assert intent.exclude_artists == ["Drake"]
+    assert not intent.moods and intent.energy is None
+    intent = parser.parse("Don Toliver, no songs by Drake")
+    assert intent.seed_artists == ["Don Toliver"]
+    assert intent.exclude_artists == ["Drake"]
+
+
+def test_list_members_can_have_their_own_conjunctions():
+    names = ["Earth Wind & Fire", "The Weeknd", "Florence and the Machine"]
+    parser = HeuristicIntentParser({name.lower(): name for name in names}.get)
+    assert parser.parse(" and ".join(names)).seed_artists == names
+
+
+def test_mood_request_and_repeated_names_have_bounded_lookup_cost():
+    calls = []
+    parser = HeuristicIntentParser(calls.append)
+    intent = parser.parse("Something peaceful and relaxing for reading")
+    assert intent.energy == "low" and "chill" in intent.moods
+    assert calls == []
+    parser.parse(", ".join(["unknown"] * 20 + [f"artist{i}" for i in range(30)]))
+    assert calls.count("unknown") == 1 and len(calls) <= 8
+
+
 def test_negated_genre_is_not_a_positive_tag_or_part_of_a_seed():
     parser = HeuristicIntentParser({"jigitz": "Jigitz"}.get)
     intent = parser.parse("jigitz vibes, house/EDM but not rap")

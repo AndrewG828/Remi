@@ -85,6 +85,11 @@ MOOD_LEXICON = {
     "drive": "driving", "driving": "driving", "focus": "focus", "study": "study", "happy": "happy",
     "sleep": "sleep", "dreamy": "dreamy", "atmospheric": "atmospheric", "vibey": "chill",
     "sunday": "chill", "morning": "morning", "melancholy": "melancholy", "aggressive": "aggressive",
+    "peaceful": "chill", "relaxing": "chill", "calm": "chill", "cozy": "chill", "soft": "soft",
+    "studying": "study", "reading": "focus", "working": "focus", "running": "workout",
+    "working out": "workout", "road trip": "driving", "upbeat": "energetic", "energetic": "energetic",
+    "high energy": "energetic", "low energy": "mellow", "nostalgic": "nostalgic",
+    "dancing": "party", "dinner": "dinner", "sunset": "sunset", "beach": "summer",
 }
 GENRE_LEXICON = {
     "rap": "rap", "hip hop": "hip-hop", "hip-hop": "hip-hop", "trap": "trap", "r&b": "rnb",
@@ -93,23 +98,63 @@ GENRE_LEXICON = {
     "country": "country", "afrobeats": "afrobeats", "drill": "drill", "soul": "soul",
     "punk": "punk", "metal": "metal", "kpop": "k-pop", "k-pop": "k-pop", "latin": "latin",
     "reggaeton": "reggaeton", "alternative": "alternative", "electronic": "electronic",
+    "classical": "classical", "ambient": "ambient", "disco": "disco", "funk": "funk",
+    "blues": "blues", "reggae": "reggae", "folk": "folk", "instrumental": "instrumental",
+    "dubstep": "dubstep", "synthwave": "synthwave", "hiphop": "hip-hop", "lo fi": "lo-fi",
 }
-# Direct negations should not generate positive charts or artist lookups.
-# This is not a hard exclusion of tracks with those tags.
-NEGATED_GENRE = re.compile(
-    r"\b(?:but\s+)?(?:not|no|without)\s+(?:"
-    + "|".join(map(re.escape, sorted(GENRE_LEXICON, key=len, reverse=True))) + r")\b"
+NEGATION = re.compile(
+    r"\b(?:but\s+)?(?:not|no|without|except|exclude|excluding|avoid|skip|don't want|don't include)\b"
 )
+LENGTH = re.compile(r"\b(\d{1,3})[\s-]*(?:songs?|tracks?|tunes?)\b")
+JOIN = re.compile(r"(\b(?:and|or|x)\b|[&+])")
+MAX_LOOKUPS = 8
 ENERGY_WORDS = {
     "low": {"chill", "mellow", "sleep", "sad", "relax", "calm", "soft", "late night", "rainy", "focus"},
     "high": {"hype", "party", "workout", "gym", "turn up", "energetic", "aggressive", "banger", "bangers"},
 }
 FILLER = re.compile(
-    r"\b(make|me|give|a|an|the|playlist|songs?|tracks?|music|with|of|for|some|vibes?|vibe|type|"
-    r"like|similar|to|sounds?|ish|please|i|want|need|that|feel|feels|energy|mix|style|kinda|"
-    r"\d+)\b",
-    re.I,
+    r"\b(?:make|create|build|generate|put together|me|give|a|an|playlist|songs?|tracks?|tunes?|"
+    r"music|with|of|for|some|vibes?|type|like|similar|to|sounds?|ish|please|i|want|need|that|"
+    r"feels?|energy|mix|style|kinda|can|could|you|play|recommend|more|something|inspired|based on|"
+    r"including|include|from|around|plus|but|also|artists?|looking|listen|my|by|mostly|really|"
+    r"new|discover|deep cuts?|fresh|underground|bangers?|favou?rites?|familiar|top|throwbacks?)\b"
 )
+
+
+def _strip_titles(text: str) -> str:
+    """Keep request context and primary credits, not tags embedded in song titles."""
+    text = re.sub(r"\((?:feat(?:uring)?|ft)\b[^)]*\)", "", text)
+    text = re.sub(r"""(?:"[^"]*"|(?<!\w)'[^']*')(?=\s+by\b)""", " like ", text)
+    clauses = []
+    for clause in re.split(r"[,;\n]", text):
+        parts = re.split(r"\bby\s+", clause)
+        if len(parts) == 1:
+            clauses.append(clause)
+            continue
+        # Preserve modifiers before "like TITLE by ..." or "songs by ...".
+        prefix = re.search(r"^.*?\b(?:like|similar to|inspired|based on)\b", parts[0])
+        if not prefix:
+            prefix = re.search(r"^.*\b(?:songs?|tracks?|playlist|mix)\b", parts[0])
+        context = prefix[0] if prefix else ""
+        if NEGATION.search(context):
+            parts[1] = context + " " + parts[1]
+        else:
+            clauses.append(context)
+        for credit in parts[1:-1]:
+            # In "A and B and TITLE by C", A and B may be one artist.
+            chunks = re.split(r"\s+(and|&|\+|plus)\s+", credit)
+            clauses.append(" ".join(chunks[:-2]) if len(chunks) > 1 else credit)
+        clauses.append(parts[-1])
+    return ",".join(clauses)
+
+
+def _extract_tags(text: str, lexicon: dict[str, str]) -> tuple[str, list[str]]:
+    tags = []
+    for phrase in sorted(lexicon, key=len, reverse=True):
+        text, count = re.subn(rf"(?<![a-z]){re.escape(phrase)}(?![a-z])", ",", text)
+        if count and lexicon[phrase] not in tags:
+            tags.append(lexicon[phrase])
+    return text, tags
 
 
 def spotify_seeds(parser, prompt: str, artists: dict[str, float], spotify) -> tuple[Intent, list[Track]]:
@@ -146,43 +191,67 @@ class HeuristicIntentParser:
         self.resolve = artist_resolver or (lambda _: None)
 
     def parse(self, prompt: str) -> Intent:
-        text = NEGATED_GENRE.sub(" , ", prompt.lower())
-        moods, genres = [], []
-        for phrase in sorted(MOOD_LEXICON, key=len, reverse=True):
-            if re.search(rf"(?<![a-z]){re.escape(phrase)}(?![a-z])", text):
-                if MOOD_LEXICON[phrase] not in moods:
-                    moods.append(MOOD_LEXICON[phrase])
-                text = re.sub(rf"(?<![a-z]){re.escape(phrase)}(?![a-z])", " , ", text)
-        for phrase in sorted(GENRE_LEXICON, key=len, reverse=True):
-            if re.search(rf"(?<![a-z]){re.escape(phrase)}(?![a-z])", text):
-                if GENRE_LEXICON[phrase] not in genres:
-                    genres.append(GENRE_LEXICON[phrase])
-                text = re.sub(rf"(?<![a-z]){re.escape(phrase)}(?![a-z])", " , ", text)
-
-        m = re.search(r"\b(\d{1,3})\s*(songs|tracks)?\b", prompt.lower())
-        length = int(m.group(1)) if m else 25
-
+        text = _strip_titles(prompt.lower().replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"'))
+        count = LENGTH.search(text)
+        length = int(count[1]) if count else 25
+        text = LENGTH.sub(",", text)
+        positive, negative = [], []
+        for clause in text.split(","):
+            head, *excluded = NEGATION.split(clause)
+            positive.append(head)
+            negative.extend(excluded)
+        text = ",".join(positive)
+        leftovers, moods = _extract_tags(text, MOOD_LEXICON)
+        leftovers, genres = _extract_tags(leftovers, GENRE_LEXICON)
+        flat = set(moods) | set(re.findall(r"\w+", text))
         energy = None
-        flat = set(moods) | set(prompt.lower().split())
         if flat & ENERGY_WORDS["high"]:
             energy = "high"
         elif flat & ENERGY_WORDS["low"]:
             energy = "low"
 
-        artists = []
-        # Whatever isn't a mood/genre/filler word may be an artist name; verify each
-        # chunk with the catalog resolver.
-        leftovers = FILLER.sub(" ", text)
-        leftovers = re.sub(r"\b(new artists?|new|discover|deep cuts?|fresh|underground|"
-                           r"bangers?|(?:my )?favou?rites?|mostly new|familiar|my top|throwbacks?)\b",
-                           " ", leftovers)
-        for chunk in re.split(r",|\band\b|&|\+|/|\bx\b|\bor\b", leftovers, flags=re.I):
-            chunk = re.sub(r"\s+", " ", chunk).strip(" .!?-'\"()")
-            if len(chunk) < 2:
-                continue
-            name = self.resolve(chunk)
-            if name and name not in artists:
-                artists.append(name)
+        # Verify compound names intact before interpreting conjunctions as lists.
+        # The resolver can involve a network request, including for misses.
+        cache: dict[str, str | None] = {}
+
+        def lookup(candidate: str) -> str | None:
+            candidate = " ".join(candidate.split()).strip(" .!?-'\"():")
+            if not candidate or candidate == "the" or not any(c.isalnum() for c in candidate):
+                return None
+            if candidate not in cache and len(cache) < MAX_LOOKUPS and len(candidate) <= 100:
+                cache[candidate] = self.resolve(candidate)
+            return cache.get(candidate)
+
+        def names(value: str) -> list[str]:
+            result = []
+            value = re.sub(r"\b(?:feat(?:uring)?|ft)\b\.?", ",", value)
+            for chunk in FILLER.sub(",", value).split(","):
+                chunk = re.sub(r"^\s*(?:and\b|or\b|[+&/])|(?:\b(?:and|or)|[+&/])\s*$", "", chunk)
+                name = lookup(chunk)
+                if name:
+                    result.append(name)
+                    continue
+                # A list can itself contain duos or bands with conjunctions.
+                parts = JOIN.split(chunk)
+                i = 0
+                while i < len(parts):
+                    part = parts[i]
+                    if i + 2 < len(parts) and (pair := lookup("".join(parts[i:i + 3]))):
+                        result.append(pair)
+                        i += 4
+                        continue
+                    if artist := lookup(part):
+                        result.append(artist)
+                    elif "/" in part:
+                        result.extend(filter(None, map(lookup, part.split("/"))))
+                    i += 2
+            return list(dict.fromkeys(result))
+
+        artists = names(leftovers)
+        excluded_text, _ = _extract_tags(",".join(negative), GENRE_LEXICON)
+        excluded_text, _ = _extract_tags(excluded_text, MOOD_LEXICON)
+        exclusions = names(excluded_text)
+        artists = [artist for artist in artists if artist not in exclusions]
 
         discovery = 0.5
         if re.search(r"\b(new|discover|underground|haven't heard|fresh|deep cuts?)\b", text):
@@ -191,4 +260,5 @@ class HeuristicIntentParser:
             discovery = 0.2
 
         return Intent(seed_artists=artists, moods=moods, genres=genres, energy=energy,
-                      length=max(5, min(length, 100)), discovery=discovery, raw_prompt=prompt)
+                      length=max(5, min(length, 100)), discovery=discovery, raw_prompt=prompt,
+                      exclude_artists=exclusions)

@@ -44,7 +44,16 @@ function sourceLabel(s: string): string {
   return s;
 }
 
+function isPick(t: Track) {
+  return t.sources?.includes("search");
+}
+
 function Why({ t }: { t: Track }) {
+  if (isPick(t)) return (
+    <div className="why" data-testid={`panel-why-${t.key}`}>
+      You chose this song in Search, so Remi included it without ranking it.
+    </div>
+  );
   const c = t.contributions || {};
   const pos = FEATURES.map((f) => ({ ...f, v: c[f.key] ?? 0 })).filter(
     (f) => f.v > 0.005,
@@ -178,6 +187,7 @@ interface Props {
   hideRefresh?: boolean;
   discovery?: number;
   prompt?: string;
+  starterArtists?: string[];
   playlistId?: string;
   original?: LocalPlaylist;
   onStored?: (row: LocalPlaylist) => void;
@@ -195,6 +205,7 @@ export function PlaylistEditor({
   hideRefresh = false,
   discovery = 0.5,
   prompt,
+  starterArtists,
   playlistId,
   original,
   onStored,
@@ -307,7 +318,7 @@ export function PlaylistEditor({
     const before = input;
     try {
       const result = await runJob<{ tracks: Track[] }>("/api/refresh", {
-        tracks, discovery: ratio, prompt,
+        tracks, discovery: ratio, prompt, starter_artists: original?.starter_artists ?? starterArtists,
       }, j => setRefreshing({ progress: j.progress, message: j.message }));
       if (latest.current !== before) {
         setRefreshError("Your edits were kept. Refresh again to use the new selection.");
@@ -511,7 +522,7 @@ export function PlaylistEditor({
                 <div className="track__text">
                   <div className="track__name">{t.name}</div>
                   <div className="track__artist">
-                    {status?.guest ? null : t.known ? (
+                    {isPick(t) ? <span className="badge">Your pick</span> : status?.guest ? null : t.known ? (
                       <span className="badge badge--known">
                         Familiar
                       </span>
@@ -528,7 +539,7 @@ export function PlaylistEditor({
                     </span>
                   ))}
                 </div>
-                <div
+                {isPick(t) ? <div className="track__score" /> : <div
                   className="track__score"
                   title={`Score ${(t.score ?? 0).toFixed(2)}`}
                 >
@@ -540,7 +551,7 @@ export function PlaylistEditor({
                       }}
                     />
                   </span>
-                </div>
+                </div>}
                 <div className="track__actions">
                   {queueButton(t)}
                   {pin(t)}
@@ -617,7 +628,7 @@ export function PlaylistEditor({
                 {queueButton(t)}
                 <PlayButton t={t} queue={tracks} className="play-overlay--lg" />
                 {songOptions(t, i)}
-                {!status?.guest && !t.known && <span className="card__new">New</span>}
+                {!isPick(t) && !status?.guest && !t.known && <span className="card__new">New</span>}
               </div>
               <div className="card__name">{t.name}</div>
               <div className="card__artist">{t.artist}</div>
@@ -627,7 +638,7 @@ export function PlaylistEditor({
                 aria-expanded={open === t.key}
                 data-testid={`button-card-why-${i}`}
               >
-                <span className="mono">{(t.score ?? 0).toFixed(2)}</span> why?
+                {isPick(t) ? "Your pick" : <><span className="mono">{(t.score ?? 0).toFixed(2)}</span> why?</>}
               </button>
               {open === t.key && <Why t={t} />}
             </li>

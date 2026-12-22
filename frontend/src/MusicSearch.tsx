@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, ChevronRight, Clock3, ListEnd, Pause, Play, Plus, Search, Sparkles, X } from "lucide-react";
-import { api, type Track } from "./api";
+import { api, type MixStarters, type StarterTrack, type Track } from "./api";
 import { usePlayer } from "./player";
 import { Cover } from "./ui";
 
@@ -11,11 +11,12 @@ type Results = {
   playlists: { id: string; title: string; image_url: string | null; count: number; saved: boolean }[];
 };
 type Props = {
+  request?: { prompt: string };
   guest: boolean;
   active: boolean;
   paused: boolean;
   busy: boolean;
-  onMix: (prompt: string) => void;
+  onMix: (prompt: string, starters?: MixStarters) => void;
   onOpen: (id: string) => void;
 };
 
@@ -30,7 +31,26 @@ const genres = [
 const filters = { all: "Top", tracks: "Songs", artists: "Artists", playlists: "Playlists" };
 type Filter = keyof typeof filters;
 
-export function MusicSearch({ active, guest, paused, busy, onMix, onOpen }: Props) {
+type Seed = { id: string; label: string; artist: string; track?: StarterTrack };
+const maxSeeds = 5;
+const artistKey = (name: string) => name.trim().normalize("NFC").toLowerCase();
+const artistSeed = (artist: string): Seed => ({ id: "artist:" + artistKey(artist), label: artist, artist });
+
+function songSeed({ key, name, artist, deezer_id, spotify_uri, image_url }: Track): Seed {
+  return {
+    id: "track:" + key,
+    label: `${name} by ${artist}`, artist,
+    track: { name, artist, deezer_id, spotify_uri, image_url },
+  };
+}
+
+function seedPrompt(seeds: Seed[]) {
+  // Bound each label separately so even a long first title leaves room for every pick.
+  const labels = seeds.map(({ label }) => label.length > 94 ? label.slice(0, 93).trimEnd() + "…" : label);
+  return seeds.some(s => s.track) ? "Mix inspired by " + labels.join(", ") : labels.join(" and ") + " vibes";
+}
+
+export function MusicSearch({ active, guest, paused, busy, onMix, onOpen, request }: Props) {
   const [text, setText] = useState("");
   const [scope, setScope] = useState<Scope>(guest ? "catalog" : "library");
   const [filter, setFilter] = useState<Filter>("all");
@@ -38,12 +58,22 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen }: Prop
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   const [history, setHistory] = useState<{ q: string; scope: Scope }[]>([]);
-  const [seeds, setSeeds] = useState<string[]>([]);
+  const [seeds, setSeeds] = useState<Seed[]>([]);
   const [notice, setNotice] = useState("");
   const field = useRef<HTMLInputElement>(null);
   const player = usePlayer();
   const query = text.trim();
-  const canSearch = query.length >= (scope === "catalog" ? 2 : 1);
+  const canSearch = query.length > 0;
+
+  // Each explicit handoff starts a fresh blend, even if the query is unchanged.
+  useEffect(() => {
+    if (!request) return;
+    setText(request.prompt.trim().slice(0, 200));
+    setScope("catalog");
+    setFilter("all");
+    setSeeds([]);
+    setNotice("");
+  }, [request]);
 
   useEffect(() => {
     if (active && window.matchMedia("(pointer:fine)").matches) field.current?.focus();
@@ -79,21 +109,33 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen }: Prop
     setFilter("all");
     setText(q);
   }
-  function toggleSeed(name: string) {
+  function toggleSeed(seed: Seed) {
     remember();
-    setSeeds(prev => prev.includes(name) ? prev.filter(s => s !== name) : [...prev, name]);
+    setSeeds(prev => prev.some(s => s.id === seed.id) ? prev.filter(s => s.id !== seed.id)
+      : prev.length < maxSeeds ? [...prev, seed] : prev);
   }
-  function seedButton(name: string) {
-    const picked = seeds.includes(name);
-    const label = picked ? `Remove ${name} from mix` : `Add ${name} to mix`;
+  function seedButton(seed: Seed) {
+    const picked = seeds.some(s => s.id === seed.id);
+    const label = picked ? `Remove ${seed.label} from mix` : `Add ${seed.label} to mix`;
     return <button className="find-action" aria-label={label} title={label} aria-pressed={picked}
-      disabled={!picked && seeds.length >= 5} onClick={() => toggleSeed(name)}>
+      disabled={!picked && seeds.length >= maxSeeds} onClick={() => toggleSeed(seed)}>
       {picked ? <Check size={19} /> : <Plus size={20} />}
     </button>;
   }
   const types: (keyof Results)[] = scope === "library" ? ["artists", "tracks", "playlists"] : ["artists", "tracks"];
   const shown = types.filter(k => (filter === "all" || k === filter) && results?.[k].length);
-  const mix = (s: string) => { remember(); onMix(s); };
+  function mix(picks: Seed[]) {
+    remember();
+    const artists = new Map<string, string>();
+    for (const { artist } of picks) {
+      const key = artistKey(artist);
+      if (key && !artists.has(key)) artists.set(key, artist.trim());
+    }
+    onMix(seedPrompt(picks), {
+      starter_artists: [...artists.values()],
+      starter_tracks: picks.flatMap(s => s.track ? [s.track] : []),
+    });
+  }
   return <div className="view find-view">
     <div className="view__head">
       <h1 className="view__title">Search</h1>
@@ -123,8 +165,8 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen }: Prop
       {scope === "library" && paused && <p className="find-note">Spotify is paused. You can still search your local library.</p>}
     </div>
     {!!seeds.length && <div className="blend">
-      <div>{seeds.map(s => <button key={s} onClick={() => toggleSeed(s)} aria-label={`Remove ${s}`}>{s}<X size={14} /></button>)}</div>
-      <button className="btn btn--primary" disabled={busy} onClick={() => mix(`${seeds.join(" and ")} vibes`)}>
+      <div>{seeds.map(s => <button key={s.id} onClick={() => toggleSeed(s)} aria-label={`Remove ${s.label}`}>{s.label}<X size={14} /></button>)}</div>
+      <button className="btn btn--primary" disabled={busy} onClick={() => mix(seeds)}>
         <Sparkles size={16} /> Create mix
       </button>
     </div>}
@@ -142,7 +184,6 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen }: Prop
           </button>)}</div>
       </section>
     </>}
-    {query && !canSearch && <p role="status">Type at least two characters to search Deezer.</p>}
     {canSearch && <div className="find-filters" role="group" aria-label="Filter results">
       {(["all", ...types] as Filter[]).map(k =>
         <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{filters[k]}</button>)}
@@ -154,7 +195,7 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen }: Prop
       {!shown.length && <div className="find-none" role="status">
         <h2>No {filter === "all" ? "matches" : filters[filter].toLowerCase()} for “{query}”</h2>
         {scope === "library" && <button className="btn btn--ghost" onClick={() => enter(text, "catalog")}>Search Deezer <ChevronRight size={16} /></button>}
-        <button className="btn btn--primary" disabled={busy} onClick={() => mix(query)}>Use as a playlist prompt</button>
+        <button className="btn btn--primary" disabled={busy} onClick={() => { remember(); onMix(query); }}>Use as a playlist prompt</button>
       </div>}
       {shown.map(k => {
         const count = filter === "all" ? (k === "artists" ? 3 : 5) : 20;
@@ -167,8 +208,8 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen }: Prop
               <button className="find-item" onClick={() => { remember(); enter(a.name); setFilter("tracks"); }}>
                 <Cover round size={50} src={a.image_url} alt="" /><strong>{a.name}</strong>
               </button>
-              <button className="artist-mix" disabled={busy} onClick={() => mix(`${a.name} vibes`)}><Sparkles size={15} /> Mix</button>
-              {seedButton(a.name)}
+              <button className="artist-mix" disabled={busy} onClick={() => mix([artistSeed(a.name)])}><Sparkles size={15} /> Mix</button>
+              {seedButton(artistSeed(a.name))}
             </div>)}
           {k === "tracks" && results.tracks.slice(0, count).map(t =>
             <div className="find-result" key={t.key}>
@@ -184,7 +225,7 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen }: Prop
               </button>
               {t.has_preview && player.current && <button className="find-action" title="Add to queue"
                 aria-label={`Add ${t.name} to queue`} onClick={() => { player.enqueue(t); setNotice(`${t.name} added to queue`); }}><ListEnd size={18} /></button>}
-              {seedButton(`${t.name} by ${t.artist}`)}
+              {seedButton(songSeed(t))}
             </div>)}
           {k === "playlists" && results.playlists.slice(0, count).map(p =>
             <div className="find-result" key={p.id}>

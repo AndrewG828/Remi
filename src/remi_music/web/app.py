@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -14,13 +14,13 @@ import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..config import load_settings
-from ..intent import spotify_seeds
+from ..intent import HeuristicIntentParser, LLMIntentParser, spotify_seeds
 from ..models import Candidate, Intent, Track, norm
 from ..spotify.usage import SpotifyUsage
-from . import engine, search
+from . import engine, prompt_match, search
 from .feedback import Feedback, register_feedback
 from .jobs import Job, JobManager
 from .library import Library, account_path, local_index
@@ -32,12 +32,41 @@ from .sync_routes import register_sync_routes
 STATIC_DIR = Path(__file__).parent / "static"
 
 
+ArtistName = Annotated[str, Field(min_length=1, max_length=500, pattern=r"\S")]
+
+
+class SearchPick(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=1000)
+    artist: ArtistName
+    deezer_id: int | None = Field(default=None, gt=0)
+    spotify_uri: str | None = Field(default=None, max_length=128)
+    image_url: str | None = Field(default=None, max_length=2048)
+
+
 class PromptIn(BaseModel):
     prompt: str = Field(min_length=1, max_length=500)
-    starter_artists: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(
-        default_factory=list, max_length=5)
+    starter_artists: list[ArtistName] = Field(default_factory=list, max_length=5)
+    starter_tracks: list[SearchPick] = Field(default_factory=list, max_length=5)
     length: int | None = Field(default=None, ge=5, le=100)
     discovery: float | None = Field(default=None, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def merge_artists(self):
+        names = {}
+        for name in [*self.starter_artists, *(t.artist for t in self.starter_tracks)]:
+            names.setdefault(name.strip().casefold(), name.strip())
+        if len(names) > 5:
+            raise ValueError("Choose up to five artists.")
+        self.starter_artists = list(names.values())
+        return self
+
+    def picks(self) -> tuple[Track, ...]:
+        unique = {}
+        for pick in self.starter_tracks:
+            song = Track(**pick.model_dump())
+            unique.setdefault(song.key, song)
+        return tuple(unique.values())
 
 
 class RecommendIn(BaseModel):
@@ -53,6 +82,7 @@ class LocalTrack(SaveTrack, extra="allow"):
 
 
 class RefreshIn(BaseModel):
+    starter_artists: list[ArtistName] = Field(default_factory=list, max_length=5)
     tracks: list[LocalTrack] = Field(min_length=1, max_length=100)
     prompt: str | None = Field(default=None, max_length=500)
     discovery: float = Field(default=0.5, ge=0, le=1)
@@ -136,7 +166,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
                      scope: Literal["library", "catalog"] = "library") -> dict:
         response.headers["Cache-Control"] = "private, no-store"
         query = " ".join(q.split())
-        if not search.fold(query):
+        if not query or (scope != "catalog" and not search.fold(query)):
             return search.empty()
         if scope == "catalog":
             try:
@@ -380,14 +410,29 @@ def create_app(services: Services, jobs: JobManager | None = None,
         # require Spotify search, a synced history, or an LLM for the starter mix.
         names = list(dict.fromkeys(name.strip() for name in starter_artists if name.strip()))
         if names:
-            return Intent(raw_prompt=prompt, seed_artists=names, discovery=1.0), []
+            title = " & ".join(names)
+            if len(title) > 56:
+                title = title[:53].rstrip() + "…"
+            return Intent(raw_prompt=prompt, title=title + " mix", seed_artists=names, discovery=1.0), []
         key = (playlist_owner(), prompt, *taste_fingerprint(taste))
         with parse_lock:
             cached = parsed.get(key)
             if cached and time.monotonic() - cached[0] < 300:
                 return deepcopy(cached[1])
-        client = services.spotify() if services.auth and services.logged_in() else None
-        result = spotify_seeds(services.parser, prompt, taste.artist_weights, client)
+        ready = services.auth and services.logged_in() and not usage.summary()["retry_at"]
+        client = services.spotify() if ready else None
+        try:
+            i, tracks = spotify_seeds(services.parser, prompt, taste.artist_weights, client)
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+            if not isinstance(services.parser, LLMIntentParser):
+                raise
+            fallback = HeuristicIntentParser(services.catalog.artist_exists)
+            i, tracks = spotify_seeds(fallback, prompt, taste.artist_weights, client)
+        if not prompt_match.has_direction(i):
+            tracks = prompt_match.recover(i, services.catalog)
+        result = i, tracks
+        if not prompt_match.has_direction(i):
+            return result
         with parse_lock:
             if len(parsed) >= 16:
                 parsed.pop(next(iter(parsed)))
@@ -404,6 +449,16 @@ def create_app(services: Services, jobs: JobManager | None = None,
         return intent_json(i)
 
     # ---- jobs --------------------------------------------------------------
+    def remaining_slots(intent, pinned, taste, lib):
+        """Pins take precedence. Apply the discovery target to the whole mix."""
+        if not pinned:
+            return intent
+        remaining = intent.length - len(pinned)
+        fresh = sum(not (taste.knows(t) or (lib and lib.contains(t))) for t in pinned)
+        target = int(intent.length * intent.discovery + 0.5)
+        ratio = (target - fresh) / remaining if remaining else 0
+        return replace(intent, length=remaining, discovery=max(0.0, min(1.0, ratio)))
+
     @app.post("/api/playlist")
     def playlist(body: PromptIn) -> dict:
         owner = playlist_owner()
@@ -417,21 +472,32 @@ def create_app(services: Services, jobs: JobManager | None = None,
             if body.discovery is not None:
                 i.discovery = body.discovery
             job.meta["intent"] = intent_json(i)
+            if not prompt_match.has_direction(i) and not (
+                taste.artist_weights and prompt_match.personal_request(i)
+            ):
+                job.meta["needs_match"] = True
+                raise ValueError("I couldn’t match that request. Try choosing a song or artist in Search.")
             job.update(0.05, "Loading the ranking model")
             cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
             lib = library()
-            cands = ranking.playlist(cat, services.embedder, taste, i, tuple(tracks),
-                                    lib.contains if lib else None, pool_key=owner,
+            picks = body.picks()
+            slots = remaining_slots(i, picks, taste, lib)
+            cands = ranking.playlist(cat, services.embedder, taste, slots, tuple(tracks),
+                                    lib.contains if lib else None, pool_key=owner, pinned=picks,
                                     less_keys=feedback.keys(owner))
+            cands = [Candidate(t, sources={"search"}) for t in picks] + cands
             if not cands:
+                job.meta["needs_match"] = True
                 raise ValueError("No matches for this mix. Try another artist or move Discovery toward 50%.")
-            rows = candidates_json(cands, i.discovery, True, taste, job)
+            rows = candidates_json(cands, slots.discovery, True, taste, job)
+            for row in rows[:len(picks)]:
+                row["pinned"] = True
             prompt = " ".join(body.prompt.split())
             if len(prompt) > 48:
                 prompt = prompt[:46].rstrip() + "…"
             title = i.title or prompt[:1].upper() + prompt[1:]
             item = playlists.write(owner, title, f"Remi: {body.prompt}", rows,
-                                   discovery=i.discovery)
+                                   discovery=i.discovery, starter_artists=body.starter_artists)
             return {"intent": intent_json(i), "tracks": rows, "playlist_id": item["id"]}
 
         return {"job_id": jobs.submit("playlist", run).id}
@@ -472,11 +538,9 @@ def create_app(services: Services, jobs: JobManager | None = None,
                 raise ValueError("Unpin a song to refresh this mix.")
             lib = library()
             if body.prompt:
-                i, seeds = parse_prompt(body.prompt, taste)
-                pinned_new = sum(not (taste.knows(t) or (lib and lib.contains(t))) for t in pinned)
-                target = int(len(body.tracks) * body.discovery + 0.5)
-                i.length = len(old)
-                i.discovery = max(0.0, min(1.0, (target - pinned_new) / len(old)))
+                i, seeds = parse_prompt(body.prompt, taste, body.starter_artists)
+                i.length, i.discovery = len(body.tracks), body.discovery
+                i = remaining_slots(i, pinned, taste, lib)
                 cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
                 cands = ranking.playlist(cat, services.embedder, taste, i, tuple(seeds),
                                         lib.contains if lib else None, pool_key=owner,

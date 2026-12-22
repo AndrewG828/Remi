@@ -85,15 +85,20 @@ export function SkeletonRows({ n = 8 }: { n?: number }) {
   );
 }
 
-export function ErrorNote({ message, onRetry }: { message: string; onRetry?: () => void }) {
+export function ErrorNote({ message, onRetry, children }: {
+  message: string;
+  onRetry?: () => void;
+  children?: React.ReactNode;
+}) {
   return (
-    <div className="error-note" role="alert" data-testid="status-error">
+    <div className={children ? "error-note error-note--actions" : "error-note"} role="alert" data-testid="status-error">
       <span>{message}</span>
       {onRetry && (
         <button className="btn btn--ghost btn--sm" onClick={onRetry}>
           Try again
         </button>
       )}
+      {children}
     </div>
   );
 }

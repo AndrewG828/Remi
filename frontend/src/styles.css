@@ -644,6 +644,8 @@ h3 {
   color: var(--error);
   font-size: 14px;
 }
+.error-note--actions { flex-wrap: wrap; justify-content: flex-start; }
+.error-note--actions > span { flex: 1 1 250px; }
 .note {
   margin: 0;
   color: var(--ok);

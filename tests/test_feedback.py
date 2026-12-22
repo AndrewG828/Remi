@@ -82,3 +82,36 @@ def test_recent_history_is_bounded_and_not_saved(setup):
     assert len(result.result["tracks"]) == 5
     assert client.get("/api/playlists").json() == []
     assert client.get("/api/feedback").json() == []
+
+
+def test_search_picks_survive_generation_save_and_refresh(setup):
+    client, services = setup
+    picks = [
+        {"name": "VOGUE (feat. Tame Impala & FKA Twigs)", "artist": "Don Toliver", "deezer_id": 123},
+        {"name": "One Dance", "artist": "Drake", "deezer_id": 456},
+        {"name": "NOKIA", "artist": "Drake", "deezer_id": 789},
+    ]
+    prompt = " and ".join(f"{t['name']} by {t['artist']}" for t in picks) + " vibes"
+    body = dict(prompt=prompt, starter_tracks=picks, discovery=1, length=7)
+
+    def run(path, payload):
+        job = client.post(path, json=payload)
+        assert job.status_code == 200, job.text
+        result = client.app.state.jobs.wait(job.json()["job_id"])
+        assert result.status == "done", result.error
+        return result.result
+
+    result = run("/api/playlist", body)
+    assert result["intent"]["seed_artists"] == ["Don Toliver", "Drake"]
+    assert result["intent"]["length"] == len(result["tracks"]) == 7
+    assert [t["deezer_id"] for t in result["tracks"] if t.get("pinned")] == [123, 456, 789]
+    assert len({t["key"] for t in result["tracks"]}) == 7
+    row = client.get("/api/playlists").json()[0]
+    assert row["starter_artists"] == ["Don Toliver", "Drake"]
+    row.pop("starter_artists")
+    saved = client.post("/api/playlists", json=dict(row, saved=True)).json()
+    refreshed = run("/api/refresh", dict(prompt=prompt, tracks=saved["tracks"], discovery=1,
+                                         starter_artists=saved["starter_artists"]))
+    assert refreshed["tracks"][:3] == result["tracks"][:3]
+    assert refreshed["tracks"][3:] != result["tracks"][3:]
+    services.spotify.assert_not_called()

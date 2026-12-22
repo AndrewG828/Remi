@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, ArrowUpRight, ChevronLeft, ChevronRight, LoaderCircle, RotateCcw, Shuffle } from "lucide-react";
-import { runJob, type Intent, type PlaylistResult, type Status, type Track } from "./api";
+import { runJob, type Intent, type MixStarters, type PlaylistResult, type Status, type Track } from "./api";
 import { PlaylistEditor } from "./PlaylistEditor";
 import { WelcomeMix } from "./WelcomeMix";
 import { ErrorNote, Progress, SkeletonRows, pct, type JobProgress } from "./ui";
@@ -59,7 +59,9 @@ function MoodShelf({ generate }: { generate: (prompt: string) => void }) {
 }
 
 export interface CreateState {
-  starterArtists?: string[];
+  starters?: MixStarters;
+  mixArtists?: string[];
+  needsMatch?: boolean;
   job: JobProgress | null;
   error: string | null;
   playlistId?: string;
@@ -131,15 +133,41 @@ function useNarrow(query = "(max-width: 600px)") {
   return narrow;
 }
 
+type SetCreate = (fn: (s: CreateState) => CreateState) => void;
+
+export async function generateMix(draft: CreateState, setState: SetCreate, guest: boolean) {
+  const { prompt, starters, length, discovery } = draft;
+  if (!prompt.trim() || draft.job) return;
+  // Keep the generated mix's artists independent of any later edits to the composer.
+  setState(() => ({ ...draft, mixArtists: starters?.starter_artists,
+    intent: null, tracks: null, playlistId: undefined, error: null, needsMatch: false,
+    job: { progress: 0, message: "Queued" } }));
+  try {
+    const res = await runJob<PlaylistResult>(
+      "/api/playlist",
+      { prompt, length, discovery: guest ? 1 : discovery, ...starters },
+      ({ progress, message, meta }) =>
+        setState(s => ({ ...s, job: { progress, message }, intent: s.intent ?? meta.intent ?? null,
+          needsMatch: !!meta.needs_match })),
+    );
+    const intent = res.intent!;
+    setState(s => ({ ...s, job: null, intent, playlistId: res.playlist_id, tracks: res.tracks, title: titleFor(prompt, intent) }));
+  } catch (e) {
+    setState(s => ({ ...s, job: null, error: s.prompt === prompt ? (e as Error).message : null }));
+  }
+}
+
 export function Create({
   state,
   setState,
+  onFind,
   status,
   onLogin,
   welcome, onDismiss, onFirstSync, cooldown, checking,
 }: {
   state: CreateState;
-  setState: (fn: (s: CreateState) => CreateState) => void;
+  setState: SetCreate;
+  onFind: (prompt: string) => void;
   status: Status | null;
   onLogin: () => void;
   welcome: boolean;
@@ -164,23 +192,9 @@ export function Create({
 
   const set = (patch: Partial<CreateState>) => setState((s) => ({ ...s, ...patch }));
 
-  async function generate(prompt = state.prompt, starters = prompt === state.prompt ? state.starterArtists : undefined) {
-    if (!prompt.trim() || job) return;
-    // Only App state is updated by the job, even while this tab is unmounted.
-    set({ prompt, starterArtists: starters, intent: null, tracks: null, playlistId: undefined, error: null,
-      job: { progress: 0, message: "Queued" } });
-    try {
-      const res = await runJob<PlaylistResult>(
-        "/api/playlist",
-        { prompt, length: state.length, discovery: status?.guest ? 1 : state.discovery, starter_artists: starters },
-        ({ progress, message, meta }) =>
-          setState((s) => ({ ...s, job: { progress, message }, intent: s.intent ?? meta.intent ?? null })),
-      );
-      const intent = res.intent!;
-      set({ job: null, intent, playlistId: res.playlist_id, tracks: res.tracks, title: titleFor(prompt, intent) });
-    } catch (e) {
-      set({ job: null, error: (e as Error).message });
-    }
+  function generate(prompt?: string, starters?: MixStarters) {
+    const draft = prompt === undefined ? state : { ...state, prompt, starters };
+    return generateMix(draft, setState, !!status?.guest);
   }
 
   const discovery = status?.guest ? 1 : state.discovery ?? state.intent?.discovery ?? 0.5;
@@ -190,7 +204,7 @@ export function Create({
     return <WelcomeMix onSync={onFirstSync} onSkip={onDismiss} cooldown={cooldown} checking={checking}
       onMix={artists => {
         onDismiss();
-        void generate(artists.join(" and ") + " vibes", artists);
+        void generate(artists.join(" and ") + " vibes", { starter_artists: artists });
       }} />;
   }
 
@@ -205,14 +219,14 @@ export function Create({
             const next = idea < 0 ? 0 : (idea + 1 + Math.floor(Math.random() * (IDEAS.length - 1))) % IDEAS.length;
             if (state.prompt !== IDEAS[idea]?.[1]) setDraft(state.prompt);
             setIdea(next);
-            set({ prompt: IDEAS[next][1], starterArtists: undefined });
+            set({ prompt: IDEAS[next][1], starters: undefined, error: null });
             input.current?.focus();
           }}>
           <img key={idea} alt="" src={`/art/${IDEAS[Math.max(0, idea)][0]}.webp`} />
           <span><Shuffle size={16} /> Surprise me</span>
         </button>
         {draft && state.prompt === IDEAS[idea]?.[1] && <button className="restore-draft" type="button"
-          onClick={() => { set({ prompt: draft }); setDraft(""); input.current?.focus(); }}>
+          onClick={() => { set({ prompt: draft, starters: undefined, error: null }); setDraft(""); input.current?.focus(); }}>
           <RotateCcw size={14} /> Restore my prompt
         </button>}
         <div className="composer">
@@ -232,7 +246,7 @@ export function Create({
             rows={1}
             value={state.prompt}
             placeholder={narrow ? "Describe a playlist…" : "Describe a playlist, an artist, or a feeling…"}
-            onChange={(e) => set({ prompt: e.target.value, starterArtists: undefined })}
+            onChange={(e) => set({ prompt: e.target.value, starters: undefined, error: null })}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
@@ -330,12 +344,16 @@ export function Create({
           <SkeletonRows n={Math.min(length, 8)} />
         </div>
       )}
-      {error && <ErrorNote message={error} onRetry={() => generate()} />}
+      {error && <ErrorNote message={error} onRetry={() => generate()}>
+        {state.needsMatch && <button className="btn btn--primary btn--sm" data-testid="find-in-search"
+          onClick={() => onFind(state.prompt)}>Find in Search</button>}
+      </ErrorNote>}
 
       {state.tracks && !job && (
         <PlaylistEditor
           key={state.playlistId}
           playlistId={state.playlistId}
+          starterArtists={state.mixArtists}
           prompt={state.intent?.raw_prompt || state.prompt}
           discovery={discovery}
           tracks={state.tracks}

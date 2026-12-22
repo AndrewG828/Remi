@@ -10,8 +10,10 @@ according to thousands of listeners. That's collaborative tagging via co-occurre
 
 from __future__ import annotations
 
+import re
 import threading
 import time
+import unicodedata
 from collections import Counter
 from typing import Any
 
@@ -21,6 +23,17 @@ from .cache import Cache
 from .models import Track, norm
 
 API = "https://api.deezer.com"
+
+
+def _full_name(value: str) -> str:
+    """Unlike discovery keys, retain punctuation, scripts and qualifiers."""
+    return " ".join(unicodedata.normalize("NFC", value.casefold()).split())
+
+
+def _latin_fold(value: str) -> str:
+    # Allow unaccented Latin input, but never discard letters in other scripts.
+    folded = re.sub(r"[\u0300-\u036f]", "", unicodedata.normalize("NFD", value))
+    return folded if folded and folded.isascii() else value
 
 
 class Deezer:
@@ -34,9 +47,9 @@ class Deezer:
         self._genres: dict[int, str] | None = None
 
     def _get(self, path: str, *, interactive: bool = False, **params: Any) -> dict:
-        if interactive:
-            # norm() drops non-Latin text and version labels; keep both for free-text search.
-            key = f"dz:interactive:{path}:{params['limit']}:{params['q'].casefold()}"
+        if "q" in params:
+            mode = "interactive" if interactive else "query"
+            key = f"dz:{mode}:{path}:{params['limit']}:{_full_name(params['q'])}"
         else:
             key = "dz:" + path + "?" + "&".join(f"{k}={norm(str(v))}" for k, v in sorted(params.items()))
         cached = self.cache.get(key)
@@ -66,17 +79,24 @@ class Deezer:
 
     # ---- artists ---------------------------------------------------------
     def _artist(self, name: str) -> dict | None:
+        want = _full_name(name)
+        if not want:
+            return None
         data = self._get("/search/artist", q=name, limit=5)
         items = data.get("data", [])
-        want = norm(name)
         for a in items:
-            if norm(a["name"]) == want:
+            if _full_name(a["name"]) == want:
                 return a
-        return items[0] if items and want in norm(items[0]["name"]) else None
+        folded = _latin_fold(want)
+        if folded.isascii():
+            for a in items:
+                if _latin_fold(_full_name(a["name"])) == folded:
+                    return a
+        return None
 
     def artist_exists(self, name: str, min_fans: int = 5000) -> str | None:
         a = self._artist(name)
-        if a and a["name"].casefold() == name.casefold():
+        if a and _full_name(a["name"]) == _full_name(name):
             return a["name"]
         return a["name"] if a and a.get("nb_fan", 0) >= min_fans else None
 
@@ -113,6 +133,22 @@ class Deezer:
         return self._genres
 
     # ---- moods via playlists --------------------------------------------
+    def match_theme(self, query: str) -> str | None:
+        """Confirm a theme against a nonempty playlist before fetching its tracks."""
+        def phrase(value: str) -> str:
+            words = "".join(c if c.isalnum() or unicodedata.category(c).startswith("M") else " "
+                            for c in _full_name(value))
+            return _latin_fold(" ".join(words.split()))
+
+        want = phrase(query)
+        if not want:
+            return None
+        rows = self._get("/search/playlist", q=query, limit=10).get("data", [])
+        for row in rows:
+            if (row.get("nb_tracks") or 0) > 0 and f" {want} " in f" {phrase(row.get('title') or '')} ":
+                return query
+        return None
+
     def tag_top_tracks(self, tag: str, limit: int = 60, playlists: int = 5) -> list[Track]:
         """Tracks that recur across user playlists matching the mood/genre phrase."""
         found = self._get("/search/playlist", q=tag, limit=playlists * 2).get("data", [])
@@ -158,14 +194,14 @@ class Deezer:
     def find_track(self, name: str, artist: str) -> Track | None:
         """Look up a (name, artist) pair on Deezer to get cover art and a preview."""
         rows = self._get("/search/track", q=f'artist:"{artist}" track:"{name}"', limit=5).get("data", [])
-        want_a, want_t = norm(artist), norm(name)
-        for r in rows:
-            if norm(r["artist"]["name"]) == want_a and norm(r.get("title_short") or r["title"]) == want_t:
+        want_a, want_t = _full_name(artist), norm(name)
+        exact = [r for r in rows if _full_name(r["artist"]["name"]) == want_a]
+        matches = exact or [r for r in rows if _latin_fold(_full_name(r["artist"]["name"]))
+                            == _latin_fold(want_a)]
+        for r in matches:
+            if norm(r.get("title_short") or r["title"]) == want_t:
                 return _track(r)
-        for r in rows:
-            if norm(r["artist"]["name"]) == want_a:
-                return _track(r)
-        return None
+        return _track(matches[0]) if matches else None
 
     def preview_url(self, track_id: int) -> str | None:
         """Fresh 30s preview URL. Deezer signs these with a short expiry, so never cache."""
