@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 
 def norm(s: str) -> str:
-    """Normalize a name for matching across Spotify and Last.fm."""
+    """Normalize a name for matching across Spotify and Deezer."""
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
     s = s.lower().replace("'", "").replace("\u2019", "")
     s = re.sub(r"\(.*?\)|\[.*?\]", " ", s)  # drop "(feat. X)", "[Remastered]"

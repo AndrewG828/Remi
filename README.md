@@ -24,8 +24,7 @@ Retrieve, rank, sequence: the same overall shape as production recommenders.
 
 Why not Spotify's recommendations? Spotify closed `/recommendations`, `/audio-features`,
 `/audio-analysis` and related-artists to new apps in Nov 2024, so this project builds its own
-signals from Deezer's free public API and your listening history. (Last.fm is supported as an
-optional source, but its API now requires a paid Pro subscription.) Only Personal-tier endpoints are used.
+signals from Deezer's free public API and your listening history. Only Personal-tier endpoints are used.
 
 ### Roadmap
 
@@ -56,7 +55,7 @@ numbers so the math is easy to follow. The deployed ALS model uses 96 numbers pe
   score instead of substituting your general listening preferences.
 
 Why not Spotify for all of it? In Nov 2024 Spotify closed `/recommendations`, audio features and
-related artists to new apps. Last.fm API keys now need a paid Pro plan, so Last.fm is optional only.
+related artists to new apps.
 
 ### 2. The pipeline: retrieve, rank, sequence
 
@@ -401,4 +400,4 @@ ruff check .
 npm --prefix frontend run build   # type-checks and builds the web UI
 ```
 
-Tests run fully offline against fake Deezer, Last.fm and Spotify APIs.
+Tests run fully offline against fake Deezer and Spotify APIs.

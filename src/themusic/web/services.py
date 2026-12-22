@@ -15,7 +15,6 @@ from ..deezer import Deezer
 from ..embed import Embedder, make_embedder
 from ..history import TasteProfile
 from ..intent import HeuristicIntentParser, LLMIntentParser
-from ..lastfm import LastFM
 from ..models import Track
 from ..spotify import SpotifyAuth, SpotifyClient, TokenStore
 from ..spotify.usage import SpotifyRateLimit, SpotifyUsage
@@ -90,7 +89,7 @@ def default_services(settings: Settings | None = None) -> Services:
     s = settings or load_settings()
     cache = Cache(s.cache_path)
     usage = SpotifyUsage(s.usage_path)
-    catalog = LastFM(s.lastfm_api_key, cache) if s.lastfm_api_key else Deezer(cache)
+    catalog = Deezer(cache)
     parser = (LLMIntentParser(s.llm_api_key, s.llm_base_url, s.llm_model)
               if s.llm_api_key and s.llm_model else HeuristicIntentParser(catalog.artist_exists))
     auth = (SpotifyAuth(s.spotify_client_id, s.spotify_redirect_uri, TokenStore(s.token_path))

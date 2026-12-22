@@ -3,11 +3,11 @@ from themusic.history import TasteProfile
 from themusic.models import Intent, Track, norm
 from themusic.recommender import Recommender
 
-from .fakes import fake_lastfm
+from .fakes import fake_catalog
 
 
 def _rec(taste=None):
-    return Recommender(fake_lastfm(), HashingEmbedder(), taste)
+    return Recommender(fake_catalog(), HashingEmbedder(), taste)
 
 
 def test_prompt_playlist_stays_in_the_neighborhood():

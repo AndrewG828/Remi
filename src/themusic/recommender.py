@@ -1,6 +1,6 @@
 """Retrieve -> rank -> sequence pipeline.
 
-1. Candidate generation: seed artists + Last.fm similar artists, mood/genre tag
+1. Candidate generation: seed artists + related artists, mood/genre tag
    charts, and the user's taste neighborhood. Wide net, cheap.
    With a trained item model (M2), nearest neighbors in the learned song space
    join the pool (source "emb").
@@ -28,7 +28,7 @@ from .models import Candidate, Intent, Track, norm
 
 
 class Catalog(Protocol):
-    """Music metadata source (Deezer by default, Last.fm if you have Pro)."""
+    """Music metadata interface used by the ranking pipeline."""
 
     def similar_artists(self, artist: str, limit: int = ...) -> list[tuple[str, float]]: ...
     def artist_top_tracks(self, artist: str, limit: int = ...) -> list[Track]: ...

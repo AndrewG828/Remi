@@ -1,4 +1,4 @@
-"""Recommender with a learned item model (M2), on the fake Last.fm world."""
+"""Recommender with a learned item model (M2), on the fake catalog."""
 
 import random
 
@@ -9,7 +9,7 @@ from themusic.history import TasteProfile
 from themusic.models import Intent, Track, norm
 from themusic.recommender import Recommender, Weights, make_recommender
 
-from .fakes import fake_lastfm
+from .fakes import fake_catalog
 
 NIGHT = [("Marvins Room", "Drake"), ("Wicked Games", "The Weeknd"), ("Passionfruit", "Drake"),
          ("Come and See Me", "PARTYNEXTDOOR"), ("Break From Toronto", "PARTYNEXTDOOR"),
@@ -45,15 +45,15 @@ def _taste():
 
 
 def test_engine_property_and_default_weights():
-    plain = Recommender(fake_lastfm(), HashingEmbedder())
+    plain = Recommender(fake_catalog(), HashingEmbedder())
     assert plain.engine == "heuristic" and plain.cfg.weights.emb == 0
-    rec = Recommender(fake_lastfm(), HashingEmbedder(), item_model=_model())
+    rec = Recommender(fake_catalog(), HashingEmbedder(), item_model=_model())
     assert rec.engine == "als"
     assert rec.cfg.weights == Weights.with_model() and rec.cfg.weights.pop == 0
 
 
 def test_missing_seed_vector_does_not_fill_playlist_with_unrelated_history():
-    rec = Recommender(fake_lastfm(), HashingEmbedder(), _taste(), item_model=_model())
+    rec = Recommender(fake_catalog(), HashingEmbedder(), _taste(), item_model=_model())
     seed = Track("car crash", "jigitz", spotify_uri="spotify:track:test")
     out = rec.playlist(Intent(seed_artists=["jigitz"], discovery=1), (seed,))
     assert [c.track.spotify_uri for c in out] == [seed.spotify_uri]
@@ -62,7 +62,7 @@ def test_missing_seed_vector_does_not_fill_playlist_with_unrelated_history():
 def test_unrecognized_artist_vibes_does_not_silently_become_for_you():
     import pytest
 
-    rec = Recommender(fake_lastfm(), HashingEmbedder(), _taste())
+    rec = Recommender(fake_catalog(), HashingEmbedder(), _taste())
     with pytest.raises(ValueError, match="artist spelling"):
         rec.playlist(Intent(raw_prompt="zzzunknown vibes", discovery=1))
 
@@ -74,7 +74,7 @@ def test_discovery_enforces_requested_mix_after_ranking():
     tracks = [Track(f"song {i}", "artist") for i in range(60)]
     for t in tracks[:10]:
         taste.add(t, 1)
-    rec = Recommender(fake_lastfm(), HashingEmbedder(), taste)
+    rec = Recommender(fake_catalog(), HashingEmbedder(), taste)
     archive = {t.key for t in tracks[10:30]}
     cands = [Candidate(t, score=float(i)) for i, t in enumerate(tracks)]
     for value, expected in [(0, 0), (.25, 6), (.5, 13), (.75, 19), (1, 25)]:
@@ -86,15 +86,15 @@ def test_discovery_enforces_requested_mix_after_ranking():
 
 def test_without_model_scores_match_m1():
     intent = Intent(moods=["late night"], length=8)
-    a = Recommender(fake_lastfm(), HashingEmbedder(), _taste()).playlist(intent)
-    b = Recommender(fake_lastfm(), HashingEmbedder(), _taste(), item_model=None).playlist(intent)
+    a = Recommender(fake_catalog(), HashingEmbedder(), _taste()).playlist(intent)
+    b = Recommender(fake_catalog(), HashingEmbedder(), _taste(), item_model=None).playlist(intent)
     assert [(c.track.key, round(c.score, 6)) for c in a] == [(c.track.key, round(c.score, 6)) for c in b]
     assert all("emb" not in c.features for c in a)
 
 
 def test_mood_only_prompt_demotes_party_hits_with_model():
     intent = Intent(moods=["late night"], length=10)
-    rec = Recommender(fake_lastfm(), HashingEmbedder(), _taste(), item_model=_model())
+    rec = Recommender(fake_catalog(), HashingEmbedder(), _taste(), item_model=_model())
     out = rec.playlist(intent)
     names = [c.track.name for c in out]
     assert {"Marvins Room", "Wicked Games"} & set(names[:4])
@@ -111,24 +111,24 @@ def test_mood_only_prompt_demotes_party_hits_with_model():
 
 def test_seeded_prompt_stays_in_neighborhood_with_model():
     intent = Intent(seed_artists=["Don Toliver", "Drake"], moods=["late night"], length=10)
-    out = Recommender(fake_lastfm(), HashingEmbedder(), item_model=_model()).playlist(intent)
+    out = Recommender(fake_catalog(), HashingEmbedder(), item_model=_model()).playlist(intent)
     assert "taylor swift" not in {norm(c.track.artist) for c in out}
 
 
 def test_recommend_with_model_excludes_artists_and_runs():
-    out = Recommender(fake_lastfm(), HashingEmbedder(), _taste(), item_model=_model()).recommend(6)
+    out = Recommender(fake_catalog(), HashingEmbedder(), _taste(), item_model=_model()).recommend(6)
     assert len(out) == 6
 
 
 def test_make_recommender_engines(tmp_path):
-    lf, emb = fake_lastfm(), HashingEmbedder()
-    assert make_recommender(lf, emb, None, tmp_path, "auto").engine == "heuristic"
+    catalog, emb = fake_catalog(), HashingEmbedder()
+    assert make_recommender(catalog, emb, None, tmp_path, "auto").engine == "heuristic"
     _model().save(tmp_path / "models" / "als")
-    assert make_recommender(lf, emb, None, tmp_path, "auto").engine == "als"
-    assert make_recommender(lf, emb, None, tmp_path, "heuristic").engine == "heuristic"
+    assert make_recommender(catalog, emb, None, tmp_path, "auto").engine == "als"
+    assert make_recommender(catalog, emb, None, tmp_path, "heuristic").engine == "heuristic"
     for bad in ("item2vec", "nope"):
         try:
-            make_recommender(lf, emb, None, tmp_path, bad)
+            make_recommender(catalog, emb, None, tmp_path, bad)
         except ValueError:
             pass
         else:

@@ -11,7 +11,6 @@ from dotenv import load_dotenv
 class Settings:
     spotify_client_id: str
     spotify_redirect_uri: str
-    lastfm_api_key: str
     llm_api_key: str
     llm_base_url: str
     llm_model: str
@@ -48,7 +47,6 @@ def load_settings() -> Settings:
     return Settings(
         spotify_client_id=os.getenv("SPOTIFY_CLIENT_ID", ""),
         spotify_redirect_uri=os.getenv("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:8888/callback"),
-        lastfm_api_key=os.getenv("LASTFM_API_KEY", ""),
         llm_api_key=os.getenv("LLM_API_KEY", ""),
         llm_base_url=os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
         llm_model=os.getenv("LLM_MODEL", ""),

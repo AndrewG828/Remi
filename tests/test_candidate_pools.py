@@ -10,7 +10,7 @@ from themusic.history import TasteProfile
 from themusic.models import Intent, Track
 from themusic.web import engine
 
-from .fakes import fake_lastfm
+from .fakes import fake_catalog
 
 
 @pytest.fixture(autouse=True)
@@ -22,7 +22,7 @@ def no_models(monkeypatch, tmp_path):
 
 
 def test_slider_and_refresh_do_not_retrieve_or_embed_again():
-    cat, emb = Mock(wraps=fake_lastfm()), Mock(wraps=HashingEmbedder())
+    cat, emb = Mock(wraps=fake_catalog()), Mock(wraps=HashingEmbedder())
     taste = TasteProfile(spotify_derived=True)
     for title in ["Passionfruit", "Hotline Bling", "Marvins Room"]:
         taste.add(Track(title, "Drake"), 1)
@@ -53,7 +53,7 @@ def test_key_scopes_expiry_and_sync(monkeypatch):
     now = 10
     monkeypatch.setattr(engine, "monotonic", lambda: now)
     monkeypatch.setattr(engine, "_POOL_LIMIT", 2)
-    cat, emb = Mock(wraps=fake_lastfm()), HashingEmbedder()
+    cat, emb = Mock(wraps=fake_catalog()), HashingEmbedder()
     taste = TasteProfile(spotify_derived=True)
     taste.add(Track("Passionfruit", "Drake"), 1)
     intent = Intent(seed_artists=["Drake"], raw_prompt="Drake")
@@ -79,7 +79,7 @@ def test_key_scopes_expiry_and_sync(monkeypatch):
 
 
 def test_library_and_spotify_metadata_are_request_local():
-    cat, emb = Mock(wraps=fake_lastfm()), HashingEmbedder()
+    cat, emb = Mock(wraps=fake_catalog()), HashingEmbedder()
     taste = TasteProfile(spotify_derived=True)
     intent = Intent(seed_artists=["Drake"], length=5, discovery=0)
     track = Track("Passionfruit", "Drake", "spotify:track:fixture")
@@ -99,7 +99,7 @@ def test_library_and_spotify_metadata_are_request_local():
 
 @pytest.mark.parametrize("refresh", [False, True])
 def test_short_pool_refills_once_in_the_same_neighborhood(refresh):
-    cat, emb = Mock(wraps=fake_lastfm()), HashingEmbedder()
+    cat, emb = Mock(wraps=fake_catalog()), HashingEmbedder()
     cat.artist_top_tracks.side_effect = lambda artist, limit: [
         Track(f"song {i}", artist) for i in range(min(limit, 25))
     ]
@@ -125,7 +125,7 @@ def test_old_tracks_are_soft_exclusions_but_pins_and_endpoints_are_strict():
     known = [Track(name, "Drake") for name in ("Marvins Room", "Passionfruit", "Hotline Bling")]
     for t in known:
         taste.add(t, 1)
-    result = engine.playlist(fake_lastfm(), HashingEmbedder(), taste,
+    result = engine.playlist(fake_catalog(), HashingEmbedder(), taste,
                              Intent(seed_artists=["Drake"], length=5, discovery=0),
                              tuple(known), pool_key="a", pinned=(known[0],),
                              exclude_keys=(known[1].key,))

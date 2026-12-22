@@ -1,7 +1,6 @@
 """Deezer public API catalog: related artists, top tracks, genres and mood playlists.
 
-Free and keyless (quota: 50 requests / 5 seconds). Replaces Last.fm, whose API
-now requires a paid Pro subscription.
+No API key is required.
 
 Vibe signal: instead of crowd tags, we search user-made Deezer playlists for the
 mood ("late night vibes") and treat membership in those playlists as a tag.

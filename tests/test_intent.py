@@ -4,11 +4,11 @@ import httpx
 
 from themusic.intent import HeuristicIntentParser, LLMIntentParser, intent_from_dict
 
-from .fakes import fake_lastfm
+from .fakes import fake_catalog
 
 
 def test_heuristic_finds_artists_and_moods():
-    parser = HeuristicIntentParser(fake_lastfm().artist_exists)
+    parser = HeuristicIntentParser(fake_catalog().artist_exists)
     intent = parser.parse("a playlist with Don Toliver and Drake vibes, late night, 30 songs")
     assert intent.seed_artists == ["Don Toliver", "Drake"]
     assert "late night" in intent.moods

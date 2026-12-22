@@ -1,10 +1,8 @@
-"""A small fake Last.fm world for offline tests."""
+"""A small in-memory catalog for offline tests."""
 
 from __future__ import annotations
 
-import httpx
-
-from themusic.lastfm import LastFM
+from themusic.models import Track
 
 SIMILAR = {
     "don toliver": [("Travis Scott", 0.9), ("Gunna", 0.7), ("Lil Uzi Vert", 0.6)],
@@ -46,42 +44,30 @@ TRACK_TAGS = {
 LISTENERS = {"God's Plan": 3_000_000, "Starboy": 4_000_000}
 
 
-def _tags(names):
-    return {"toptags": {"tag": [{"name": n, "count": 100} for n in names]}}
+class FakeCatalog:
+    def artist_exists(self, artist: str) -> str | None:
+        return next((name for name in TOP_TRACKS if name.casefold() == artist.casefold()), None)
+
+    def similar_artists(self, artist: str, limit: int = 30) -> list[tuple[str, float]]:
+        return SIMILAR.get(artist.lower(), [])[:limit]
+
+    def artist_top_tracks(self, artist: str, limit: int = 15) -> list[Track]:
+        name = self.artist_exists(artist)
+        if not name:
+            return []
+        return [Track(title, name, listeners=LISTENERS.get(title, 500_000))
+                for title in TOP_TRACKS[name][:limit]]
+
+    def tag_top_tracks(self, tag: str, limit: int = 50) -> list[Track]:
+        return [Track(title, artist) for artist, titles in TOP_TRACKS.items() for title in titles
+                if tag in self.track_tags(artist, title) or tag in self.artist_tags(artist)][:limit]
+
+    def track_tags(self, artist: str, track: str, limit: int = 12) -> list[str]:
+        return TRACK_TAGS.get(track.lower(), [])[:limit]
+
+    def artist_tags(self, artist: str, limit: int = 12) -> list[str]:
+        return ARTIST_TAGS.get(artist.lower(), [])[:limit]
 
 
-def handler(request: httpx.Request) -> httpx.Response:
-    p = dict(request.url.params)
-    m = p["method"]
-    artist = p.get("artist", "")
-    key = artist.lower()
-    if m == "artist.getSimilar":
-        sims = SIMILAR.get(key, [])
-        return httpx.Response(200, json={"similarartists": {"artist": [
-            {"name": n, "match": str(s)} for n, s in sims]}})
-    if m == "artist.getTopTracks":
-        canon = next((a for a in TOP_TRACKS if a.lower() == key), None)
-        tracks = TOP_TRACKS.get(canon, []) if canon else []
-        return httpx.Response(200, json={"toptracks": {"track": [
-            {"name": t, "listeners": str(LISTENERS.get(t, 500_000)), "artist": {"name": canon}}
-            for t in tracks]}})
-    if m == "artist.getTopTags":
-        return httpx.Response(200, json=_tags(ARTIST_TAGS.get(key, [])))
-    if m == "track.getTopTags":
-        return httpx.Response(200, json=_tags(TRACK_TAGS.get(p.get("track", "").lower(), [])))
-    if m == "tag.getTopTracks":
-        tag = p["tag"]
-        hits = [(t, a) for a, ts in TOP_TRACKS.items() for t in ts
-                if tag in TRACK_TAGS.get(t.lower(), []) or tag in ARTIST_TAGS.get(a.lower(), [])]
-        return httpx.Response(200, json={"tracks": {"track": [
-            {"name": t, "artist": {"name": a}} for t, a in hits]}})
-    if m == "artist.getInfo":
-        canon = next((a for a in TOP_TRACKS if a.lower() == key), None)
-        if not canon:
-            return httpx.Response(200, json={"error": 6, "message": "not found"})
-        return httpx.Response(200, json={"artist": {"name": canon, "stats": {"listeners": "1000000"}}})
-    return httpx.Response(200, json={"error": 3, "message": "bad method"})
-
-
-def fake_lastfm() -> LastFM:
-    return LastFM("test", transport=httpx.MockTransport(handler), min_interval=0)
+def fake_catalog() -> FakeCatalog:
+    return FakeCatalog()

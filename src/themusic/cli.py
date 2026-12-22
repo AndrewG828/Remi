@@ -12,7 +12,6 @@ from .deezer import Deezer
 from .embed import make_embedder
 from .history import TasteProfile, build_from_spotify, merge_streaming_export
 from .intent import HeuristicIntentParser, LLMIntentParser, spotify_seeds
-from .lastfm import LastFM
 from .models import Candidate
 from .recommender import make_recommender
 from .spotify import SpotifyAuth, SpotifyClient, TokenStore
@@ -28,11 +27,6 @@ def _spotify(s: Settings, cache: Cache) -> SpotifyClient:
     s.require("spotify_client_id")
     auth = SpotifyAuth(s.spotify_client_id, s.spotify_redirect_uri, TokenStore(s.token_path))
     return SpotifyClient(auth.access_token, cache, usage=SpotifyUsage(s.usage_path))
-
-
-def _catalog(s: Settings, cache: Cache) -> Deezer | LastFM:
-    """Deezer (free, no key) unless a Last.fm key (requires Last.fm Pro) is configured."""
-    return LastFM(s.lastfm_api_key, cache) if s.lastfm_api_key else Deezer(cache)
 
 
 def _taste(s: Settings) -> TasteProfile:
@@ -127,7 +121,7 @@ def playlist(
     """Build a playlist from a natural-language prompt."""
     s = load_settings()
     cache = Cache(s.cache_path)
-    catalog = _catalog(s, cache)
+    catalog = Deezer(cache)
     parser = (
         LLMIntentParser(s.llm_api_key, s.llm_base_url, s.llm_model)
         if s.llm_api_key and s.llm_model else HeuristicIntentParser(catalog.artist_exists)
@@ -160,7 +154,7 @@ def recommend(
     s = load_settings()
     cache = Cache(s.cache_path)
     taste_profile = TasteProfile.load(s.history_path)
-    rec = _recommender(s, _catalog(s, cache), taste_profile, engine)
+    rec = _recommender(s, Deezer(cache), taste_profile, engine)
     with console.status("Finding songs you'll like..."):
         tracks = rec.recommend(n)
     _show(tracks, explain)

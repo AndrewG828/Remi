@@ -16,8 +16,8 @@ from .models import Intent, Track
 
 SYSTEM_PROMPT = """You turn music playlist requests into JSON. Return ONLY a JSON object with:
 - "seed_artists": list of real artist names explicitly mentioned or clearly implied (e.g. "OVO sound" -> ["Drake", "PARTYNEXTDOOR"]). Use correct spelling/capitalization.
-- "moods": list of short mood/vibe/context descriptors as Last.fm-style tags, e.g. "late night", "chill", "moody", "party", "workout", "sad", "romantic". 1-5 items.
-- "genres": list of genres as Last.fm-style tags, e.g. "hip-hop", "rnb", "trap", "melodic rap", "indie pop". 0-4 items; infer from seed artists if helpful.
+- "moods": list of short mood/vibe/context descriptors as tags, e.g. "late night", "chill", "moody", "party", "workout", "sad", "romantic". 1-5 items.
+- "genres": list of genres as tags, e.g. "hip-hop", "rnb", "trap", "melodic rap", "indie pop". 0-4 items; infer from seed artists if helpful.
 - "energy": "low", "medium", "high", or null.
 - "length": number of songs requested (default 25, max 100).
 - "discovery": 0.0-1.0. 0.2 if they want familiar songs/favorites, 0.8 if they want new/underground/discover, else 0.5.
@@ -165,7 +165,7 @@ class HeuristicIntentParser:
 
         artists = []
         # Whatever isn't a mood/genre/filler word may be an artist name; verify each
-        # chunk with the resolver (Last.fm autocorrect fixes casing and spelling).
+        # chunk with the catalog resolver.
         leftovers = FILLER.sub(" ", text)
         leftovers = re.sub(r"\b(new artists?|new|discover|deep cuts?|fresh|underground|"
                            r"bangers?|my favorites?|my favourites?|mostly new)\b", " ", leftovers)
