@@ -48,6 +48,25 @@ def test_mixed_reference(reference):
     assert intent.exclude_artists == ["Axis"] and not extra
 
 
+@pytest.mark.parametrize("title", ["Pink + White", "Black and Gold", "Waiting for You"])
+def test_exact_credit_protects_unquoted_title_separators(title):
+    catalog = Catalog()
+    catalog.songs = [Track(title, "Orbit")]
+    intent, _ = interpret(f"something like {title} by Orbit for studying", catalog, parse)
+    assert intent.reference_tracks == catalog.songs
+    assert intent.moods == ["study"]
+    assert catalog.calls.count(title) == 1
+
+
+def test_explicit_credit_allows_feature_suffix_but_not_remix_or_wrong_artist():
+    catalog = Catalog()
+    catalog.songs = [Track("Signal (feat. Echo)", "Orbit"), Track("Signal (Remix)", "Orbit"),
+                     Track("Signal (ft. Horizon)", "Axis")]
+    catalog.search = lambda query, limit: (catalog.songs, [])
+    intent, _ = interpret("like Signal by Orbit", catalog, parse)
+    assert intent.reference_tracks == [catalog.songs[0]]
+
+
 def test_multiple_credits_quotes_and_duplicates():
     prompt = ('chill like "Party, Rock and Love" by Orbit and Signals by Echo '
               'and Velvet Kite, Velvet Kite for a late night drive')

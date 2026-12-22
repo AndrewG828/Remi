@@ -7,6 +7,7 @@ import httpx
 
 from ..intent import ACTIVITY, CONTEXT, MAX_LOOKUPS, NEGATION, QUOTED, normalize_request
 from ..models import Intent, Track
+from ..recommender import RecommenderConfig
 from .search import fold
 
 _MAX_REFERENCES = 5
@@ -17,6 +18,10 @@ _BREAK = re.compile(
 _BY = re.compile(r"(?<!inspired )\bby\s+", re.I)
 _CUE = r"\b(?:like|similar to|based on|inspired by|side of)\s+"
 _INTRO = re.compile(rf".*{_CUE}", re.I)
+_FEATURE = re.compile(r"\s*[\[(](?:feat(?:uring)?|ft)\.?\s+[^\])]+[\])]\s*$", re.I)
+_JOINED_TITLE = re.compile(
+    rf"(?:^|{_CUE})(?P<title>[^,;\n\"]{{1,90}}?)\s+by\s+(?P<credit>[^,;\n\"]{{1,80}})", re.I
+)
 # A cue and an explicit credit bracket a title, even when it starts with "No".
 _NEGATIVE_TITLE = re.compile(
     rf"({_CUE})(no|not|without)(?=\s+(?!(?:songs?|tracks?|music|anything|stuff)\s+by\b)"
@@ -64,6 +69,38 @@ def _candidate(phrase: str, masked: str) -> tuple[int, int, str, str, str, bool]
     return lo, hi, title, credit, right, bool(quote)
 
 
+def _resolve_pair(intent: Intent, catalog, excluded: set[str]) -> None:
+    """A one-off duet credit can mask a request for two artists."""
+    if (len(intent.seed_artists) != 1 or intent.reference_tracks or intent.length <= 1
+            or QUOTED.search(intent.raw_prompt) or _BY.search(intent.raw_prompt)):
+        return
+    name = intent.seed_artists[0]
+    parts = re.split(r"\s+(?:and|&)\s+", name, flags=re.I)
+    if len(parts) != 2 or len(set(map(fold, parts))) != 2 or any(
+        not fold(part) or fold(part) in excluded for part in parts
+    ):
+        return
+    if not all(hasattr(catalog, method) for method in (
+        "artist_top_tracks", "similar_artists", "artist_exists"
+    )):
+        return
+    # Match retrieval's cache keys. Preserve bands with a catalog or a neighborhood.
+    defaults = RecommenderConfig()
+    try:
+        if (len(catalog.artist_top_tracks(name, limit=defaults.tracks_per_artist)) > 1
+                or catalog.similar_artists(name, limit=defaults.similar_per_seed)):
+            return
+        pair = []
+        for part in parts:
+            artist = catalog.artist_exists(part)
+            if not artist or fold(artist) != fold(part):
+                return
+            pair.append(artist)
+    except (httpx.HTTPError, RuntimeError, ValueError):
+        return
+    intent.seed_artists = pair
+
+
 def interpret(
     prompt: str, catalog, parse: Callable[[str], tuple[Intent, list[Track]]]
 ) -> tuple[Intent, list[Track]]:
@@ -92,7 +129,8 @@ def interpret(
         credits = (fold(full_credit), fold(credit))
         for song in songs:
             artist = fold(song.artist)
-            if fold(song.name) != key or not artist:
+            if not artist or (fold(song.name) != key and
+                              not (credit and fold(_FEATURE.sub("", song.name)) == key)):
                 continue
             if credit and artist not in credits:
                 continue
@@ -105,6 +143,22 @@ def interpret(
     # Mask punctuation and conjunctions inside quotes while keeping offsets intact.
     masked = QUOTED.sub(lambda m: '"' + "Q" * (len(m[0]) - 1), text)
     masked = _NEGATIVE_TITLE.sub(lambda m: m[1] + "Q" * len(m[2]), masked)
+    # Plus signs and conjunctions may be part of an unquoted title. Only
+    # protect the span after verifying both title and artist; otherwise keep
+    # the normal list splitting and share its bounded search cache.
+    for match in _JOINED_TITLE.finditer(masked):
+        left, right = match.span("title")
+        if intro := _INTRO.match(masked[left:right]):
+            left += intro.end()
+        title = text[left:right].strip()
+        if (not re.search(r"\+|\b(?:and|or|with|for)\b", title, re.I)
+                or _BY.search(title) or NEGATION.search(masked[:right]) or len(title.split()) > 8):
+            continue
+        end = _BREAK.search(masked, match.start("credit")).start()
+        credit = text[match.start("credit"):end].strip()
+        _, stop = _trim(credit)
+        if credit and resolve(title, credit[:stop].strip(), False, credit):
+            masked = masked[:left] + "Q" * (right - left) + masked[right:]
     masked = re.sub(r"\b(?:drum and bass|rock and roll)\b",
                     lambda m: m[0].lower().replace(" and ", " ___ "), masked, flags=re.I)
     cleaned = []
@@ -139,4 +193,5 @@ def interpret(
         if fold(name) not in excluded:
             unique.setdefault(name.casefold(), name)
     intent.seed_artists = list(unique.values())
+    _resolve_pair(intent, catalog, excluded)
     return intent, [t for t in extras if fold(t.artist) not in excluded]
