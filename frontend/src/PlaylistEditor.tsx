@@ -9,6 +9,9 @@ import {
   Info,
   LayoutGrid,
   List,
+  ListEnd,
+  ListPlus,
+  ListStart,
   RefreshCw,
   Undo2,
   Pause,
@@ -240,7 +243,25 @@ export function PlaylistEditor({
       setWriting(false);
     }
   }
-  const { toggle, current, playing } = usePlayer();
+  const { toggle, current, playing, enqueue } = usePlayer();
+  const queueDialog = useRef<HTMLDialogElement>(null);
+  const [queueTrack, setQueueTrack] = useState<Track | null>(null);
+
+  const queueButton = (t: Track) => current && t.has_preview && t.deezer_id ? (
+    <button type="button" className="icon-btn queue-add" aria-haspopup="dialog"
+      aria-label={`Queue options for ${t.name}`} title="Play next or add to end"
+      onClick={() => {
+        setQueueTrack(t);
+        queueDialog.current?.showModal();
+      }}>
+      <ListPlus size={18} />
+    </button>
+  ) : null;
+
+  function queuePreview(next: boolean) {
+    if (queueTrack) enqueue(queueTrack, next);
+    queueDialog.current?.close();
+  }
 
   const stats = useMemo(() => {
     const fresh = tracks.filter((t) => !t.known).length;
@@ -304,6 +325,20 @@ export function PlaylistEditor({
 
   return (
     <section className="editor" aria-label="Playlist">
+      <dialog className="preview-full queue-options" ref={queueDialog} aria-label="Queue options">
+        <div className="preview-current">
+          <Cover src={queueTrack?.image_url} alt="" size={44} />
+          <div className="preview-meta">
+            <strong>{queueTrack?.name}</strong>
+            <span>{queueTrack?.artist}</span>
+          </div>
+          <button type="button" aria-label="Close queue options" onClick={() => queueDialog.current?.close()}>
+            <X size={20} />
+          </button>
+        </div>
+        <button type="button" onClick={() => queuePreview(true)}><ListStart size={19} /> Play next</button>
+        <button type="button" onClick={() => queuePreview(false)}><ListEnd size={19} /> Add to end</button>
+      </dialog>
       <header className="editor__head">
         <div
           className={`mosaic mosaic--${Math.min(covers.length, 4)}`}
@@ -489,6 +524,7 @@ export function PlaylistEditor({
                   </span>
                 </div>
                 <div className="track__actions">
+                  {queueButton(t)}
                   {pin(t)}
                   <button
                     className="icon-btn track__move"
@@ -568,6 +604,7 @@ export function PlaylistEditor({
               <div className="card__art">
                 <Cover src={t.image_url} alt="" pending={pending(t)} />
                 {pin(t)}
+                {queueButton(t)}
                 <PlayButton t={t} queue={tracks} className="play-overlay--lg" />
                 <button
                   className="card__remove icon-btn"

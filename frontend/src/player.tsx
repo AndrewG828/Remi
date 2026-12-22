@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Pause, Play, RotateCcw, SkipForward } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, ChevronUp, ListMusic, Pause, Play, RotateCcw, SkipForward, X } from "lucide-react";
 import { previewSrc, type Track } from "./api";
 import { Cover } from "./ui";
 
@@ -14,6 +14,7 @@ interface PlayerState {
   playing: boolean;
   /** Toggle a track; `queue` lets playback continue through a list. */
   toggle: (t: Track, queue?: Track[]) => void;
+  enqueue: (t: Track, next?: boolean) => void;
   isCurrent: (t: Track) => boolean;
 }
 
@@ -21,10 +22,60 @@ const Ctx = createContext<PlayerState>({
   current: null,
   playing: false,
   toggle: () => {},
+  enqueue: () => {},
   isCurrent: () => false,
 });
 
 export const usePlayer = () => useContext(Ctx);
+
+function playable(t: Track) {
+  return t.has_preview && !!previewSrc(t);
+}
+
+function Upcoming({ queue, jump, update }: {
+  queue: Track[];
+  jump: (index: number) => void;
+  update: (queue: Track[]) => void;
+}) {
+  function move(index: number, to: number) {
+    const result = [...queue];
+    result.splice(to, 0, ...result.splice(index, 1));
+    update(result);
+  }
+
+  if (!queue.length) return (
+    <div className="preview-empty" role="status">
+      <ListMusic size={32} />
+      <strong>Nothing up next</strong>
+      <span>Add a preview from a playlist or search.</span>
+    </div>
+  );
+
+  return (
+    <ol className="preview-list" aria-label="Upcoming previews">
+      {queue.map((t, i) => (
+        <li key={t.key}>
+          <button className="preview-open" onClick={() => jump(i)} aria-label={`Play ${t.name} now`}>
+            <Cover src={t.image_url} alt="" size={38} />
+            <span className="preview-meta">
+              <strong>{t.name}</strong>
+              <span>{t.artist}</span>
+            </span>
+          </button>
+          <button disabled={!i} aria-label={`Move ${t.name} up`} onClick={() => move(i, i - 1)}>
+            <ChevronUp size={18} />
+          </button>
+          <button disabled={i === queue.length - 1} aria-label={`Move ${t.name} down`} onClick={() => move(i, i + 1)}>
+            <ChevronDown size={18} />
+          </button>
+          <button aria-label={`Remove ${t.name} from queue`} onClick={() => update(queue.filter((_, j) => j !== i))}>
+            <X size={16} />
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -35,6 +86,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [queue, setQueue] = useState<Track[]>([]);
+  const [showQueue, setShowQueue] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 2400);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   function play(el: HTMLAudioElement) {
     el.play().catch((err) => {
@@ -46,6 +105,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const el = audio.current;
     const src = previewSrc(t);
     if (!el || !src) return;
+    setNotice("");
     setError(null);
     setCurrent(t);
     setTime(0);
@@ -54,25 +114,35 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     play(el);
   }, []);
 
-  const following = useMemo(() => {
-    const index = queue.findIndex((track) => track.key === current?.key);
-    return queue.find((track, i) => i > index && track.has_preview);
-  }, [current, queue]);
+  const enqueue = useCallback((t: Track, next = false) => {
+    if (!playable(t)) return;
+    if (!current) return start(t);
+    setNotice(`${next ? "Up next" : "Added to end"} · ${t.name}`);
+    setQueue((pending) => {
+      const rest = pending.filter((track) => track.key !== t.key);
+      return next ? [t, ...rest] : [...rest, t];
+    });
+  }, [current, start]);
 
-  function next() {
-    if (following) start(following);
-    else setPlaying(false);
+  function jump(index: number) {
+    if (!queue[index]) return setPlaying(false);
+    setQueue(queue.slice(index + 1));
+    start(queue[index]);
   }
 
   const toggle = useCallback(
     (t: Track, q?: Track[]) => {
       const el = audio.current;
-      if (!el) return;
-      if (q) setQueue(q);
+      if (!el || !playable(t)) return;
       if (current?.key === t.key && !error) {
         if (el.paused) play(el);
         else el.pause();
         return;
+      }
+      if (current?.key !== t.key && q) {
+        const index = q.findIndex((track) => track.key === t.key);
+        const remaining = q.slice(index + 1).filter(playable);
+        setQueue([...new Map(remaining.map((track) => [track.key, track])).values()]);
       }
       start(t);
     },
@@ -107,17 +177,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const isCurrent = useCallback((t: Track) => current?.key === t.key, [current]);
   const pct = duration ? Math.min(100, (time / duration) * 100) : 0;
 
-  function controls(expanded: boolean) {
+  function controls(view: "bar" | "queue" | "full") {
+    const expanded = view === "full";
     const Icon = playing ? Pause : Play;
     return (
       <>
         <button className="preview-toggle" onClick={() => current && toggle(current)}
           aria-label={playing ? "Pause preview" : error ? "Retry preview" : "Play preview"}
-          data-testid={expanded ? undefined : "button-player-toggle"}>
+          data-testid={view === "bar" ? "button-player-toggle" : undefined}>
           <Icon size={expanded ? 34 : 22} fill="currentColor" />
         </button>
-        <button onClick={next} disabled={!following} aria-label="Next preview"
-          data-testid={expanded ? undefined : "button-player-next"}>
+        <button onClick={() => jump(0)} disabled={!queue.length} aria-label="Next preview"
+          data-testid={view === "bar" ? "button-player-next" : undefined}>
           <SkipForward size={expanded ? 28 : 22} fill="currentColor" />
         </button>
       </>
@@ -125,36 +196,55 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <Ctx.Provider value={{ current, playing, toggle, isCurrent }}>
+    <Ctx.Provider value={{ current, playing, toggle, enqueue, isCurrent }}>
       {children}
-      <audio ref={audio} preload="none" onEnded={next} />
+      <audio ref={audio} preload="none" onEnded={() => jump(0)} />
       <div data-testid="player">
         {current && (
           <>
             <section className="preview-bar" aria-label="Preview player">
-              <button className="preview-open" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>
+              <button className="preview-open" aria-haspopup="dialog" onClick={() => {
+                setShowQueue(false);
+                dialog.current?.showModal();
+              }}>
                 <Cover src={current.image_url} alt="" size={46} />
                 <span className="preview-meta" aria-live="polite">
                   <strong>{current.name}</strong>
-                  <span>{error || current.artist}</span>
+                  <span>{error || notice || current.artist}</span>
                 </span>
                 <span className="preview-time">Preview · {clock(time)}</span>
               </button>
-              {controls(false)}
+              {controls("bar")}
+              <button className="preview-queue-button" aria-label={`Up Next, ${queue.length} queued`}
+                aria-haspopup="dialog" onClick={() => {
+                  setShowQueue(true);
+                  dialog.current?.showModal();
+                }}>
+                <ListMusic size={21} />
+                {queue.length > 0 && <span>{queue.length}</span>}
+              </button>
               <span className="preview-progress" style={{ width: `${pct}%` }} />
             </section>
-            <dialog ref={dialog} className="preview-full" aria-labelledby="preview-heading">
+            <dialog ref={dialog} className="preview-full" data-queue={showQueue} aria-labelledby="preview-heading"
+              onClose={() => setShowQueue(false)}>
               <div className="preview-header">
                 <button aria-label="Close Now Playing" onClick={() => dialog.current?.close()}>
                   <ChevronDown size={26} />
                 </button>
-                <h2 id="preview-heading">Now Playing</h2>
+                <h2 id="preview-heading">{showQueue ? "Up Next" : "Now Playing"}</h2>
+                <button aria-label="Up Next" aria-pressed={showQueue} onClick={() => setShowQueue(!showQueue)}>
+                  <ListMusic size={21} />
+                </button>
               </div>
-              <Cover src={current.image_url} alt="" />
-              <div className="preview-meta" aria-live="polite">
-                <strong>{current.name}</strong>
-                <span>{error || current.artist}</span>
+              <div className="preview-current">
+                <Cover src={current.image_url} alt="" />
+                <div className="preview-meta" aria-live="polite">
+                  <strong>{current.name}</strong>
+                  <span>{error || current.artist}</span>
+                </div>
+                {showQueue && controls("queue")}
               </div>
+              {showQueue ? <Upcoming queue={queue} jump={jump} update={setQueue} /> : <>
               <input type="range" aria-label="Seek preview" min={0} max={duration} step={0.1}
                 value={time} aria-valuetext={clock(time)} disabled={!!error}
                 onChange={(event) => {
@@ -169,8 +259,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
                 }}>
                   <RotateCcw size={25} />
                 </button>
-                {controls(true)}
+                {controls("full")}
               </div>
+              </>}
             </dialog>
           </>
         )}

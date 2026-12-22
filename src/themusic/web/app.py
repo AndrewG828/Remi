@@ -6,11 +6,12 @@ import threading
 import time
 from copy import deepcopy
 from dataclasses import asdict
+from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -19,7 +20,7 @@ from ..config import load_settings
 from ..intent import spotify_seeds
 from ..models import Candidate, Intent, Track, norm
 from ..spotify.usage import SpotifyUsage
-from . import engine
+from . import engine, search
 from .jobs import Job, JobManager
 from .library import Library, account_path, local_index
 from .playlists import PlaylistStore
@@ -98,11 +99,11 @@ def create_app(services: Services, jobs: JobManager | None = None,
     # ---- helpers ---------------------------------------------------------
     library_cache: dict[str, Library] = {}
 
-    def library() -> Library | None:
+    def library(account: str | None = None) -> Library | None:
         if not services.library_home or not services.logged_in():
             return None
         try:
-            account = (services.me() or {}).get("id")
+            account = account or (services.me() or {}).get("id")
             if not account:
                 return None
             path = account_path(services.library_home, account)
@@ -113,6 +114,36 @@ def create_app(services: Services, jobs: JobManager | None = None,
             return library_cache[account]
         except (RuntimeError, OSError, ValueError, KeyError, TypeError, httpx.HTTPError):
             return None
+
+    @lru_cache(maxsize=1)
+    def search_index(account: str | None, history_version: float | None, playlist_version: int):
+        owner = f"spotify:{account}" if account else "guest"
+        return search.build_index(owner, services.taste() if account else None,
+                                  library(account) if account else None, playlists.list_for(owner))
+
+    @app.get("/api/search")
+    def search_music(response: Response, q: Annotated[str, Query(max_length=200)] = "",
+                     scope: Literal["library", "catalog"] = "library") -> dict:
+        response.headers["Cache-Control"] = "private, no-store"
+        query = " ".join(q.split())
+        if not search.fold(query):
+            return search.empty()
+        if scope == "catalog":
+            try:
+                tracks, artists = services.catalog.search(query, limit=search.LIMIT)
+            except (httpx.HTTPError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+                raise HTTPException(502, "Catalog search unavailable. Try again later.") from exc
+            return {"tracks": [track_json(t) for t in tracks], "artists": artists, "playlists": []}
+
+        account = None
+        if services.logged_in():
+            account = services.cached_account()
+            if not account:  # Never probe Spotify or fall back to a different owner's data.
+                return search.empty()
+        index = search_index(account, services.history_mtime(), playlists.path.stat().st_mtime_ns)
+        results = search.lookup(index, query)
+        results["tracks"] = [track_json(t) for t in results["tracks"]]
+        return results
 
     @app.get("/api/library")
     def browse_library():
@@ -425,6 +456,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
         return {"job_id": jobs.submit("refresh", run).id}
 
     def invalidate_caches() -> None:
+        search_index.cache_clear()
         engine.clear_pools()
         with parse_lock:
             parsed.clear()

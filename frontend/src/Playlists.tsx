@@ -5,13 +5,14 @@ import { PlaylistEditor } from "./PlaylistEditor";
 import { Cover, ErrorNote } from "./ui";
 
 interface Props {
+  initialId?: string;
   status: Status | null;
   onLogin: () => void;
   onCreate: () => void;
   onEdit: (row: LocalPlaylist) => void;
 }
 
-export function Playlists({ status, onLogin, onCreate, onEdit }: Props) {
+export function Playlists({ status, onLogin, onCreate, onEdit, initialId }: Props) {
   const [rows, setRows] = useState<LocalPlaylist[] | null>(null);
   const [saved, setSaved] = useState(true);
   const [draft, setDraft] = useState<LocalPlaylist | null>(null);
@@ -25,10 +26,12 @@ export function Playlists({ status, onLogin, onCreate, onEdit }: Props) {
     api.get<LocalPlaylist[]>("/api/playlists").then(items => {
       if (!live) return;
       setRows(items);
-      setSaved(!items.length || items.some(p => p.saved));
+      const selected = items.find(p => p.id === initialId);
+      if (selected) setDraft(selected);
+      setSaved(selected?.saved ?? (!items.length || items.some(p => p.saved)));
     }).catch(e => { if (live) setError(e.message); });
     return () => { live = false; };
-  }, [retry]);
+  }, [retry, initialId]);
 
   if (!rows) return error ? <ErrorNote message={error} onRetry={() => setRetry(retry + 1)} />
     : <LoaderCircle className="spin" aria-label="Loading playlists" />;

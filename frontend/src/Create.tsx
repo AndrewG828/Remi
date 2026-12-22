@@ -1,8 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, ArrowUpRight, ChevronLeft, ChevronRight, LoaderCircle, RotateCcw } from "lucide-react";
+import { ArrowUp, ArrowUpRight, ChevronLeft, ChevronRight, LoaderCircle, RotateCcw, Shuffle } from "lucide-react";
 import { runJob, type Intent, type PlaylistResult, type Status, type Track } from "./api";
 import { PlaylistEditor } from "./PlaylistEditor";
 import { ErrorNote, Progress, SkeletonRows, pct, type JobProgress } from "./ui";
+
+const IDEAS = [
+  ["dusk", "Dreamy R&B for a sunset walk, Frank Ocean and SZA vibes"],
+  ["dance", "Melodic house like jigitz, starting slow and building up"],
+  ["jazz", "Instrumental jazz for cooking dinner on a rainy night"],
+  ["soul", "Slow jams with warm bass, like Brent Faiyaz and Summer Walker"],
+  ["indie", "Dream pop for a long train ride, like Beach House"],
+];
 
 const MOODS = [
   ["drive", "After Hours", "Late night drive", "Don Toliver and Drake vibes, late night drive"],
@@ -136,6 +144,8 @@ export function Create({
   const input = useRef<HTMLTextAreaElement>(null);
 
   const narrow = useNarrow();
+  const [idea, setIdea] = useState(-1);
+  const [draft, setDraft] = useState("");
   // Grow the prompt box with its content so long prompts never scroll inside it.
   useLayoutEffect(() => {
     const el = input.current;
@@ -174,6 +184,21 @@ export function Create({
         <h1 id="compose-h" className="view__title">
           What do you <br />want to hear?
         </h1>
+        <button className="sleeve" type="button" aria-label="Suggest a playlist prompt"
+          onClick={() => {
+            const next = idea < 0 ? 0 : (idea + 1 + Math.floor(Math.random() * (IDEAS.length - 1))) % IDEAS.length;
+            if (state.prompt !== IDEAS[idea]?.[1]) setDraft(state.prompt);
+            setIdea(next);
+            set({ prompt: IDEAS[next][1] });
+            input.current?.focus();
+          }}>
+          <img key={idea} alt="" src={`/art/${IDEAS[Math.max(0, idea)][0]}.webp`} />
+          <span><Shuffle size={16} /> Surprise me</span>
+        </button>
+        {draft && state.prompt === IDEAS[idea]?.[1] && <button className="restore-draft" type="button"
+          onClick={() => { set({ prompt: draft }); setDraft(""); input.current?.focus(); }}>
+          <RotateCcw size={14} /> Restore my prompt
+        </button>}
         <div className="composer">
         <form
           className="prompt"

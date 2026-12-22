@@ -5,6 +5,7 @@ import { PlayerProvider } from "./player";
 import "./styles.css";
 import "./studio.css";
 import "./listening.css";
+import "./search.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

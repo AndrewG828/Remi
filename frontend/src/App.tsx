@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AudioLines, CirclePause, Disc3, ListMusic, LoaderCircle, Sparkles, X } from "lucide-react";
+import { AudioLines, CirclePause, Disc3, ListMusic, LoaderCircle, Search, Sparkles, X } from "lucide-react";
+import { MusicSearch } from "./MusicSearch";
 import { Playlists } from "./Playlists";
 import { api, pollJob, type Status } from "./api";
 import { Create, emptyCreate, type CreateState } from "./Create";
@@ -8,13 +9,14 @@ import { Taste } from "./Taste";
 import { useSpotifyUsage, type SyncMode } from "./SpotifyUsage";
 import { Cover, Progress, pct, type JobProgress } from "./ui";
 
-type Tab = "create" | "foryou" | "taste" | "playlists";
+type Tab = "create" | "foryou" | "taste" | "playlists" | "search";
 const SYNC_KEY = "themusic:spotify-sync";
 const TABS: { id: Tab; label: string; icon: typeof Sparkles }[] = [
   { id: "create", label: "Create", icon: Sparkles },
   { id: "foryou", label: "For You", icon: Disc3 },
   { id: "playlists", label: "Playlists", icon: ListMusic },
   { id: "taste", label: "Your Taste", icon: AudioLines },
+  { id: "search", label: "Search", icon: Search },
 ];
 
 const tabFromHash = (): Tab => {
@@ -24,6 +26,7 @@ const tabFromHash = (): Tab => {
 
 export function App() {
   const [tab, setTabState] = useState<Tab>(tabFromHash);
+  const [openPlaylist, setOpenPlaylist] = useState<string>();
   const [status, setStatus] = useState<Status | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [create, setCreate] = useState<CreateState>(emptyCreate);
@@ -40,15 +43,32 @@ export function App() {
   const [loggingIn, setLoggingIn] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
-  const setTab = (t: Tab) => {
+  const setTab = useCallback((t: Tab) => {
+    if (t !== "playlists") setOpenPlaylist(undefined);
+    if (t === "search") document.querySelector<HTMLInputElement>("#music-query")?.focus();
     setTabState(t);
     try {
-      window.history.replaceState(null, "", `#/${t}`);
+      if (tabFromHash() !== t) window.history.pushState(null, "", `#/${t}`);
     } catch {
       /* sandboxed contexts */
     }
     window.scrollTo({ top: 0 });
-  };
+  }, []);
+
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]") || event.isComposing) return;
+      const typing = event.target instanceof HTMLElement && event.target.closest("textarea,input,select,[contenteditable]");
+      if (((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") ||
+          (!typing && event.key === "/" && !event.altKey && !event.metaKey && !event.ctrlKey)) {
+        event.preventDefault();
+        setTab("search");
+        document.querySelector<HTMLInputElement>("#music-query")?.select();
+      }
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [setTab]);
 
   const refreshStatus = useCallback(() => {
     const request = ++statusRequest.current;
@@ -193,7 +213,7 @@ export function App() {
     setTab("create");
   };
 
-  const tabJobs = { create: create.job, foryou: forYou.job, taste: sync, playlists: null };
+  const tabJobs = { create: create.job, foryou: forYou.job, taste: sync, playlists: null, search: null };
   const paused = cooldown && (
     <button className="paused" onClick={() => setTab("taste")} title={cooldown}
       aria-label={`${cooldown} View Spotify usage`}>
@@ -211,6 +231,10 @@ export function App() {
           <span className="brand__dot" aria-hidden />
           The Music
         </div>
+        <button className="find-trigger" aria-keyshortcuts="Meta+k Control+k /" onClick={() => setTab("search")}
+          aria-current={tab === "search" ? "page" : undefined}>
+          <Search size={17} />Search<kbd>{/Mac/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</kbd>
+        </button>
         <nav className="nav" aria-label="Main" style={{ "--selected": TABS.findIndex(t => t.id === tab) } as React.CSSProperties}>
           {TABS.map(({ id, label, icon: Icon }) => (
             <button
@@ -292,8 +316,10 @@ export function App() {
             Can't reach the local server ({statusError}). Is <code>themusic serve</code> running?
           </div>
         )}
+        <MusicSearch active={tab === "search"} key={status?.user?.id || "guest"} paused={!!cooldown}
+          busy={!!create.job} onMix={startFrom} onOpen={id => { setOpenPlaylist(id); setTab("playlists"); }} />
         {tab === "create" && <Create state={create} setState={setCreate} status={status} onLogin={login} />}
-        {tab === "playlists" && <Playlists key={status?.user?.id} status={status} onLogin={login}
+        {tab === "playlists" && <Playlists key={status?.user?.id} status={status} onLogin={login} initialId={openPlaylist}
           onEdit={({ id, title, tracks }) => {
             setCreate(s => s.playlistId === id ? { ...s, title, tracks } : s);
             setForYou(s => s.playlistId === id ? { ...s, title, tracks } : s);

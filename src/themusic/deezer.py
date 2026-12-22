@@ -33,8 +33,12 @@ class Deezer:
         self._pace = threading.Lock()
         self._genres: dict[int, str] | None = None
 
-    def _get(self, path: str, **params: Any) -> dict:
-        key = "dz:" + path + "?" + "&".join(f"{k}={norm(str(v))}" for k, v in sorted(params.items()))
+    def _get(self, path: str, *, interactive: bool = False, **params: Any) -> dict:
+        if interactive:
+            # norm() drops non-Latin text and version labels; keep both for free-text search.
+            key = f"dz:interactive:{path}:{params['limit']}:{params['q'].casefold()}"
+        else:
+            key = "dz:" + path + "?" + "&".join(f"{k}={norm(str(v))}" for k, v in sorted(params.items()))
         cached = self.cache.get(key)
         if cached is not None:
             return cached
@@ -49,7 +53,7 @@ class Deezer:
             data = resp.json()
             err = data.get("error") if isinstance(data, dict) else None
             if err:
-                if err.get("code") == 4:  # quota exceeded: back off
+                if err.get("code") == 4 and not interactive:  # back off outside interactive search
                     time.sleep(1.0 * (attempt + 1))
                     continue
                 if err.get("code") == 800:  # no data
@@ -131,6 +135,22 @@ class Deezer:
         return []  # Deezer has no per-track tags; mood tags come from playlist membership.
 
     # ---- display helpers (web UI) ----------------------------------------
+    def search(self, query: str, limit: int = 20) -> tuple[list[Track], list[dict]]:
+        def rows(kind):
+            data = self._get(f"/search/{kind}", interactive=True, q=query, limit=limit)
+            return data.get("data", [])[:limit]
+
+        tracks = {}
+        for row in rows("track"):
+            track = _track(row)
+            tracks.setdefault(track.key, track)
+        artists = {}
+        for row in rows("artist"):
+            name = row["name"]
+            image = row.get("picture_big") or row.get("picture_medium")
+            artists.setdefault(name.casefold(), {"name": name, "image_url": image})
+        return list(tracks.values()), list(artists.values())
+
     def artist_info(self, name: str) -> dict | None:
         """Raw Deezer artist row (id, name, picture_*, nb_fan) for a name, or None."""
         return self._artist(name)

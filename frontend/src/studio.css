@@ -53,15 +53,49 @@
   position: absolute;
   inset: -34px -3% -24px 0;
   z-index: -1;
-  background: url(/art/wave.webp) right center / auto 109% no-repeat;
-  mix-blend-mode: screen;
-  mask-image: linear-gradient(to right, transparent 20%, black 62%, black 94%, transparent),
-    linear-gradient(to bottom, transparent, black 15%, black 76%, transparent);
-  mask-composite: intersect;
+  background: radial-gradient(ellipse 38% 54% at 72% 48%, #9576ce64, transparent);
   pointer-events: none;
   animation: wave-arrival 1.1s cubic-bezier(.17,.72,.33,1);
 }
 @keyframes wave-arrival { from { opacity: 0; transform: translateX(12px) scale(.98); } }
+.compose { container-type: inline-size; }
+.studio:not(.studio--compact) .compose h1 { font-size: min(7.25cqw, 78px); margin-bottom: 6cqw; }
+.sleeve {
+  position: absolute; right: 13%; top: 3cqw; width: 28%; aspect-ratio: 1;
+  rotate: 8deg; isolation: isolate; transition: rotate .4s, translate .4s;
+  border-radius: 6px; box-shadow: 0 22px 32px #0009;
+}
+.sleeve::before {
+  content: ""; position: absolute; inset: 2% -40% 2% 44%; border-radius: 50%;
+  background: radial-gradient(circle, #050508 2%, #bfa8eb 2.5% 22%, #141416 23% 25%, transparent 26%),
+    repeating-radial-gradient(circle, transparent 0 1px, #ffffff19 1.4px 1.8px, transparent 2.3px 3px),
+    repeating-conic-gradient(#101014, #494952 30deg, #111115 53deg, #070709 90deg);
+  box-shadow: inset 0 0 0 3px #101013, 0 0 0 1px #fff4; transition: transform .6s;
+}
+.sleeve img { position: relative; width: 100%; display: block; border-radius: inherit; animation: reveal-cover .45s ease-out; }
+@keyframes reveal-cover { from { transform: translateY(12px) rotate(-6deg); opacity: .5; } }
+.sleeve span {
+  position: absolute; left: 50%; top: 74%; transform: translate(-50%,-50%);
+  display: flex; gap: 7px; align-items: center; border-radius: 30px; padding: 12px 17px;
+  background: #101016a6; backdrop-filter: blur(16px); box-shadow: var(--rim);
+  font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+@media (hover:hover) {
+  .sleeve:hover { rotate: 3deg; translate: 0 -6px; }
+  .sleeve:hover::before { transform: translateX(6%) rotate(70deg); }
+}
+.studio--compact .sleeve { display: none; }
+.restore-draft { position: relative; display: flex; align-items: center; gap: 7px; color: var(--accent); min-height: 44px; font-size: 14px; }
+.composer { position: relative; }
+@container (max-width: 720px) {
+  .sleeve { top: 22px; }
+  .sleeve span { font-size: 12px; padding: 9px; top: 74%; }
+}
+@container (max-width: 510px) {
+  .studio:not(.studio--compact) .compose h1 { font-size: 8.1cqw; margin-bottom: 12cqw; }
+  .sleeve { width: 30%; right: 10%; top: 9cqw; }
+  .sleeve span { left: 85%; width: 42px; height: 42px; justify-content: center; font-size: 0; gap: 0; }
+}
 .compose h1 {
   font-size: clamp(46px, 5.35vw, 78px);
   line-height: 1.01;
@@ -258,7 +292,7 @@
 }
 @media (max-width: 670px) {
   .compose { padding-top: 38px; }
-  .compose::before { inset: -18px -20px 42px 0; background-size: auto 90%; background-position: calc(100% + 72px) center; mask-image: linear-gradient(90deg, transparent 17%, #0005 45%, black 88%), linear-gradient(transparent,black 16%,black 72%,transparent); }
+  .compose::before { inset: -18px -20px 42px 0; }
   .compose h1 { font-size: clamp(35px, 9.4vw, 48px); margin-bottom: 38px; }
   .studio--compact h1 { font-size: 23px; }
   .prompt { padding: 14px 15px 14px 18px; }

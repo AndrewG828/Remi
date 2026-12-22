@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..history import TasteProfile
@@ -58,6 +58,7 @@ class Library:
     uris: set[str]
     date: str
     matches: dict[tuple[str, str], str | None]
+    tracks: list[Track] = field(default_factory=list)
 
     def contains(self, t: Track) -> bool:
         return t.spotify_uri in self.uris or t.key in self.keys
@@ -65,6 +66,7 @@ class Library:
     @classmethod
     def read(cls, path: Path):
         rows = {}
+        tracks = {}
         matches = {}
         keys = set()
         date = ""
@@ -87,9 +89,10 @@ class Library:
                     subtitle = " · ".join(filter(None, [", ".join(artists), item.get("album")]))
                     if artists:
                         index_uri(matches, title, artists[0], uri)
-                        key = Track(title, artists[0]).key
+                        track = tracks.setdefault(uri, Track(title, artists[0], uri))
+                        key = track.key
                         if all(key.split("::")):
                             keys.add(key)
                 row = rows.setdefault(uri, dict(uri=uri, kind=kind, title=title, subtitle=subtitle, ranks={}))
                 row["ranks"].setdefault(source, rank)
-        return cls(list(rows.values()), keys, set(rows), date, matches)
+        return cls(list(rows.values()), keys, set(rows), date, matches, list(tracks.values()))
