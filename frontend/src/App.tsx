@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bookmark, Compass, Fingerprint, LoaderCircle, WandSparkles, X } from "lucide-react";
+import { AudioLines, CirclePause, Disc3, ListMusic, LoaderCircle, Sparkles, X } from "lucide-react";
 import { Playlists } from "./Playlists";
 import { api, pollJob, type Status } from "./api";
 import { Create, emptyCreate, type CreateState } from "./Create";
@@ -10,11 +10,11 @@ import { Cover, Progress, pct, type JobProgress } from "./ui";
 
 type Tab = "create" | "foryou" | "taste" | "playlists";
 const SYNC_KEY = "themusic:spotify-sync";
-const TABS: { id: Tab; label: string; icon: typeof Compass }[] = [
-  { id: "create", label: "Create", icon: WandSparkles },
-  { id: "foryou", label: "For You", icon: Compass },
-  { id: "playlists", label: "Playlists", icon: Bookmark },
-  { id: "taste", label: "Your taste", icon: Fingerprint },
+const TABS: { id: Tab; label: string; icon: typeof Sparkles }[] = [
+  { id: "create", label: "Create", icon: Sparkles },
+  { id: "foryou", label: "For You", icon: Disc3 },
+  { id: "playlists", label: "Playlists", icon: ListMusic },
+  { id: "taste", label: "Your Taste", icon: AudioLines },
 ];
 
 const tabFromHash = (): Tab => {
@@ -194,6 +194,12 @@ export function App() {
   };
 
   const tabJobs = { create: create.job, foryou: forYou.job, taste: sync, playlists: null };
+  const paused = cooldown && (
+    <button className="paused" onClick={() => setTab("taste")} title={cooldown}
+      aria-label={`${cooldown} View Spotify usage`}>
+      <CirclePause size={16} /> Spotify paused
+    </button>
+  );
 
   return (
     <div className="shell">
@@ -205,7 +211,7 @@ export function App() {
           <span className="brand__dot" aria-hidden />
           The Music
         </div>
-        <nav className="nav" aria-label="Main">
+        <nav className="nav" aria-label="Main" style={{ "--selected": TABS.findIndex(t => t.id === tab) } as React.CSSProperties}>
           {TABS.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -214,7 +220,7 @@ export function App() {
               aria-current={tab === id ? "page" : undefined}
               data-testid={`nav-${id}`}
             >
-              <Icon size={18} aria-hidden />
+              <Icon size={21} strokeWidth={1.8} aria-hidden />
               <span>{label}</span>
               {tabJobs[id] && tab !== id && (
                 <span className="nav__progress mono" aria-hidden>{pct(tabJobs[id].progress)}</span>
@@ -223,6 +229,7 @@ export function App() {
           ))}
         </nav>
         <div className="side__foot">
+          {paused}
           {status?.user ? (
             <div className="me" data-testid="text-user">
               <Cover src={status.user.image} alt="" size={36} round />
@@ -239,14 +246,6 @@ export function App() {
           ) : null}
           {loginError && <p className="side__err">{loginError}</p>}
           {status?.user_error && !status.user && !accountPaused && <p className="side__err">{status.user_error}</p>}
-          {status && (
-            <div className="engine" data-testid="text-engine">
-              <span>Engine</span>
-              <span className="mono">{status.engine}</span>
-              <span>Catalog</span>
-              <span className="mono">{status.catalog}</span>
-            </div>
-          )}
         </div>
       </aside>
 
@@ -256,7 +255,7 @@ export function App() {
             <span className="brand__dot" aria-hidden />
             The Music
           </div>
-          {status?.user ? (
+          {paused || (status?.user ? (
             <div className="me me--compact" data-testid="text-user-mobile">
               <Cover src={status.user.image} alt="" size={28} round />
               <span className="me__name">{status.user.name}</span>
@@ -271,7 +270,7 @@ export function App() {
               {loggingIn ? <LoaderCircle size={14} className="spin" /> : null}
               {loggingIn ? "Waiting" : "Connect Spotify"}
             </button>
-          ) : null}
+          ) : null)}
         </header>
         {loginError && <p className="mobile-err" role="alert">{loginError}</p>}
         {sync && (
@@ -279,7 +278,7 @@ export function App() {
             <Progress label="Spotify sync" value={sync.progress} message={sync.message} />
           </div>
         )}
-        {cooldown && <div className="sync-notice note sync-cooldown" role="status"><span>{cooldown}</span></div>}
+        {cooldown && tab === "taste" && <div className="sync-notice note sync-cooldown" role="status"><span>{cooldown}</span></div>}
         {syncNotice && (
           <div className={`sync-notice ${syncNotice.error ? "error-note" : "note"}`} role={syncNotice.error ? "alert" : "status"}>
             <span>{syncNotice.message}</span>

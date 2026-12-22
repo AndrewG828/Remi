@@ -1,0 +1,100 @@
+.listening-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(36px, 10svh, 110px) 0 clamp(32px, 8svh, 84px);
+  text-align: center;
+}
+
+.listening-empty h2 {
+  margin: 0;
+  font-size: clamp(22px, 2.4vw, 28px);
+  letter-spacing: -.03em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.listening-empty p {
+  max-width: 44ch;
+  margin: 10px 0 22px;
+  color: var(--text-muted);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.listening-empty .view__tools { justify-content: center; }
+
+/* A printed sleeve with a partly exposed, grooved LP. */
+.listening-empty .record-art {
+  position: relative;
+  width: clamp(132px, min(50vw, 25svh), 204px);
+  aspect-ratio: 1.42;
+  margin: 0 0 36px;
+  transform: rotate(-7deg);
+}
+
+.listening-empty .record-art::before {
+  content: "";
+  position: absolute;
+  inset: 2% 0 2% auto;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #606064;
+  background:
+    radial-gradient(circle, #09090b 2%, #faac7c 2.5% 23%, transparent 24%),
+    conic-gradient(from -30deg, transparent, #ffffff40 19%, transparent 30% 48%, #ffffff40 69%, transparent 79%),
+    repeating-radial-gradient(circle, #141416 0 1px, #252529 1.5px 2.5px);
+}
+
+.listening-empty .record-art svg {
+  position: relative;
+  display: block;
+  height: 100%;
+  width: auto;
+  aspect-ratio: 1;
+  border-radius: 4px;
+  box-shadow: 5px 8px 18px #0007;
+}
+
+.collection-view .shelf-open strong {
+  letter-spacing: -.02em;
+  font-weight: 650;
+}
+
+.collection-view .shelf-open .mosaic { margin-bottom: 7px; }
+.collection-view .shelf-open > span:last-child { font-size: .92em; }
+.collection-view .shelf-pin { width: 44px; height: 44px; }
+.collection-view .seg button, .discovery-view .seg button { min-width: 44px; }
+
+.taste-view .section-head { flex-wrap: wrap; row-gap: 4px; }
+.taste-view .section-head h2 { font-size: 22px; letter-spacing: -.025em; }
+.taste-view .section-head__hint { color: var(--text-muted); }
+.taste-view .artists { grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); }
+.taste-view .artist__img .cover { box-shadow: none; }
+.taste-view .artist__name { font-weight: 600; font-size: 15px; }
+.taste-view .artist__rank { font-variant-numeric: tabular-nums; color: var(--text); }
+.taste-view .taste-split { gap: clamp(24px, 5vw, 64px); }
+.taste-view .panel {
+  min-width: 0;
+  padding: 20px 0 0;
+  border: none;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+.taste-view .genre__name { overflow-wrap: anywhere; }
+.taste-view .genre__row { gap: 10px; }
+.taste-view .taste-sync:empty { display: none; }
+.taste-view .taste-sync > p { max-width: 72ch; line-height: 1.5; }
+
+@media (max-width: 600px) {
+  .collection-view .view__head > .seg { width: 100%; }
+  .collection-view .seg button, .discovery-view .seg button { flex: 1; min-height: 38px; }
+  .discovery-view .view__tools, .discovery-view .seg { flex: 1 1 auto; }
+  .taste-view .artists { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 10px; }
+  .taste-view .artist__btn { padding-inline: 0; }
+  .taste-view .artist__rank { top: 0; left: 0; }
+  .taste-view .artist__name { font-size: 14px; }
+  .listening-empty .taste-actions { flex-direction: column; }
+  .listening-empty .taste-actions .btn { padding-inline: 20px; }
+}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Pause, Play, RefreshCw, Sparkles } from "lucide-react";
+import { Pause, Play, Plus, RefreshCw } from "lucide-react";
 import { api, timeAgo, type Status, type Taste as TasteData } from "./api";
 import { usePlayer } from "./player";
 import { Library } from "./Library";
@@ -43,57 +43,51 @@ export function Taste({
   const busy = !!syncing || loggingIn || !!spotify.cooldown || (!spotify.usage && !spotify.failed);
   const maxShare = Math.max(...(data?.genres.map((g) => g.share) ?? [0]), 0.01);
 
+  const actions = (
+    <div className="view__tools taste-actions">
+      {status?.logged_in ? (
+        <>
+          {!firstSync && (
+            <button className="btn btn--primary" onClick={() => onSync("quick")} disabled={busy} data-testid="button-sync">
+              <RefreshCw size={16} className={syncing === "quick" ? "spin" : ""} />
+              {syncing === "quick" ? "Syncing" : "Quick sync"}
+            </button>
+          )}
+          <button className={firstSync ? "btn btn--primary" : "btn btn--ghost"} onClick={() => onSync("full")}
+            disabled={busy} data-testid="button-sync-full">
+            {(firstSync || syncing === "full") && <RefreshCw size={16} className={syncing === "full" ? "spin" : ""} />}
+            {syncing === "full" ? "Syncing" : "Full sync"}
+          </button>
+          <button className="btn btn--ghost" onClick={onLogin} disabled={busy || !status.spotify_configured}
+            data-testid="button-reconnect">
+            {loggingIn ? "Waiting for Spotify" : "Reconnect Spotify"}
+          </button>
+        </>
+      ) : (
+        <button className="btn btn--primary" onClick={onLogin} disabled={busy || !status?.spotify_configured}
+          data-testid="button-taste-login">
+          {loggingIn ? "Waiting for Spotify" : "Connect Spotify"}
+        </button>
+      )}
+    </div>
+  );
+
+  const showIntro = empty && !error;
+  const showUsageFirst = spotify.failed || spotify.cooldown || syncing;
   return (
-    <div className="view">
+    <div className="view taste-view">
       <div className="view__head">
         <div>
           <h1 className="view__title">Your taste</h1>
-          <p className="view__sub">
-            {data ? (
-              <>
-                <span className="mono">{data.stats.tracks.toLocaleString()}</span> tracks · <span className="mono">{data.stats.artists.toLocaleString()}</span>{" "}
-                artists · synced {timeAgo(data.stats.synced_at)}
-              </>
-            ) : (
-              "Built from your Spotify top tracks, recent plays and saved songs."
-            )}
-          </p>
-        </div>
-        <div className="view__tools taste-actions">
-          {status?.logged_in ? (
-            <>
-              {!firstSync && (
-                <button className="btn btn--primary" onClick={() => onSync("quick")} disabled={busy} data-testid="button-sync">
-                  <RefreshCw size={16} className={syncing === "quick" ? "spin" : ""} />
-                  {syncing === "quick" ? "Syncing" : "Quick sync"}
-                </button>
-              )}
-              <button className={firstSync ? "btn btn--primary" : "btn btn--ghost"} onClick={() => onSync("full")}
-                disabled={busy} data-testid="button-sync-full">
-                {(firstSync || syncing === "full") && <RefreshCw size={16} className={syncing === "full" ? "spin" : ""} />}
-                {syncing === "full" ? "Syncing" : "Full sync"}
-              </button>
-              <button className="btn btn--ghost" onClick={onLogin} disabled={busy || !status.spotify_configured}
-                data-testid="button-reconnect">
-                {loggingIn ? "Waiting for Spotify" : "Reconnect Spotify"}
-              </button>
-            </>
-          ) : (
-            <button className="btn btn--primary hide-narrow" onClick={onLogin} disabled={busy || !status?.spotify_configured}
-              data-testid="button-taste-login">
-              Connect Spotify
-            </button>
+          {data && !empty && (
+            <p className="view__sub">
+              {data.stats.tracks.toLocaleString()} tracks · {data.stats.artists.toLocaleString()} artists · synced {timeAgo(data.stats.synced_at)}
+            </p>
           )}
         </div>
+        {!showIntro && actions}
       </div>
-
-      <div className="taste-sync">
-        {status?.logged_in && <p>{firstSync
-          ? "Start with a Full sync to build your taste profile. Quick sync will be available afterward."
-          : "Quick sync checks your last 50 plays and new saves every 6 hours while the app is open, or when you return if overdue. Full sync also updates rankings and reflects removals."}</p>}
-        <SpotifyUsage {...spotify} />
-      </div>
-      {status?.user && <Library key={status.user.id} />}
+      {showUsageFirst && <SpotifyUsage {...spotify} />}
       {error && <ErrorNote message={error} onRetry={load} />}
 
       {!data && !error && (
@@ -107,10 +101,23 @@ export function Taste({
         </div>
       )}
 
-      {empty && !syncing && (
-        <div className="empty">
-          <h3>Nothing synced yet</h3>
-          <p>Run a Full sync to see your top artists, genres and most-played songs here.</p>
+      {showIntro && (
+        <div className="listening-empty">
+          <div className="record-art" aria-hidden="true">
+            <svg viewBox="0 0 120 120" stroke="#172d39" strokeLinecap="round" strokeWidth="3"
+              style={{ backgroundColor: "#9adcd2" }}>
+              {[8, 14, 24, 19, 33, 41, 25, 17, 26, 38, 49, 40, 27, 20, 14, 20, 28, 17, 9].map((height, i) => (
+                <path key={i} d={`M${6 + i * 6} ${60 - height}v${2 * height}`} />
+              ))}
+            </svg>
+          </div>
+          <h2>{syncing ? "Syncing your music" : "What’s on repeat?"}</h2>
+          <p>{status && !status.spotify_configured
+            ? "Set up Spotify to connect your account and see your top artists, genres and songs."
+            : status?.logged_in
+              ? "A full sync brings your top artists, genres and most-played songs here. After that, use Quick sync to update them."
+              : "Connect Spotify and sync your music to see your top artists, genres and most-played songs."}</p>
+          {actions}
         </div>
       )}
 
@@ -119,7 +126,7 @@ export function Taste({
           <section aria-labelledby="top-artists-h">
             <div className="section-head">
               <h2 id="top-artists-h">Top artists</h2>
-              <span className="section-head__hint">{creating ? "A playlist is already being created" : "Tap one to start a playlist from it"}</span>
+              <span className="section-head__hint">{creating ? "A playlist is already being created" : "Choose an artist to start a playlist"}</span>
             </div>
             <ol className="artists">
               {data.artists.map((a, i) => (
@@ -129,7 +136,7 @@ export function Taste({
                       <Cover src={a.image_url} alt="" round />
                       <span className="artist__rank mono">{i + 1}</span>
                       <span className="artist__go" aria-hidden>
-                        <Sparkles size={16} />
+                        <Plus size={18} />
                       </span>
                     </div>
                     <span className="artist__name">{a.name}</span>
@@ -199,6 +206,13 @@ export function Taste({
           </div>
         </>
       )}
+      {status?.user && <Library key={status.user.id} />}
+      <div className="taste-sync">
+        {status?.logged_in && !firstSync && (
+          <p>Quick sync checks your last 50 plays and new saves every 6 hours while the app is open, or when you return if overdue. Full sync also updates rankings and reflects removals.</p>
+        )}
+        {!showUsageFirst && <SpotifyUsage {...spotify} />}
+      </div>
     </div>
   );
 }

@@ -1,17 +1,53 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, LoaderCircle, RotateCcw } from "lucide-react";
+import { ArrowUp, ArrowUpRight, ChevronLeft, ChevronRight, LoaderCircle, RotateCcw } from "lucide-react";
 import { runJob, type Intent, type PlaylistResult, type Status, type Track } from "./api";
 import { PlaylistEditor } from "./PlaylistEditor";
 import { ErrorNote, Progress, SkeletonRows, pct, type JobProgress } from "./ui";
 
-const EXAMPLES = [
-  "Don Toliver and Drake vibes",
-  "late night drive",
-  "gym bangers",
-  "rainy sunday, mellow rnb",
-  "new artists like Dominic Fike",
-  "my favorites, summer",
+const MOODS = [
+  ["drive", "After Hours", "Late night drive", "Don Toliver and Drake vibes, late night drive"],
+  ["stage", "Live Wire", "Indie rock", "energetic indie rock, live show vibes"],
+  ["haze", "Soft Focus", "Mellow R&B", "rainy sunday, mellow rnb"],
+  ["run", "Full Pace", "Workout rap", "gym bangers, high energy rap"],
+  ["summer", "Day Off", "Sunny indie pop", "summer indie pop, new artists like Dominic Fike"],
+  ["club", "Back Room", "Deep house", "late night deep house and electronic dance"],
 ];
+
+function MoodShelf({ generate }: { generate: (prompt: string) => void }) {
+  const rail = useRef<HTMLDivElement>(null);
+  const [ends, setEnds] = useState({ start: true, end: false });
+  useEffect(() => {
+    const el = rail.current!;
+    const update = () => setEnds({ start: el.scrollLeft < 2, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 });
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    el.addEventListener("scroll", update);
+    return () => { observer.disconnect(); el.removeEventListener("scroll", update); };
+  }, []);
+  function move(direction: number) {
+    const el = rail.current!;
+    el.scrollBy({ left: direction * el.clientWidth * 0.8 });
+  }
+  return <section aria-labelledby="moods-title" className="moods">
+    <div className="moods__head">
+      <h2 id="moods-title">Start with a mood</h2>
+      <button aria-label="Previous moods" disabled={ends.start} onClick={() => move(-1)}><ChevronLeft size={18} /></button>
+      <button aria-label="More moods" disabled={ends.end} onClick={() => move(1)}><ChevronRight size={18} /></button>
+    </div>
+    <div className="moods__rail" ref={rail}>
+      {MOODS.map(([image, title, sub, prompt], i) => (
+        <button className="mood" key={image} onClick={() => generate(prompt)}
+          aria-label={`Create ${title}: ${prompt}`} title={prompt} data-testid={`chip-example-${i}`}>
+          <span className="mood__art"><img alt="" src={`/art/${image}.webp`} />
+            <span><ArrowUpRight size={18} /></span>
+          </span>
+          <strong>{title}</strong>
+          <span>{sub}</span>
+        </button>
+      ))}
+    </div>
+  </section>;
+}
 
 export interface CreateState {
   job: JobProgress | null;
@@ -133,11 +169,12 @@ export function Create({
   const length = state.length ?? state.intent?.length ?? 25;
 
   return (
-    <div className="view">
+    <div className={`view studio${job || state.tracks ? " studio--compact" : ""}`}>
       <section className="compose" aria-labelledby="compose-h">
         <h1 id="compose-h" className="view__title">
-          What do you want to hear?
+          What do you <br />want to hear?
         </h1>
+        <div className="composer">
         <form
           className="prompt"
           onSubmit={(e) => {
@@ -151,9 +188,9 @@ export function Create({
           <textarea
             id="prompt"
             ref={input}
-            rows={2}
+            rows={1}
             value={state.prompt}
-            placeholder={narrow ? "Artists, a mood, a moment" : "Artists, a mood, a moment. Try “Don Toliver and Drake vibes, late night”"}
+            placeholder={narrow ? "Describe a playlist…" : "Describe a playlist, an artist, or a feeling…"}
             onChange={(e) => set({ prompt: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
@@ -174,26 +211,12 @@ export function Create({
             {job ? <LoaderCircle size={20} className="spin" /> : <ArrowUp size={20} />}
           </button>
         </form>
-        <div className="chips" aria-label="Example prompts">
-          {EXAMPLES.map((ex, i) => (
-            <button
-              key={ex}
-              className="chip"
-              onClick={() => generate(ex)}
-              disabled={!!job}
-              data-testid={`chip-example-${i}`}
-            >
-              {ex}
-            </button>
-          ))}
-        </div>
         <div className="controls">
           <div className="control control--discovery">
             <div className="control__label">
               <label htmlFor="discovery">Discovery</label>
               <span className="control__value">
-                {state.discovery === null ? "Auto \u00b7 " : ""}
-                {discoveryWord(discovery)} · {pct(discovery)} new
+                {pct(discovery)} new
               </span>
             </div>
             <input
@@ -208,15 +231,10 @@ export function Create({
               style={{ ["--fill" as string]: `${discovery * 100}%` }}
               data-testid="slider-discovery"
             />
-            <div className="control__ends">
-              <span>Familiar only</span>
-              <span>New only</span>
-            </div>
           </div>
           <div className="control control--length">
             <div className="control__label">
-              <label htmlFor="length">Length</label>
-              <span className="control__value">{state.length === null ? "Auto" : "Custom"}</span>
+              <label htmlFor="length">Songs</label>
             </div>
             <div className="stepper">
               <button
@@ -247,7 +265,6 @@ export function Create({
               >
                 +
               </button>
-              <span className="stepper__unit">songs</span>
             </div>
           </div>
           {(state.length !== null || state.discovery !== null) && (
@@ -256,9 +273,10 @@ export function Create({
               onClick={() => set({ length: null, discovery: null })}
               data-testid="button-reset-controls"
             >
-              <RotateCcw size={14} /> Let the prompt decide
+              <RotateCcw size={14} /> Auto
             </button>
           )}
+        </div>
         </div>
       </section>
 
@@ -290,14 +308,7 @@ export function Create({
         />
       )}
 
-      {!state.tracks && !job && !error && (
-        <div className="hint-empty">
-          <p>
-            Name a few artists for the core sound, add a mood or a moment for the vibe, and use Discovery to choose
-            between songs you already love and ones you haven't heard yet.
-          </p>
-        </div>
-      )}
+      {!state.tracks && !job && <MoodShelf generate={generate} />}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Bookmark, History, LoaderCircle } from "lucide-react";
+import { ArrowLeft, Bookmark, LoaderCircle, Plus } from "lucide-react";
 import { api, type LocalPlaylist, type Status } from "./api";
 import { PlaylistEditor } from "./PlaylistEditor";
 import { Cover, ErrorNote } from "./ui";
@@ -69,12 +69,13 @@ export function Playlists({ status, onLogin, onCreate, onEdit }: Props) {
   </div>;
 
   const visible = rows.filter(p => p.saved === saved).slice(0, saved ? undefined : 50);
-  return <div className="view">
+  return <div className="view collection-view">
     <div className="view__head">
       <div>
         <h1 className="view__title">Playlists</h1>
-        <p className="view__sub">{saved ? "Your favorites on this Mac." :
-          "Only Create mixes are added to Recent automatically."}</p>
+        {visible.length > 0 && <p className="view__sub">{saved
+          ? `${visible.length} saved ${visible.length === 1 ? "playlist" : "playlists"} on this Mac`
+          : "Your last 50 unsaved mixes from Create"}</p>}
       </div>
       <div className="seg" role="group" aria-label="Playlist collection">
         {[true, false].map(value => <button key={String(value)} className={saved === value ? "on" : ""}
@@ -84,19 +85,28 @@ export function Playlists({ status, onLogin, onCreate, onEdit }: Props) {
       </div>
     </div>
     {error && <ErrorNote message={error} />}
-    {!visible.length ? <div className="empty">
-      {saved ? <Bookmark size={32} /> : <History size={32} />}
-      <h3>{saved ? "Keep your favorite mixes here" : "No recent playlists yet"}</h3>
-      <p>{saved ? "Choose Save playlist on any mix to keep it without sending it to Spotify." :
-        "Generate a playlist in Create to see it here."}</p>
-      <button className="btn btn--primary" onClick={onCreate}>Create a playlist</button>
+    {!visible.length ? <div className="listening-empty">
+      <div className="record-art" aria-hidden="true">
+        <svg viewBox="0 0 120 120" fill="none" stroke={saved ? "#302263" : "#582a18"}
+          style={{ backgroundColor: saved ? "#bcb4ff" : "#ffb68b" }}>
+          {Array.from({ length: 18 }, (_, i) => (
+            <ellipse key={i} cx="60" cy="60" rx="26" ry="53" strokeWidth="1.35"
+              transform={`rotate(${i * 10} 60 60)`} />
+          ))}
+          <circle cx="60" cy="60" r="9" fill="currentColor" stroke="none" />
+        </svg>
+      </div>
+      <h2>{saved ? "Keep your favorite mixes here" : "No recent playlists yet"}</h2>
+      <p>{saved ? "Choose Save playlist on a mix to keep it on this Mac without adding it to Spotify." :
+        "Create a mix and it’ll appear here automatically. Recent keeps your last 50 unsaved mixes."}</p>
+      <button className="btn btn--primary" onClick={onCreate}><Plus size={18} /> Create a playlist</button>
     </div> : <div className="shelf">
       {visible.map(row => {
         const art = [...new Set(row.tracks.map(t => t.image_url).filter(Boolean))].slice(0, 4);
         return <article className="shelf-item" key={row.id}>
           <button className="shelf-open" onClick={() => setDraft(row)}>
             <span className={`mosaic mosaic--${art.length || 1}`} aria-hidden>
-              {(art.length === 4 ? art : [art[0]]).map(src => <Cover key={src} src={src} alt="" />)}
+              {(art.length === 4 ? art : [art[0]]).map(src => <Cover key={src || row.id} src={src} alt="" />)}
             </span>
             <strong>{row.title}</strong>
             <span>{[...new Set(row.tracks.map(t => t.artist))].slice(0, 3).join(", ")}</span>

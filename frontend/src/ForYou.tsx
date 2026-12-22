@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { RefreshCw } from "lucide-react";
+import { ArrowRight, RefreshCw } from "lucide-react";
 import { runJob, type PlaylistResult, type Status, type Track } from "./api";
 import { PlaylistEditor } from "./PlaylistEditor";
 import { ErrorNote, Progress, SkeletonRows, type JobProgress } from "./ui";
@@ -55,11 +55,11 @@ export function ForYou({
   }, [status, hasHistory]);
 
   return (
-    <div className="view">
+    <div className="view discovery-view">
       <div className="view__head">
         <div>
           <h1 className="view__title">For You</h1>
-          <p className="view__sub">New songs near what you already play, picked from your listening history.</p>
+          {hasHistory && <p className="view__sub">New songs picked from your listening history.</p>}
         </div>
         {hasHistory && (
           <div className="view__tools">
@@ -85,11 +85,20 @@ export function ForYou({
       </div>
 
       {status && !hasHistory && (
-        <div className="empty">
-          <h3>No listening history yet</h3>
-          <p>Sync your Spotify top tracks, recent plays and saved songs so picks can be personal.</p>
+        <div className="listening-empty">
+          <div className="record-art" aria-hidden="true">
+            <svg viewBox="0 0 120 120" fill="none" style={{ backgroundColor: "#222057" }}>
+              <circle cx="76" cy="42" r="26" fill="#ffb28b" />
+              {Array.from({ length: 21 }, (_, i) => (
+                <path key={i} stroke="#cec8ff" strokeWidth="1.5"
+                  d={`M-5 ${36 + i * 4} C38 ${-18 + i * 6} 73 ${132 + i} 125 ${45 + i * 3}`} />
+              ))}
+            </svg>
+          </div>
+          <h2>Discover your next favorite song</h2>
+          <p>Sync your Spotify listening history to get a mix of new songs based on what you already play.</p>
           <button className="btn btn--primary" onClick={onGoTaste} data-testid="button-goto-sync">
-            Go to Your taste
+            Go to Your taste <ArrowRight size={17} />
           </button>
         </div>
       )}
