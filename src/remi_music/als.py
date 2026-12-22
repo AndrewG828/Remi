@@ -21,15 +21,15 @@ import numpy as np
 
 from .collect import Playlist
 from .item2vec import vocabulary
-from .itemmodel import ItemModel, fold_in
+from .itemmodel import Baskets, ItemModel, fold_in
 
 
 @dataclass
 class ALSConfig:
-    factors: int = 96  # selected on playlist validation NDCG@10 + NDCG@50
+    factors: int = 256  # selected on playlist validation NDCG@10 + NDCG@50
     reg: float = 0.05
     alpha: float = 20.0
-    iterations: int = 15
+    iterations: int = 10
     min_count: int = 2
     seed: int = 7
     backend: str = "auto"  # "auto" | "implicit" | "numpy"
@@ -45,7 +45,7 @@ class ALSModel:
     item_model: ItemModel
 
     def fold_in(self, item_idx: Sequence[int], weights: Sequence[float] | None = None) -> np.ndarray:
-        return fold_in(self.item_factors, item_idx, weights, self.reg, self.alpha)
+        return fold_in(self.item_factors, item_idx, weights, self.reg, self.alpha, self.item_model.gram)
 
     def scores(self, user_vec: np.ndarray) -> np.ndarray:
         return self.item_factors @ user_vec
@@ -141,6 +141,7 @@ def train_als(playlists: Sequence[Playlist], cfg: ALSConfig | None = None,
                          info={"backend": backend, "playlists": len(sentences), "dim": cfg.factors,
                                "alpha": cfg.alpha, "reg": cfg.reg})
     im.factors = y
+    im.baskets = Baskets.build(sentences, len(keys))
     return ALSModel(item_factors=y, reg=cfg.reg, alpha=cfg.alpha, item_model=im)
 
 

@@ -1,8 +1,10 @@
-"""The one place the web app touches the recommender.
+"""The one place the web app touches the recommenders.
 
-The engine is picked once per app: the best trained item model under its
-home/models (ALS first, then item2vec; see `remi train`), else the
-M1 heuristic ranker. Set REMI_ENGINE=heuristic|als|item2vec to force one.
+Requests are matched against the bundled song facts first (`match.py`, `mix.py`). Live catalog
+lookups cover what those don't know, and "For you" mixes. For lookups the engine is picked once
+per app: the best trained item model under its home/models (ALS first, then item2vec; see
+`remi train`), else the heuristic ranker. Set REMI_ENGINE=heuristic|als|item2vec to force one,
+or REMI_ATLAS=off to use lookups only.
 """
 
 from __future__ import annotations
@@ -11,7 +13,7 @@ import math
 import os
 import threading
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from time import monotonic
@@ -19,6 +21,8 @@ from time import monotonic
 from ..embed import Embedder
 from ..history import TasteProfile
 from ..itemmodel import ItemModel, load_item_model
+from ..match import Matcher
+from ..mix import Taste, build
 from ..models import Candidate, Intent, Track, norm
 from ..recommender import SKIP_TITLE, CandidatePool, Catalog, Recommender, Weights
 from . import eval_ranker
@@ -62,13 +66,17 @@ def _discovery_reserve(pool: CandidatePool, chosen: list[Candidate], intent: Int
 class Ranking:
     """An app's lazy model and candidate pools, never shared across account homes."""
 
-    def __init__(self, home: Path):
+    def __init__(self, home: Path, matcher: Callable[[], Matcher | None] | None = None):
         self.home = home
+        self._matcher = matcher or (lambda: None)
         self.lock = threading.Lock()
         self.pools: OrderedDict[tuple, tuple[float, CandidatePool]] = OrderedDict()
         self.generation = 0
         self._loaded = False
         self._model: ItemModel | None = None
+
+    def matcher(self) -> Matcher | None:
+        return None if os.getenv("REMI_ATLAS", "on").lower() in ("off", "0", "false") else self._matcher()
 
     def item_model(self) -> ItemModel | None:
         with self.lock:
@@ -100,8 +108,32 @@ class Ranking:
     def playlist(self, catalog: Catalog, embedder: Embedder, taste: TasteProfile, intent: Intent,
                  seed_tracks: tuple[Track, ...] = (), in_library=None, *, pool_key: str = "",
                  pinned: tuple[Track, ...] = (), exclude_keys: tuple[str, ...] = (),
-                 less_keys: frozenset[str] = frozenset()) -> list[Candidate]:
-        """Reuse scoring across slider changes, never a previous account's final selection.
+                 less_keys: frozenset[str] = frozenset(), library: Sequence[Track] = ()) -> list[Candidate]:
+        """Match the request to the song facts, then fill any gap with live lookups."""
+        if intent.length <= 0:
+            return []
+        matcher, chosen = self.matcher(), []
+        if matcher and (request := matcher.request(intent, catalog)).has_direction:
+            affinity = taste.normalized_artists()
+            listener = Taste(lambda t: taste.knows(t) or bool(in_library and in_library(t)),
+                             (lambda name: affinity.get(name, 0.0)) if affinity else None,
+                             [*taste.tracks.values(), *library], less_keys)
+            chosen = build(matcher, request, intent.length, intent.discovery, listener, catalog=catalog,
+                           pinned=pinned, exclude=exclude_keys)
+            if len(chosen) == intent.length:
+                return chosen
+        have = tuple(c.track.key for c in chosen)
+        gap = replace(intent, length=intent.length - len(chosen))
+        rest = self.look_up(catalog, embedder, taste, gap, seed_tracks, in_library, pool_key=pool_key,
+                            pinned=pinned, exclude_keys=(*exclude_keys, *have), less_keys=less_keys)
+        return chosen + [c for c in rest if c.track.key not in have]
+
+    def look_up(self, catalog: Catalog, embedder: Embedder, taste: TasteProfile, intent: Intent,
+                seed_tracks: tuple[Track, ...] = (), in_library=None, *, pool_key: str = "",
+                pinned: tuple[Track, ...] = (), exclude_keys: tuple[str, ...] = (),
+                less_keys: frozenset[str] = frozenset()) -> list[Candidate]:
+        """Rank live catalog results. Scoring is reused across slider changes, never a previous
+        account's final selection.
 
         pool_key is the authenticated owner (or explicit guest namespace). An empty key
         disables caching. The caller reserves pinned slots and adjusts intent accordingly.
@@ -199,6 +231,19 @@ FEATURE_LABELS = {
     "tag_hit": "Mood/genre playlists",
     "pop": "Popularity",
     "known": "Familiarity",
+    # Parts of the match with the song facts.
+    "genre": "Genre",
+    "sound": "Energy and tone",
+    "mood": "Mood",
+    "scene": "Setting",
+    "artist": "Close to your artists",
+    "theme": "What it's about",
+    "popularity": "Popularity",
+    "certainty": "How well it's known",
+    "clash": "Wrong mood",
+    "off topic": "Wrong subject",
+    "version": "Alternate version",
+    "language": "Language",
 }
 
 
@@ -209,6 +254,8 @@ def contributions(c: Candidate, discovery: float, prompt_mode: bool = True,
     Whatever isn't explained by the weighted features (neighborhood penalties and
     their embedding refunds, untagged-track penalty) is reported as "adjust".
     """
+    if c.sources & {"atlas", "catalog"}:  # already a sum of weighted parts
+        return {k: round(v, 3) for k, v in c.features.items()}
     w = w or Weights()
     vibe_w, tag_w = (w.vibe, w.tag_hit) if prompt_mode else (0.0, 0.0)
     f = c.features

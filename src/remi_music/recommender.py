@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from typing import Protocol
@@ -144,6 +145,7 @@ class Recommender:
         self._anchors: tuple[np.ndarray, np.ndarray] | None = None
         self._user: np.ndarray | None = None
         self._target_factors: np.ndarray | None = None
+        self._taste_scores: np.ndarray | None = None
 
     @property
     def engine(self) -> str:
@@ -629,7 +631,35 @@ class Recommender:
         n = np.linalg.norm(factors, axis=1)
         return (factors @ user) / np.maximum(n, 1e-6) ** self.cfg.emb.norm_power
 
-    def _emb_parts(self, intent: Intent, targets: np.ndarray | None) -> dict[str, np.ndarray]:
+    def _blend_parts(self, intent: Intent, tracks: Sequence[Track] | None) -> dict[str, np.ndarray]:
+        """Seed and taste similarity from shared playlists plus ALS, the best engine in `remi eval`."""
+        m = self.item_model
+        assert m is not None
+        if m.baskets is None:
+            return {}
+        rows = {m.index[t.key]: 1.0 for t in intent.reference_tracks if t.key in m.index}
+        covered = {norm(t.artist) for t in intent.reference_tracks if t.key in m.index}
+        for a in dict.fromkeys(norm(a) for a in intent.seed_artists):
+            if a not in covered and (songs := m.artist_songs.get(a)):
+                best = sorted(songs, key=lambda i: -int(m.counts[i]))[:8]
+                rows.update((i, 1.0 / len(best)) for i in best)
+        wanted = {"seed": list(rows.items())}
+        if not self.taste.spotify_derived:
+            wanted["taste"] = m.taste_rows(self.taste)
+        out: dict[str, np.ndarray] = {}
+        for name, known in wanted.items():
+            if name == "taste" and self._taste_scores is not None:
+                vocab = self._taste_scores
+            elif (vocab := m.blend(known)) is None:
+                continue
+            elif name == "taste":
+                self._taste_scores = vocab
+            mu, sd = float(vocab.mean()), float(vocab.std()) or 1.0
+            out[name] = ((vocab if tracks is None else m.lookup(vocab, tracks)) - mu) / sd
+        return out
+
+    def _emb_parts(self, intent: Intent, targets: np.ndarray | None,
+                   tracks: Sequence[Track] | None = None) -> dict[str, np.ndarray]:
         """Raw similarities of `targets` (default: whole vocabulary) to seeds, mood tags, taste.
 
         Each part is z-scored with vocabulary-wide statistics, so scores mean the
@@ -638,6 +668,7 @@ class Recommender:
         m = self.item_model
         assert m is not None
         e = self.cfg.emb
+        blended = self._blend_parts(intent, tracks)
         parts: dict[str, tuple[np.ndarray, float]] = {}
         # Exact song vectors replace (rather than duplicate) their artist centroid.
         refs = [t for t in intent.reference_tracks if m.has(t.key)]
@@ -651,8 +682,10 @@ class Recommender:
         if tag is not None:
             parts["tag"] = (tag[None, :], 1.0)
         out: dict[str, np.ndarray] = {}
-        user = self._user_factors()
-        if user is not None:  # ALS: dot product with your folded-in vector (best offline)
+        user = self._user_factors() if "taste" not in blended else None
+        if "taste" in blended:
+            pass
+        elif user is not None:  # ALS: dot product with your folded-in vector
             vocab = self._debiased(m.factors, user)
             mu, sd = float(vocab.mean()), float(vocab.std()) or 1.0
             raw = vocab if targets is None else self._debiased(self._target_factors, user)
@@ -667,7 +700,7 @@ class Recommender:
             mu, sd = float(vocab.mean()), float(vocab.std()) or 1.0
             raw = vocab if targets is None else m.anchor_scores(a, w, p, targets=targets)
             out[name] = (raw - mu) / sd
-        return out
+        return out | blended
 
     def _emb_mix(self, intent: Intent, parts: dict[str, np.ndarray]) -> np.ndarray | None:
         if (intent.seed_artists or intent.reference_tracks) and "seed" not in parts:
@@ -714,7 +747,7 @@ class Recommender:
         mat, found = self.item_model.matrix(tracks)
         if self._user_factors() is not None:
             self._target_factors = self.item_model.factor_matrix(tracks)
-        parts = self._emb_parts(intent, mat)
+        parts = self._emb_parts(intent, mat, tracks)
         mix = self._emb_mix(intent, parts)
         if mix is None:
             return

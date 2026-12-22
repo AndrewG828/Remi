@@ -19,11 +19,13 @@ from typing import Any, Literal
 
 import httpx
 
+from . import vocab
 from .cache import Cache
 from .models import Track, norm
 
 API = "https://api.deezer.com"
 _ALT_RECORDING = re.compile(r"\b(live|remix|cover|tribute|edit|mix|version|medley|demo)\b", re.I)
+_FEW_SONGS = 12  # fewer than this can't carry a mix of one artist
 
 # Playlist titles use compact spellings as well as punctuation-separated words.
 _GENRE_FORMS = {
@@ -111,14 +113,16 @@ class Deezer:
             return a["name"]
         return a["name"] if a and a.get("nb_fan", 0) >= min_fans else None
 
-    def similar_artists(self, artist: str, limit: int = 20) -> list[tuple[str, float]]:
+    def related(self, artist: str, limit: int = 20) -> list[tuple[str, int | None]]:
+        """Artists played alongside this one, closest first, with their catalog ids."""
         a = self._artist(artist)
-        if not a:
-            return []
-        rel = self._get(f"/artist/{a['id']}/related", limit=limit).get("data", [])
-        n = max(len(rel), 1)
+        rows = self._get(f"/artist/{a['id']}/related", limit=limit).get("data", []) if a else []
+        return [(r["name"], r.get("id")) for r in rows[:limit]]
+
+    def similar_artists(self, artist: str, limit: int = 20) -> list[tuple[str, float]]:
+        rel = self.related(artist, limit)
         # Deezer returns related artists ranked but unscored; turn rank into a 1.0 -> 0.4 score.
-        return [(r["name"], round(1.0 - 0.6 * i / n, 3)) for i, r in enumerate(rel[:limit])]
+        return [(name, round(1.0 - 0.6 * i / len(rel), 3)) for i, (name, _) in enumerate(rel)]
 
     def artist_top_tracks(self, artist: str, limit: int = 10) -> list[Track]:
         a = self._artist(artist)
@@ -126,6 +130,39 @@ class Deezer:
             return []
         rows = self._get(f"/artist/{a['id']}/top", limit=limit).get("data", [])
         return [_track(r) for r in rows]
+
+    def artist_songs(self, artist: str, artist_id: int | None = None, *, clean: bool = False,
+                     seasonal: bool = False) -> list[Track]:
+        """An artist's own studio recordings, best known first. An id avoids mixing up shared names.
+
+        The top list is short or wrong for some artists, so a few of their albums fill it up.
+        """
+        if artist_id is None:
+            artist_id = (self._artist(artist) or {}).get("id")
+        if not artist_id:
+            return []
+
+        def usable(title: str) -> bool:
+            return not _ALT_RECORDING.search(title) and (seasonal or not vocab.SEASONAL.search(title))
+
+        songs: dict[str, Track] = {}
+
+        def keep(rows: list[dict]) -> None:
+            for r in rows:
+                if r["artist"].get("id") != artist_id or clean and r.get("explicit_lyrics"):
+                    continue
+                if usable(r["title"]) and usable((r.get("album") or {}).get("title") or ""):
+                    track = _track(r)
+                    songs.setdefault(track.key, track)
+
+        keep(self._get(f"/artist/{artist_id}/top", limit=50).get("data", []))
+        if len(songs) < _FEW_SONGS:
+            albums = self._get(f"/artist/{artist_id}/albums", limit=100).get("data", [])
+            records = [a for a in albums if a.get("record_type") in ("album", "ep") and usable(a["title"])]
+            for album in (records or albums)[:4]:
+                rows = self._get(f"/album/{album['id']}/tracks", limit=50).get("data", [])
+                keep([{**r, "album": album} for r in rows])
+        return sorted(songs.values(), key=lambda t: -t.listeners)
 
     def cached_artist_tracks(self, artist: str) -> list[Track]:
         """Read only unexpired exact matches. A Discovery retry must never fetch."""

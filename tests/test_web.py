@@ -51,6 +51,9 @@ class FakeSpotify:
     def find_track(self, name, artist):
         return None if name == "Nope" else f"spotify:track:{name}"
 
+    def find_tracks(self, songs):
+        return (self.find_track(*song) for song in songs)
+
     def create_playlist(self, name, description="", public=False):
         self.created.append((name, public))
         return {"id": "p1", "external_urls": {"spotify": "https://open.spotify.com/playlist/p1"}}
@@ -264,7 +267,8 @@ def test_refresh_reserves_the_pinned_slot(env, monkeypatch):
 
     engine = env[0].app.state.ranking
 
-    def picks(cat, embedder, taste, intent, seeds, contains, *, pinned, exclude_keys, pool_key, less_keys):
+    def picks(cat, embedder, taste, intent, seeds, contains, *, pinned, exclude_keys, pool_key, less_keys,
+              library):
         assert not less_keys
         assert len(pinned) == 1 and pinned[0].name == "Fireworks"
         assert len(exclude_keys) == 2 and pool_key == "spotify:andrew"

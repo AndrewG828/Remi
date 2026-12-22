@@ -1,0 +1,78 @@
+# What songs can be about. Names a request may use for a topic (first one is its label), then lyric subjects from atlas.tsv with an optional weight.
+love|in love|being in love|loving someone|true love|soulmates|romance	love,devotion,romance,falling in love,commitment,intimacy,admiration,new love,togetherness,affection,marriage=.8,young love=.8,first love=.8,infatuation=.7,attraction=.5,desire=.5,passion=.6,eternal love,lasting love,crazy love=.7,promise=.6,kisses=.7,connection=.6,reassurance=.5,dating=.5,relationship=.4,relationships=.4,fate=.3,destiny=.3
+crush|crushing on someone|new love|falling in love|butterflies|first love	crush,infatuation,falling in love,new love,first love,attraction=.9,young love=.9,flirting=.8,secret love=.8,kissing=.7,admiration=.7,desire=.6,love=.5,shyness=.8,dating=.6,kisses=.6
+marriage|getting married|forever|vows	marriage,commitment,devotion,love=.8,togetherness=.8,romance=.8,gratitude=.4,family=.4
+breakup|breaking up|heartbreak|heartache|exes|my ex|divorce	breakup,heartbreak,lost love,ex,ex love,separation,divorce,past love,fading love,letting go=.8,relationship trouble=.8,regret=.8,missing someone=.8,goodbye=.7,moving on=.7,betrayal=.7,longing=.6,cheating=.6,rejection=.6,loneliness=.5,pain=.6,heartache,ending=.7,parting=.8,forgetting=.7,tears=.6,crying=.6,plea=.5,pleading=.5,estrangement=.6,disappointment=.5,misunderstanding=.4,neglect=.5
+moving on|getting over someone|letting go|better off|over it	moving on,letting go,independence,self-worth,self-love=.9,healing=.9,new beginnings=.9,freedom=.7,resilience=.8,confidence=.6,growth=.7,acceptance=.7,empowerment=.8,breakup=.5,ex=.5
+cheating|infidelity|betrayal|being cheated on	cheating,infidelity,betrayal,affair,lies,deception,jealousy=.7,revenge=.6,distrust=.7,suspicion,love triangle,secrets=.6,pretending=.4
+revenge|payback|karma|getting even	revenge,karma,betrayal=.7,anger=.7,ex=.5,defiance=.5,cheating=.5
+anger|rage|being angry|hate|frustration	anger,frustration,hate,revenge=.8,rebellion=.7,defiance=.7,betrayal=.6,confrontation=.7,violence=.5,hatred,fighting=.6,injustice=.5,rage,trouble=.3
+loneliness|being lonely|being alone|solitude|isolation	loneliness,isolation,solitude,alienation,emptiness,absence=.8,missing someone=.8,longing=.7,abandonment=.8,sadness=.7,despair=.6
+homesick|missing home|home|coming home|going home	home,hometown=.9,distance=.8,return=.8,belonging=.8,missing someone=.7,small town=.7,family=.7,childhood=.6,memories=.5,nostalgia=.6,leaving=.5,loneliness=.5,homesickness,homeland=.7,roots=.6,heritage=.4
+hometown|small town|small towns|where i'm from|back home	hometown,small town,country life=.8,home=.8,neighborhood=.8,belonging=.6,pride=.5,childhood=.5,america=.5,homeland=.7,heritage=.6,roots=.7,texas=.5
+leaving|leaving home|moving away|goodbyes|saying goodbye|farewell|running away	leaving,farewell,goodbye,escape=.8,change=.7,distance=.6,journey=.6,travel=.5,letting go=.6,new beginnings=.7,freedom=.5,home=.4,parting,forgetting=.3
+growing up|coming of age|being young|youth|being a teenager|childhood|getting older	growing up,youth,childhood,time=.8,aging=.8,memories=.8,nostalgia=.8,innocence,change=.7,friendship=.4,future=.5,school=.8,teenage life
+memories|nostalgia|the past|the good old days|old times|remembering	memories,memory,nostalgia,childhood=.8,youth=.8,time=.8,growing up=.8,past love=.5,hometown=.5,aging=.5,reminiscing
+friendship|friends|best friends|best friend|my friends	friendship,support=.8,loyalty=.8,togetherness=.8,unity=.7,crew=.8,trust=.6,comfort=.5,gratitude=.4,brotherhood,friends,kindness=.5
+family|parents|my family|siblings|brothers|sisters	family,mother=.9,father=.9,parenthood,fatherhood=.8,motherhood=.8,siblings,brother,sister,children=.8,home=.6,childhood=.6,gratitude=.4,parents,roots=.4
+mothers|mom|moms|mama|my mother|motherhood	mother,motherhood,family=.6,gratitude=.5,childhood=.3
+fathers|dad|dads|my father|fatherhood	father,fatherhood,family=.6,son=.7,daughter=.6,childhood=.3
+new baby|children|babies|kids|my daughter|my son|parenthood	children,fatherhood,motherhood,parenthood,daughter,son,baby,birth,protection=.7,comfort=.6,family=.7,devotion=.4,innocence=.6,wonder=.5,childhood=.6,growing up=.5
+grief|loss|losing someone|death|dying|mourning|someone who died	grief,death,loss,mortality,missing someone=.8,remembrance,heaven=.8,absence=.8,farewell=.8,goodbye=.7,suicide=.6,memories=.4,faith=.3,illness=.6,afterlife=.7
+hope|better days|optimism|staying hopeful|light	hope,optimism,new beginnings=.8,resilience=.7,perseverance=.7,dreams=.7,light,peace=.6,faith=.5,future=.7,redemption=.6,encouragement
+resilience|not giving up|overcoming|staying strong|perseverance|survival|strength|keep going	resilience,perseverance,strength,determination,survival,courage,self-belief,hope=.7,struggle=.7,recovery=.8,healing=.6,comeback=.8,hardship=.6,growth=.6,defiance=.5,encouragement=.8,overcoming,persistence,toughness=.8,rebirth=.7,self-improvement=.8,heroism=.6,pressure=.4
+success|making it|winning|achievement|ambition|being proud|pride|coming up|the grind	success,ambition,achievement,victory,determination=.9,self-belief=.9,pride=.8,hustle=.8,resilience=.8,perseverance=.8,gratitude=.6,legacy=.7,growth=.6,dreams=.6,celebration=.6,struggle=.4,winning,confidence=.4
+self-love|loving myself|confidence|self confidence|knowing my worth|being myself|self worth|feeling myself	self-love,self-worth,confidence,self-confidence,self-acceptance,individuality,empowerment,independence=.8,self-belief=.9,beauty=.6,identity=.6,power=.5,swagger=.5,attitude=.6,authenticity=.7,body=.4,acceptance=.5,self-expression,self-improvement=.7,womanhood=.6,vanity=.3
+independence|being single|independent women|girl power|women|feminism	independence,women=.9,empowerment,self-worth=.9,power=.7,feminism,confidence=.7,freedom=.6,self-love=.8,sisterhood,moving on=.4,friendship=.3,womanhood,single life,gender=.5,girls=.4,woman=.4
+money|getting rich|wealth|being rich|flexing|luxury	money,wealth,luxury,flexing,success=.7,jewelry=.8,fame=.5,hustle=.6,fashion=.5,ambition=.5,materialism=.7,gambling=.4
+fame|being famous|hollywood|celebrity	fame,celebrity,media=.6,excess=.6,touring=.5,performing=.6
+street life|the streets|the hood|crime|gangs|prison	street life,crime,drug dealing,neighborhood=.7,violence=.8,guns=.7,poverty=.7,survival=.6,police=.6,prison=.7,loyalty=.5,struggle=.5,hustle=.5,gangs,drug trade,cartels,danger=.5
+partying|going out|the club|nightlife|the weekend|having fun	partying,nightlife,dancing=.9,fun=.9,celebration=.8,drinking=.7,night=.5,living in the moment=.8,joy=.6,music=.4,flirting=.4,weekend,night out,clubbing,excitement=.6,craziness=.5,living life=.5,living fully=.5,intoxication=.5,bar=.5
+dancing|dance|dancing all night	dancing,partying=.7,music=.6,joy=.6,fun=.6,nightlife=.6,rhythm,celebration=.5
+drinking|beer|whiskey|alcohol|getting drunk|bars|tequila	drinking,bars,beer,whiskey,alcohol,partying=.5,nightlife=.4,intoxication,bar=.8
+weed|smoking weed|getting high|smoking	weed,smoking,drugs=.4,getting high,marijuana,intoxication=.5
+sex|seduction|hooking up|making love	sex,seduction,desire=.9,lust,intimacy=.8,attraction=.7,passion=.7,temptation=.6,body=.6,kissing=.5
+summer|summertime|the beach|sunshine|the sun|vacation	summer,beach,sun,vacation,sunshine,ocean=.7,fun=.5,california=.5,freedom=.4,youth=.3,heat,young love=.3
+winter|snow|cold|cold weather	winter,snow,cold,ice,comfort=.4,solitude=.4,christmas=.2
+autumn|fall|september|october	autumn,september,october,change=.5,time=.4,memories=.5,nostalgia=.5
+rain|storms|thunderstorms|rainy days	rain,storm,storms,weather,sadness=.3
+night|the night|nighttime|the moon|insomnia|not sleeping	night,moon=.8,nightlife=.5,stars=.7,insomnia,sleeplessness,darkness=.5,city=.5,driving=.3,dreams=.3
+morning|sunrise|waking up|new day|sunshine in the morning	morning,sunrise,new day,waking up,new beginnings=.7,sun=.7,sunshine=.8,hope=.5,optimism=.6,gratitude=.4
+space|stars|the stars|the universe|astronauts|the sky|planets	space,stars,moon,universe,sky=.8,astronauts,wonder=.7,night=.4,flying=.5,cosmos
+nature|the outdoors|mountains|rivers|trees|forests|flowers|the earth	nature,mountains,river,rivers,trees,forest,flowers,earth,environment=.8,animals=.6,ocean=.6,simple life=.7,sun=.5,country life=.5,wilderness,seasons=.7,birds=.7,peace=.4
+the ocean|the sea|sailing|water|islands|rivers and lakes	ocean,sea,sailing,water,island,waves,beach=.7,river=.6,travel=.3
+driving|cars|fast cars|the highway|the road|racing	cars,driving,road,highway,racing,speed,trucks=.6,travel=.6,freedom=.5,escape=.5,journey=.4
+travel|adventure|exploring|wandering|the open road|new places|seeing the world	travel,journey,adventure,wandering,road,highway=.8,driving=.7,freedom=.7,escape=.7,places,touring=.5,leaving=.5,discovery=.7,flying=.4,wanderlust
+country life|farming|trucks|dirt roads|fishing|hunting|the farm|living in the country|tractors	country life,trucks,farming,fishing,hunting,small town=.8,dirt roads,rural life,hometown=.7,simple life=.8,nature=.4,family=.3,drinking=.3,work=.3
+cowboys|rodeo|horses|the wild west|outlaws	cowboys,cowboy,rodeo,horses,outlaws,outlaw,wild west,cowboy life,country life=.5,wandering=.5,freedom=.4,guns=.3
+faith|god|jesus|prayer|worship|church|religion|heaven	faith,god,jesus,prayer,worship,praise,salvation,spirituality,religion,redemption=.7,grace,heaven=.8,gratitude=.5,hope=.4,surrender=.5,forgiveness=.4,angels=.6,angel=.5,sin=.6,belief=.7,afterlife=.5,nativity
+peace|world peace|unity|love and unity|humanity|brotherhood	peace,unity,humanity,brotherhood,togetherness=.7,hope=.6,war=.5,harmony,equality,freedom=.4,love=.2
+protest|politics|injustice|war|social justice|racism|equality|revolution|standing up|activism	protest,politics,injustice,revolution,war=.8,racism,society=.8,police=.7,freedom=.6,power=.5,resistance,corruption,rebellion=.7,inequality,poverty=.6,working class=.7,equality,peace=.4,unity=.4,social issues,greed=.5,oppression,consumerism=.6,class=.6,race=.6,conformity=.5,hypocrisy=.6,materialism=.5,history=.4
+freedom|being free|liberation|breaking free|flying	freedom,liberation,independence=.7,escape=.7,flying=.7,rebellion=.5,wandering=.5,release
+rebellion|breaking the rules|being a rebel|defiance|not caring	rebellion,defiance,freedom=.6,individuality=.6,attitude=.7,revolution=.7,youth=.4,protest=.6,nonconformity,authority
+mental health|depression|anxiety|struggling|feeling numb|insecurity|therapy	mental health,depression,anxiety,insecurity,self-doubt,numbness,vulnerability=.7,struggle=.7,pain=.7,fear=.6,healing=.6,self-destruction=.6,loneliness=.5,despair=.6,addiction=.4,recovery=.5,overwhelm,self-loathing,exhaustion=.7,trauma=.7,desperation=.6,confusion=.5,paranoia=.5,apathy=.5,pressure=.6,outsider=.6,outsiders=.5
+comfort|being there for someone|support|healing|feeling safe|it gets better	comfort,support,healing,hope=.8,encouragement,friendship=.6,peace=.6,trust=.5,resilience=.5,self-care,love=.3,kindness,reassurance,empathy,compassion
+gratitude|being thankful|thank you|appreciation|counting blessings|feeling blessed	gratitude,appreciation,blessings,friendship=.6,family=.6,support=.6,mother=.5,joy=.5,faith=.4,life=.4,happiness=.5,devotion=.4
+work|working|my job|the working class|quitting my job|hating my boss	work,working class,labor,hustle=.5,boss,jobs,money=.3,hardship=.4,frustration=.3,weekend=.4,daily life=.5
+graduation|school|the future|new chapter|starting over|fresh start|change|new beginnings	new beginnings,change,future,growing up=.8,growth=.8,dreams=.7,hope=.7,youth=.6,time=.5,school,friendship=.5,memories=.5,farewell=.5,freedom=.5,moving on=.5,self-discovery=.6,leaving=.4
+the city|city life|new york|los angeles|california|london|paris	city,new york,los angeles,california,london,paris,city life,nightlife=.5,neighborhood=.4,chicago,miami
+music|singing|rock and roll|the guitar|the radio	music,singing,rock and roll,performing,guitar,radio,rap skill=.4,dancing=.3,fandom
+horror|monsters|ghosts|vampires|witches|the devil|halloween|murder|zombies|spooky things	horror,monsters,ghosts,vampires,witches,devil,murder=.8,death=.5,darkness=.6,madness=.6,supernatural,demons,evil,fear=.5,magic=.5,haunting,apocalypse=.5,danger=.4
+fantasy|magic|fairytales|dragons|myths|wizards	fantasy,magic,mythology,myth,fairytale,wonder=.6,imagination=.8,legend,adventure=.5
+fighting|battle|winning a fight|war cry|being a champion|sports|victory	fighting,victory,battle,determination=.9,courage=.8,strength=.8,power=.8,resilience=.7,rivalry=.6,perseverance=.7,competition,sports,survival=.6,confrontation=.6,winning,war=.3,ambition=.4,self-belief=.6,heroism,toughness=.7,basketball,football,soccer,risk=.3
+celebration|birthdays|celebrating|good times|living it up	celebration,birthday,partying=.8,joy=.8,fun=.8,living in the moment=.7,dancing=.6,togetherness=.6,success=.4,gratitude=.4,happiness=.7,good times,friendship=.4,new year,excitement=.6
+sleep|dreaming|dreams|lullabies	sleep,dreams,lullaby,comfort=.8,night=.5,peace=.6,protection=.5,childhood=.3,moon=.4,stars=.4
+long distance|missing someone|missing you|being apart|waiting for someone	distance,missing someone,longing=.8,waiting,absence,reunion=.8,separation=.7,devotion=.5,loneliness=.4,travel=.2
+unrequited love|loving someone who doesn't love me back|pining|wanting someone i can't have|being friendzoned	unrequited love,secret love,longing=.8,rejection=.8,forbidden love=.7,pining,jealousy=.5,crush=.7,desire=.4,yearning
+regret|apologizing|saying sorry|forgiveness|mistakes|guilt	regret,apology,forgiveness,guilt,reconciliation=.8,mistakes,redemption=.6,second chances
+time|getting old|aging|time passing|life passing by|mortality	time,aging,mortality,growing up=.7,memories=.6,life=.7,change=.6,nostalgia=.6,legacy=.4
+life|the meaning of life|where my life is going|finding myself|self discovery|purpose|existential stuff	life,reflection,self-discovery,identity,growth=.9,searching=.9,change=.8,purpose,uncertainty=.7,time=.6,existence,wisdom,dreams=.5,struggle=.5,resilience=.4,gratitude=.3,society=.4,philosophy,meaning,living life,living fully,self-reflection,truth=.5,awakening=.6,fate=.4,destiny=.4,belief=.4,contentment=.4
+rapping|lyrical skill|being the best|talking trash|bragging|haters	rap skill,lyrical skill,rhyming,bravado,swagger,rivals,rivalry,haters,ambition=.5,confidence=.6,bragging,power=.4
+animals|dogs|cats|pets|my dog	dogs,dog,cats,animals,pets,friendship=.3,loyalty=.3
+food|cooking|coffee|candy|sweets|pizza|eating	food,cooking,coffee,candy,sweets,sugar,eating,summer=.1
+joy|happiness|being happy|good vibes|feeling good	joy,happiness,fun,optimism,celebration=.7,dancing=.5,gratitude=.5,living in the moment=.7,love=.3,freedom=.3,sunshine=.6,positivity,contentment,living life,living fully,excitement,paradise=.5
+toxic love|toxic relationships|obsession|bad relationships|jealousy	toxic love,toxic relationship,obsession,manipulation,jealousy=.9,control,abuse=.8,temptation=.6,addiction=.5,relationship trouble=.7,dependence
+escape|getting away|running away from it all|escapism|daydreaming	escape,escapism,freedom=.8,travel=.6,fantasy=.5,dreams=.6,leaving=.6,vacation=.6,living in the moment=.5,wandering=.5
+community|festivals|togetherness|one love|coming together	togetherness,unity,celebration=.7,joy=.6,friendship=.6,peace=.5,music=.6,brotherhood,community,gratitude=.4
+drugs|addiction|sobriety|rehab|getting clean	drugs,addiction,recovery,sobriety,self-destruction=.7,struggle=.4,temptation=.4,intoxication=.6,marijuana=.5
+technology|the internet|robots|the future of humanity|computers|social media	technology,internet,robots,social media,future=.4,isolation=.3,alienation=.4,machines,computers

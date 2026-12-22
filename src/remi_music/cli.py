@@ -11,13 +11,17 @@ from .config import Settings, load_settings
 from .deezer import Deezer
 from .embed import make_embedder
 from .history import TasteProfile, build_from_spotify, merge_streaming_export
-from .intent import HeuristicIntentParser, LLMIntentParser, spotify_seeds
+from .intent import HeuristicIntentParser, LLMIntentParser
+from .match import load_matcher
 from .models import Candidate
 from .recommender import make_recommender
 from .spotify import SpotifyAuth, SpotifyClient, TokenStore
 from .spotify.usage import SpotifyUsage
 from .sync import quick_sync
+from .web.engine import Ranking
+from .web.language import understand
 from .web.library import Library, account_path, exact_key, local_index, same_profile
+from .web.services import SharedEncoder
 
 app = typer.Typer(help="Remi: recommendations and prompt-to-playlist.", no_args_is_help=True)
 console = Console()
@@ -126,18 +130,22 @@ def playlist(
         LLMIntentParser(s.llm_api_key, s.llm_base_url, s.llm_model)
         if s.llm_api_key and s.llm_model else HeuristicIntentParser(catalog.artist_exists)
     )
+    # Naming an engine asks for its live lookups instead of the bundled song facts.
+    ranking = Ranking(s.home, load_matcher if engine == "auto" else None)
     with console.status("Understanding your prompt..."):
         taste_profile = _taste(s)
-        client = _spotify(s, cache) if s.spotify_client_id and s.token_path.exists() else None
-        intent, seeds = spotify_seeds(parser, prompt, taste_profile.artist_weights, client)
+        intent, seeds = understand(prompt, ranking.matcher(), catalog, parser, taste_profile)
     if length:
         intent.length = length
     console.print(f"[dim]Seeds: {intent.seed_artists or '-'} | moods: {intent.moods or '-'} | "
                   f"genres: {intent.genres or '-'} | energy: {intent.energy or '-'} | "
                   f"{intent.length} songs[/dim]")
-    rec = _recommender(s, catalog, taste_profile, engine)
-    with console.status("Finding and ranking songs (first run is slower while caches fill)..."):
-        tracks = rec.playlist(intent, tuple(seeds))
+    with console.status("Finding and ranking songs..."):
+        if engine == "auto":
+            tracks = ranking.playlist(catalog, SharedEncoder(s.embedding_model), taste_profile, intent,
+                                      tuple(seeds))
+        else:
+            tracks = _recommender(s, catalog, taste_profile, engine).playlist(intent, tuple(seeds))
     _show(tracks, explain)
     if save:
         _save(s, cache, intent.title or prompt[:60], f"Remi: {prompt}", tracks, public)
@@ -223,10 +231,13 @@ def _save(s: Settings, cache: Cache, name: str, desc: str, tracks: list[Candidat
         profile = TasteProfile.load(s.history_path) if s.history_path.exists() else TasteProfile()
         local = local_index(profile, "spotify:" + account, library)
     with console.status("Matching songs on Spotify..."):
-        for c in tracks:
-            uri = (c.track.spotify_uri or local.get(exact_key(c.track.name, c.track.artist))
-                   or sp.find_track(c.track.name, c.track.artist))
-            (uris.append(uri) if uri else missing.append(f"{c.track.name} - {c.track.artist}"))
+        songs = [(c.track.name, c.track.artist) for c in tracks]
+        known = [c.track.spotify_uri or local.get(exact_key(*song))
+                 for c, song in zip(tracks, songs, strict=True)]
+        found = sp.find_tracks([song for song, uri in zip(songs, known, strict=True) if not uri])
+        for (title, artist), uri in zip(songs, known, strict=True):
+            uri = uri or next(found)
+            (uris.append(uri) if uri else missing.append(f"{title} - {artist}"))
     if not uris:
         console.print("[red]Couldn't match any songs on Spotify.[/red]")
         raise typer.Exit(1)
@@ -285,18 +296,19 @@ def train(
 
     from .als import save_als, train_als
     from .item2vec import train_item2vec
-    from .itemmodel import models_dir
+    from .itemmodel import BLEND, models_dir
 
     s = load_settings()
     corpus = _playlists(s)
     root = models_dir(s.home)
-    # Multi-anchor exponent tuned by `remi eval`, if it has been run.
-    tuned = json.loads((root / "eval.json").read_text()).get("anchor_p", {}) if (
-        root / "eval.json").exists() else {}
+    # Settings tuned by `remi eval`, if it has been run.
+    report = json.loads((root / "eval.json").read_text()) if (root / "eval.json").exists() else {}
+    tuned = report.get("anchor_p", {})
     if engine in ("all", "als"):
         with console.status("Training ALS..."):
             m = train_als(corpus, log=console.log)
         m.item_model.info["anchor_p"] = tuned.get("als", 3.0)
+        m.item_model.info["blend"] = report.get("blend", BLEND)
         save_als(m, root / "als")
         console.print(f"[green]ALS[/green]: {len(m.item_model)} songs -> {root / 'als'}")
     if engine in ("all", "item2vec"):

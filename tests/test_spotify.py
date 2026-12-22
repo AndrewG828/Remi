@@ -52,10 +52,11 @@ def test_find_track_matches_artist_and_title():
         ]}})
 
     sp = _client(handler)
+    assert sp.cover_art("Marvin's Room", "Drake") is None and not calls  # a picture isn't worth a request
+    assert sp.find_track("Marvin's Room", "Drake") == "spotify:track:right"
+    assert sp.find_track("Marvin's Room", "Drake") == "spotify:track:right"
     assert sp.cover_art("Marvin's Room", "Drake") == "https://img.test/right"
-    assert sp.find_track("Marvin's Room", "Drake") == "spotify:track:right"
-    assert sp.find_track("Marvin's Room", "Drake") == "spotify:track:right"
-    assert len(calls) == 1  # second lookup cached
+    assert len(calls) == 1  # later lookups are remembered
 
 
 def test_no_art_for_loose_prefix_match():

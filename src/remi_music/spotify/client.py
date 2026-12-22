@@ -8,7 +8,7 @@ Search is capped at limit=10; playlists use /me/playlists and /playlists/{id}/it
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from email.utils import parsedate_to_datetime
 from math import ceil
 from typing import Any
@@ -16,7 +16,8 @@ from typing import Any
 import httpx
 
 from ..cache import Cache
-from ..models import Track, norm
+from ..models import Track
+from .matching import SAME, Memory, Recording, best, recording
 from .usage import SpotifyRateLimit, SpotifyUsage
 
 API = "https://api.spotify.com/v1"
@@ -32,6 +33,7 @@ class SpotifyClient:
     ):
         self._token = token_provider
         self.cache = cache or Cache()
+        self.memory = Memory(self.cache)
         self.usage = usage or SpotifyUsage()
         self._standalone = usage is None
         self.automatic = False
@@ -162,54 +164,64 @@ class SpotifyClient:
         key = f"sp:artist-tracks:v2:{name}"
         rows = self.cache.get(key)
         if rows is None:
-            data = self._request("GET", "/search", params={
-                "q": f'artist:"{artist}"', "type": "track", "limit": 10,
-            })
-            rows = []
-            for item in (data.get("tracks") or {}).get("items", []):
-                if not item or not item.get("artists") or not item.get("uri"):
-                    continue
-                primary = item["artists"][0]["name"]
-                if primary.casefold() == name:
-                    rows.append(dict(name=item["name"], artist=primary, spotify_uri=item["uri"],
-                                     image_url=_cover(item)))
+            rows = [dict(name=r.name, artist=r.artists[0], spotify_uri=r.uri, image_url=r.cover)
+                    for r in self._search(f'artist:"{artist}"') if r.artists[0].casefold() == name]
             self.cache.set(key, rows)
         return [Track(**row) for row in rows]
 
+    def _search(self, query: str, offset: int = 0) -> list[Recording]:
+        """One request. Everything it returns is remembered, not just the song it was for."""
+        params: dict[str, Any] = {"q": query, "type": "track", "limit": 10}
+        data = self._request("GET", "/search", params={**params, "offset": offset} if offset else params)
+        items = ((data or {}).get("tracks") or {}).get("items") or []
+        rows = [r for item in items if item and (r := recording(item))]
+        self.memory.learn(rows)
+        return rows
+
     def find_track(self, name: str, artist: str) -> str | None:
-        """Resolve a Spotify URI, allowing a loose title match for playlist saves."""
-        return self._lookup(name, artist).get("uri")
+        """Resolve a Spotify URI. Another take of the song is used only when the one asked for isn't there."""
+        return next(self.find_tracks([(name, artist)]))
+
+    def find_tracks(self, songs: Sequence[tuple[str, str]]) -> Iterator[str | None]:
+        """URIs for (title, artist) pairs, in order and in as few searches as possible.
+
+        Each answer is stored before the next request, so a run stopped by a rate limit picks up
+        where it left off.
+        """
+        tried: set[str] = set()
+        for k, (name, artist) in enumerate(songs):
+            known, row = self.memory.recall(name, artist)
+            if not known and artist.casefold() not in tried:
+                tried.add(artist.casefold())
+                self._search_artist(artist, [n for n, a in songs[k:] if a.casefold() == artist.casefold()])
+                known, row = self.memory.recall(name, artist)
+            if not known:
+                title, by = (x.replace('"', " ") for x in (name, artist))
+                self._search(f'track:"{title}" artist:"{by}"')
+                row = self.memory.settle(name, artist)
+            yield row.uri if row else None
+
+    def _search_artist(self, artist: str, names: list[str]) -> None:
+        """Look for several songs by one artist at once, for as long as that beats asking one by one."""
+        def missing() -> int:
+            return sum(not self.memory.recall(n, artist)[0] for n in dict.fromkeys(names))
+
+        left = missing()
+        for page in range(3):
+            if left < 3 or '"' in artist or len(self._search(f'artist:"{artist}"', 10 * page)) < 10:
+                return
+            before, left = left, missing()
+            if before - left < 2:
+                return
+
+    def searches_needed(self, songs: Iterable[tuple[str, str]]) -> int:
+        """Roughly how many requests `find_tracks` would make. Asks nothing itself."""
+        return sum(not self.memory.recall(name, artist)[0] for name, artist in dict.fromkeys(songs))
 
     def cover_art(self, name: str, artist: str) -> str | None:
-        """Only use artwork from a matching title and artist."""
-        return self._lookup(name, artist).get("cover")
-
-    def _lookup(self, name: str, artist: str) -> dict:
-        key = f"sp:lookup:v2:{artist.casefold()}::{name.casefold()}"
-        cached = self.cache.get(key)
-        if cached is not None:
-            return cached
-        q = f'track:"{name}" artist:"{artist}"'
-        data = self._request("GET", "/search", params={"q": q, "type": "track", "limit": 10})
-        result = {}
-        want_artist, want_name = norm(artist), norm(name)
-        items = [t for t in (data.get("tracks") or {}).get("items", []) if t and t.get("uri")]
-        if not want_artist or not want_name:
-            items = [t for t in items if t["name"].casefold() == name.casefold()
-                     and any(a["name"].casefold() == artist.casefold() for a in t.get("artists", []))]
-        for t in items:
-            artists = [norm(a["name"]) for a in t.get("artists", [])]
-            if want_artist in artists and norm(t["name"]) == want_name:
-                result = {"uri": t["uri"], "cover": _cover(t)}
-                break
-        if not result:
-            for t in items:  # looser: right artist, name starts the same
-                artists = [norm(a["name"]) for a in t.get("artists", [])]
-                if want_artist in artists and norm(t["name"]).startswith(want_name[:12]):
-                    result = {"uri": t["uri"]}
-                    break
-        self.cache.set(key, result)
-        return result
+        """Artwork of this exact song from an earlier search. A picture is never worth a request."""
+        row, grade = best(self.memory.by(artist), name, artist)
+        return row.cover if row and grade <= SAME else None
 
     # ---- playlists -------------------------------------------------------
     def create_playlist(self, name: str, description: str = "", public: bool = False) -> dict:

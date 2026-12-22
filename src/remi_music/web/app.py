@@ -17,10 +17,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..config import load_settings
-from ..intent import HeuristicIntentParser, LLMIntentParser, spotify_seeds
 from ..models import Candidate, Intent, Track, norm
 from ..spotify.usage import SpotifyUsage
-from . import engine, eval_ranker, language, prompt_match, scenes, search
+from . import engine, eval_ranker, language, prompt_match, search
 from .evaluations import Evaluations, Replay, Vote
 from .feedback import Feedback, register_feedback
 from .jobs import Job, JobManager
@@ -138,7 +137,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
     home = services.library_home or load_settings().home
     playlists = PlaylistStore(home)
     evaluations = Evaluations(home)
-    ranking = engine.Ranking(home)
+    ranking = engine.Ranking(home, getattr(services, "matcher", None))
     app.state.ranking = ranking
     login_state: dict[str, Any] = {"status": "idle", "error": None, "url": None}
     app.state.services, app.state.jobs = services, jobs
@@ -252,7 +251,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
         if hit:
             t.image_url = t.image_url or hit.image_url
             t.deezer_id = t.deezer_id or hit.deezer_id
-        if not t.image_url and services.logged_in() and not usage.summary()["retry_at"]:
+        if not t.image_url and services.logged_in():
             try:
                 t.image_url = services.spotify().cover_art(t.name, t.artist)
             except Exception:  # An unavailable cover should never fail a playlist.
@@ -419,29 +418,14 @@ def create_app(services: Services, jobs: JobManager | None = None,
             cached = parsed.get(key)
             if cached and time.monotonic() - cached[0] < 300:
                 return deepcopy(cached[1])
-        ready = services.auth and services.logged_in() and not usage.summary()["retry_at"]
-        client = services.spotify() if ready else None
-        def parse(text):
-            try:
-                return spotify_seeds(services.parser, text, taste.artist_weights, client)
-            except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError):
-                if not isinstance(services.parser, LLMIntentParser):
-                    raise
-                fallback = HeuristicIntentParser(services.catalog.artist_exists)
-                return spotify_seeds(fallback, text, taste.artist_weights, client)
 
-        i, tracks = language.interpret(prompt, services.catalog, parse)
-        scenes.enrich(i)
-        if not prompt_match.has_direction(i):
-            i.reference_tracks = prompt_match.recover(i, services.catalog)
-        result = i, tracks
-        if not prompt_match.has_direction(i):
-            return result
-        with parse_lock:
-            if len(parsed) >= 16:
-                parsed.pop(next(iter(parsed)))
-            parsed[key] = (time.monotonic(), deepcopy(result))
-        return result
+        i, tracks = language.understand(prompt, ranking.matcher(), services.catalog, services.parser, taste)
+        if prompt_match.has_direction(i):
+            with parse_lock:
+                if len(parsed) >= 16:
+                    parsed.pop(next(iter(parsed)))
+                parsed[key] = (time.monotonic(), deepcopy((i, tracks)))
+        return i, tracks
 
     def parse_prompt(body, taste):
         names = body.starter_artists
@@ -553,7 +537,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
             slots = remaining_slots(i, picks, taste, lib)
             cands = ranking.playlist(cat, services.embedder, taste, slots, tuple(tracks),
                                     lib.contains if lib else None, pool_key=owner, pinned=picks,
-                                    less_keys=feedback.keys(owner))
+                                    less_keys=feedback.keys(owner), library=lib.tracks if lib else ())
             cands = [Candidate(t, sources={"search"}) for t in picks] + cands
             if not cands:
                 job.meta["needs_match"] = True
@@ -616,7 +600,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
                 cands = ranking.playlist(cat, services.embedder, taste, i, tuple(seeds),
                                         lib.contains if lib else None, pool_key=owner,
                                         pinned=tuple(pinned), exclude_keys=old,
-                                        less_keys=feedback.keys(owner))
+                                        less_keys=feedback.keys(owner), library=lib.tracks if lib else ())
             else:
                 i = Intent(length=len(old), discovery=0.9)
                 cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
@@ -667,7 +651,16 @@ def create_app(services: Services, jobs: JobManager | None = None,
                 raise RuntimeError("Spotify account changed. Reload before saving.")
             job.update(0.95, "Creating the playlist")
             pl = sp.create_playlist(body.name, body.description, body.public)
-            snapshot = sp.add_items(pl["id"], uris)
+            try:
+                snapshot = sp.add_items(pl["id"], uris)
+            except (httpx.HTTPError, RuntimeError) as e:
+                # Keep hold of the playlist that now exists, so a retry fills it instead of making another.
+                if not (body.id and pl.get("snapshot_id")):
+                    raise
+                playlists.set_link(owner, body.id, pl["id"], pl["external_urls"]["spotify"],
+                                   pl["snapshot_id"])
+                raise RuntimeError(f"The playlist is on Spotify but its songs aren't yet. {e} "
+                                   "Then use Update Spotify to add them.") from e
             if body.id and snapshot:
                 playlists.set_link(owner, body.id, pl["id"], pl["external_urls"]["spotify"], snapshot)
             return {"url": pl["external_urls"]["spotify"], "id": pl["id"], "saved": len(uris),

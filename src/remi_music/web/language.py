@@ -1,13 +1,26 @@
-"""Resolve typed song references without treating title words as playlist instructions."""
+"""Turn a prompt into an intent: from the bundled song facts when they cover it, else from the catalog."""
 
 import re
 from collections.abc import Callable
 
 import httpx
 
-from ..intent import ACTIVITY, CONTEXT, MAX_LOOKUPS, NEGATION, QUOTED, normalize_request
+from ..history import TasteProfile
+from ..intent import (
+    ACTIVITY,
+    CONTEXT,
+    MAX_LOOKUPS,
+    NEGATION,
+    QUOTED,
+    HeuristicIntentParser,
+    LLMIntentParser,
+    normalize_request,
+    spotify_seeds,
+)
+from ..match import Matcher
 from ..models import Intent, Track
 from ..recommender import RecommenderConfig
+from . import prompt_match, scenes
 from .search import fold
 
 _MAX_REFERENCES = 5
@@ -99,6 +112,44 @@ def _resolve_pair(intent: Intent, catalog, excluded: set[str]) -> None:
     except (httpx.HTTPError, RuntimeError, ValueError):
         return
     intent.seed_artists = pair
+
+
+def read(prompt: str, matcher: Matcher, catalog, taste: TasteProfile) -> Intent | None:
+    """Understand a prompt locally. Names nobody has heard of get at most three catalog lookups."""
+    mine = {fold(name): name for name in taste.artist_weights}
+
+    def find_artist(name: str) -> str | None:
+        if known := mine.get(fold(name)):
+            return known
+        try:
+            return catalog.artist_exists(name) if hasattr(catalog, "artist_exists") else None
+        except (httpx.HTTPError, RuntimeError, ValueError, KeyError, TypeError):
+            return None  # the rest of the request still counts
+
+    intent = matcher.read(prompt, find_artist)
+    return intent if intent.seed_artists or intent.reference_tracks or intent.facets else None
+
+
+def understand(prompt: str, matcher: Matcher | None, catalog, parser,
+               taste: TasteProfile) -> tuple[Intent, list[Track]]:
+    """What a prompt asks for, and any songs found on the way. Never asks Spotify: its requests are scarce."""
+    if matcher and (intent := read(prompt, matcher, catalog, taste)):
+        return intent, []
+
+    def parse(text: str) -> tuple[Intent, list[Track]]:
+        try:
+            return spotify_seeds(parser, text, taste.artist_weights, None)
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+            if not isinstance(parser, LLMIntentParser):
+                raise
+            simple = HeuristicIntentParser(catalog.artist_exists)
+            return spotify_seeds(simple, text, taste.artist_weights, None)
+
+    intent, tracks = interpret(prompt, catalog, parse)
+    scenes.enrich(intent)
+    if not prompt_match.has_direction(intent):
+        intent.reference_tracks = prompt_match.recover(intent, catalog)
+    return intent, tracks
 
 
 def interpret(

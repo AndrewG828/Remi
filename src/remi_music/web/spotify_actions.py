@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from ..spotify import SpotifyClient
+from ..spotify.usage import SpotifyRateLimit
 from .jobs import Job, JobManager
 from .library import exact_key
 from .playlists import PlaylistStore
@@ -33,11 +34,18 @@ class UpdateIn(PlayIn):
     expected_snapshot: str | None = Field(default=None, min_length=1)
 
 
+def _unmatched(tracks: list[SaveTrack], local: dict) -> dict[tuple[str, str], tuple[str, str]]:
+    """Songs only a Spotify search can place, once each."""
+    return {exact_key(t.name, t.artist): (t.name, t.artist) for t in tracks
+            if not (t.spotify_uri or local.get(exact_key(t.name, t.artist)))}
+
+
 def _resolve(sp: SpotifyClient, job: Job, tracks: list[SaveTrack], local: dict) -> tuple[
     list[tuple[str, str]], list[str]
 ]:
     matches, missing = [], []
-    resolved = {}
+    wanted = _unmatched(tracks, local)
+    answers, resolved = sp.find_tracks(list(wanted.values())), {}
     for i, track in enumerate(tracks):
         job.update(0.85 * i / len(tracks), f"Matching {track.name} on Spotify")
         label = f"{track.name} - {track.artist}"
@@ -45,7 +53,11 @@ def _resolve(sp: SpotifyClient, job: Job, tracks: list[SaveTrack], local: dict) 
         uri = track.spotify_uri or local.get(key)
         if not uri:
             if key not in resolved:
-                resolved[key] = sp.find_track(track.name, track.artist)
+                try:
+                    resolved[key] = next(answers)
+                except SpotifyRateLimit as e:
+                    raise RuntimeError(f"{e} {i} of {len(tracks)} songs are matched, "
+                                       "and the next try picks up from there.") from e
             uri = resolved[key]
         if uri and re.fullmatch(r"spotify:track:[A-Za-z0-9]+", uri):
             matches.append((uri, label))
@@ -89,6 +101,13 @@ def _preview(sp: SpotifyClient, pid: str, snapshot: str, matches: list[tuple[str
 def register_spotify_actions(app: FastAPI, services: Services, jobs: JobManager,
                              playlists: PlaylistStore, playlist_owner: Callable[[], str],
                              local_matches: Callable[[str], dict]) -> None:
+    @app.post("/api/spotify-plan")
+    def plan(body: PlayIn) -> dict:
+        """What matching these songs would cost, worked out from what is already known."""
+        wanted = _unmatched(body.tracks, local_matches(playlist_owner()))
+        searches = services.spotify().searches_needed(list(wanted.values())) if wanted else 0
+        return {"songs": len(body.tracks), "searches": searches}
+
     @app.post("/api/play")
     def play(body: PlayIn) -> dict:
         owner = playlist_owner()

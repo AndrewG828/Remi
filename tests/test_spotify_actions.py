@@ -27,7 +27,8 @@ URL = "https://open.spotify.com/playlist/p"
 def actions(tmp_path):
     store = PlaylistStore(tmp_path)
     jobs = JobManager()
-    state = SimpleNamespace(owner="spotify:me", auth=None, requests=[], version="one", status=204)
+    state = SimpleNamespace(owner="spotify:me", auth=None, requests=[], version="one", status=204,
+                            add_status=201)
     state.pid = store.write(state.owner, "Mix", "", [], saved=True)["id"]
     store.set_link(state.owner, state.pid, "p", URL, state.version)
 
@@ -42,8 +43,11 @@ def actions(tmp_path):
             assert not req.url.query
             return httpx.Response(state.status)
         if path == "/me/playlists" and req.method == "POST":
-            return httpx.Response(201, json={"id": "p", "external_urls": {"spotify": URL}})
+            return httpx.Response(201, json={"id": "p", "external_urls": {"spotify": URL},
+                                             "snapshot_id": "empty"})
         if path == "/playlists/p/items" and req.method == "POST":
+            if state.add_status != 201:
+                return httpx.Response(state.add_status)
             return httpx.Response(201, json={"snapshot_id": state.version})
         if path == "/playlists/p":
             if req.method == "PUT":
@@ -116,6 +120,30 @@ def test_save_links_once_and_can_update_without_recreating(actions):
     assert [path for method, path, _ in actions.requests if method == "POST"] == [
         "/me/playlists", "/playlists/p/items",
     ]
+
+
+def test_a_half_finished_save_is_completed_not_repeated(actions):
+    local = actions.store.write(actions.owner, "Mix", "", [], saved=True)
+    body = dict(id=local["id"], tracks=[TRACK], name="Mix")
+    actions.add_status, actions.version = 500, "empty"
+    assert "Update Spotify" in actions.run("/api/save", **body).error
+    assert actions.store.get_link(actions.owner, local["id"])["snapshot"] == "empty"
+    assert "Already linked" in actions.run("/api/save", **body).error
+    assert actions.run("/api/spotify-update", **body).result["saved"] == 1
+    assert [path for method, path, _ in actions.requests if method == "POST"].count("/me/playlists") == 1
+
+
+def test_plan_counts_searches_without_making_any(actions):
+    def plan(*tracks):
+        return actions.client.post("/api/spotify-plan", json={"tracks": tracks}).json()
+
+    assert plan(TRACK, SONG, MISS, MISS) == {"songs": 4, "searches": 2}
+    assert not actions.requests
+    actions.run(tracks=[TRACK, SONG, MISS])
+    before = len(actions.requests)
+    assert plan(TRACK, SONG, MISS) == {"songs": 3, "searches": 0}
+    assert len(actions.requests) == before
+    assert actions.client.post("/api/spotify-plan", json={"tracks": []}).status_code == 422
 
 
 def test_update_rechecks_confirmation_and_saves_result_snapshot(actions):

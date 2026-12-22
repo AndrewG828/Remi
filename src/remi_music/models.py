@@ -55,6 +55,47 @@ class Track:
 
 
 @dataclass
+class Ask:
+    """One sound in a request. "80s synthpop and modern indie" is two, each with its own years."""
+
+    genres: list[str]
+    era: tuple[int, int] | None = None
+    style: str = ""  # an entry in resources/schools.tsv, when particular artists define the sound
+
+
+@dataclass
+class Facets:
+    """Details of a request in the words of `vocab.py`. Empty means the request didn't say."""
+
+    genres: list[str] = field(default_factory=list)
+    asks: list[Ask] = field(default_factory=list)  # the same genres, one entry per sound named
+    cues: dict[str, float] = field(default_factory=dict)  # mood or scene -> weight
+    energy: tuple[float, float] | None = None  # 1-9
+    era: tuple[int, int] | None = None
+    languages: list[str] = field(default_factory=list)
+    vocals: str | None = None  # "i" (instrumental), "f" or "m"
+    acoustic: bool = False
+    clean: bool = False
+    popularity: int = 0  # 1 = hits, -1 = deep cuts
+    arc: str | None = None  # "build" or "fade"
+    minutes: int | None = None  # playing time of the whole mix
+    seconds: tuple[int, int] | None = None  # length of each song
+    topics: dict[str, float] = field(default_factory=dict)  # what the songs should be about -> weight
+    about: list[str] = field(default_factory=list)  # subjects asked for that aren't a topic
+    avoid_genres: list[str] = field(default_factory=list)
+    avoid_cues: list[str] = field(default_factory=list)
+    avoid_topics: list[str] = field(default_factory=list)
+    avoid_about: list[str] = field(default_factory=list)
+    avoid_languages: list[str] = field(default_factory=list)
+    words: list[str] = field(default_factory=list)  # content words nothing else explained
+    like: list[str] = field(default_factory=list)  # artists to sound like, rather than play
+    shift: tuple[float, float, float] | None = None  # "but slower": energy, positivity, danceability
+
+    def __bool__(self) -> bool:
+        return self != Facets(words=self.words, like=self.like)
+
+
+@dataclass
 class Intent:
     """Structured version of a natural-language playlist request."""
 
@@ -68,6 +109,7 @@ class Intent:
     title: str = ""
     raw_prompt: str = ""
     reference_tracks: list[Track] = field(default_factory=list)
+    facets: Facets = field(default_factory=Facets)
 
     def vibe_text(self) -> str:
         """Text describing the vibe, embedded and compared with track tag profiles."""

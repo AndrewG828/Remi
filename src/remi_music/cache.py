@@ -20,13 +20,14 @@ class Cache:
             "CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, ts REAL NOT NULL)"
         )
 
-    def get(self, key: str) -> Any | None:
+    def get(self, key: str, ttl: float | None = None) -> Any | None:
+        """The stored value, unless it's older than `ttl` seconds (the cache's own limit by default)."""
         with self._lock:
             row = self._db.execute("SELECT v, ts FROM kv WHERE k = ?", (key,)).fetchone()
         if row is None:
             return None
         value, ts = row
-        if time.time() - ts > self.ttl:
+        if time.time() - ts > (self.ttl if ttl is None else ttl):
             return None
         return json.loads(value)
 
