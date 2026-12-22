@@ -118,6 +118,50 @@ def _run(env, path, body):
     return job["result"]
 
 
+def test_auto_sync_due_once_across_tabs_and_manual_still_available(env, monkeypatch):
+    import time
+
+    client, jobs, sp, _ = env
+    services = client.app.state.services
+    now = time.time()
+    services.history_mtime = lambda: now - 21540
+    monkeypatch.setattr(sp, "me", lambda: pytest.fail("unexpected account request"))
+    assert 59 < client.post("/api/sync/auto").json()["wait"] <= 60
+    services._me = {"id": "andrew"}
+    services.history_mtime = lambda: now - 21600
+    job = client.post("/api/sync/auto").json()["job_id"]
+    assert jobs.wait(job).result["mode"] == "quick"
+    assert client.post("/api/sync/auto").json()["wait"] > 21590
+    assert _run(env, "/api/sync", {"mode": "quick"})["mode"] == "quick"
+
+
+def test_auto_sync_never_bootstraps_or_crosses_accounts(env):
+    client, _, _, store = env
+    services = client.app.state.services
+    services.history_mtime = lambda: 1
+    store["taste"].spotify_owner = "spotify:other"
+    assert "job_id" not in client.post("/api/sync/auto").json()
+    store["taste"] = TasteProfile()
+    assert "job_id" not in client.post("/api/sync/auto").json()
+    services.logged_in = lambda: False
+    assert "job_id" not in client.post("/api/sync/auto").json()
+
+
+def test_auto_sync_respects_cooldown_before_account_lookup(env, monkeypatch):
+    import time
+
+    from themusic.spotify.usage import SpotifyUsage
+
+    client, jobs, sp, _ = env
+    services = client.app.state.services
+    services.history_mtime = lambda: 1
+    services.usage = SpotifyUsage()
+    services.usage.block_until(time.time() + 3600, "quota")
+    monkeypatch.setattr(sp, "me", lambda: pytest.fail("unexpected account request"))
+    guarded = TestClient(create_app(services, jobs, static_dir=None))
+    assert 3590 < guarded.post("/api/sync/auto").json()["wait"] <= 3600
+
+
 def test_status_reports_engine_user_and_profile(env):
     s = env[0].get("/api/status").json()
     assert s["engine"] == "heuristic"

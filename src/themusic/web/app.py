@@ -430,10 +430,36 @@ def create_app(services: Services, jobs: JobManager | None = None,
 
         return {"job_id": jobs.submit("refresh", run).id}
 
+    auto_lock = threading.Lock()
+    next_attempt: dict[str, float] = {}
+    interval = 6 * 3600
+
+    @app.post("/api/sync/auto")
+    def auto_sync() -> dict:
+        # Tabs share this gate. Check local state before even looking up the account.
+        with auto_lock:
+            now = time.time()
+            synced = services.history_mtime()
+            if not synced or not services.logged_in():
+                return {"wait": interval}
+            due = max(synced + interval, usage.summary()["retry_at"] or 0)
+            if due > now:
+                return {"wait": due - now}
+            owner = playlist_owner()
+            if next_attempt.get(owner, 0) > now:
+                return {"wait": next_attempt[owner] - now}
+            profile = services.taste()
+            if not profile.tracks or not same_profile(profile, owner, library()):
+                return {"wait": interval}
+            # Also bound failed attempts, without blocking an explicit manual sync.
+            next_attempt[owner] = now + interval
+            return {"wait": interval, **submit_sync(owner, "quick", automatic=True)}
+
     @app.post("/api/sync")
     def sync(body: SyncIn | None = None) -> dict:
-        owner = playlist_owner()
-        requested = body.mode if body else "quick"
+        return submit_sync(playlist_owner(), body.mode if body else "quick")
+
+    def submit_sync(owner: str, requested: str, automatic: bool = False) -> dict:
 
         def full_sync(sp, job):
             def stage(start: float, span: float, label: str):
@@ -466,6 +492,8 @@ def create_app(services: Services, jobs: JobManager | None = None,
             previous = services.taste()
             mode = requested
             if not previous.tracks or not same_profile(previous, owner, library()):
+                if automatic:
+                    raise RuntimeError("Profile changed. Run a manual sync for this account.")
                 mode = "full"
             if mode == "quick":
                 profile = quick_sync(sp, previous, job.update)

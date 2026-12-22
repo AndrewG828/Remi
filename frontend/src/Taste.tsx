@@ -90,7 +90,7 @@ export function Taste({
       <div className="taste-sync">
         {status?.logged_in && <p>{firstSync
           ? "Start with a Full sync to build your taste profile. Quick sync will be available afterward."
-          : "Quick sync checks your last 50 plays and new saves. Full sync also updates rankings and reflects removals in your profile. Neither changes your Spotify library."}</p>}
+          : "Quick sync checks your last 50 plays and new saves every 6 hours while the app is open, or when you return if overdue. Full sync also updates rankings and reflects removals."}</p>}
         <SpotifyUsage {...spotify} />
       </div>
       {status?.user && <Library key={status.user.id} />}

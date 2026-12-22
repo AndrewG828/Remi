@@ -118,6 +118,46 @@ export function App() {
     } catch { /* Storage is optional. */ }
   }, [syncSpotify]);
 
+  useEffect(() => {
+    const synced = status?.profile.synced_at;
+    if (!synced || !status?.user?.id || !status.logged_in || loggingIn || cooldown ||
+        !spotify.usage || sync) return;
+    const interval = 6 * 3600 * 1000;
+    let due = synced * 1000 + interval;
+    let stopped = false;
+    let pending = false;
+    let timer: number;
+    function schedule() {
+      window.clearTimeout(timer);
+      if (stopped || pending) return;
+      timer = window.setTimeout(check, Math.max(0, due - Date.now()));
+    }
+    async function check() {
+      if (stopped || syncing.current || pending) return;
+      pending = true;
+      try {
+        const result = await api.post<{ wait: number; job_id?: string }>("/api/sync/auto", {});
+        due = Date.now() + Math.max(1000, result.wait * 1000);
+        if (result.job_id && !syncing.current) await syncSpotify("quick", result.job_id);
+        else if (!stopped) void refreshUsage();
+      } catch {
+        // A sleeping laptop or offline server should not cause a retry loop.
+        due = Date.now() + interval;
+        if (!stopped) void refreshUsage();
+      } finally {
+        pending = false;
+        schedule();
+      }
+    }
+    schedule();
+    window.addEventListener("focus", schedule);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", schedule);
+    };
+  }, [status, loggingIn, cooldown, !!spotify.usage, sync, syncSpotify, refreshUsage]);
+
   async function login() {
     if (loggingIn || cooldown || syncing.current) return;
     setLoginError(null);

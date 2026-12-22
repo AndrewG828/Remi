@@ -316,7 +316,13 @@ before confirming. The app rechecks the version just before replacing tracks, bu
 Spotify does not support an atomic version check on replacement. Playlists exported
 before linking was introduced are not retroactively paired.
 
-**Your taste** defaults to Quick sync. It checks the latest 50 plays and reads new saves
+**Your taste** defaults to Quick sync. With a verified profile, the browser starts a
+quick sync six hours after the last successful sync, or on reopening if overdue.
+Tabs share a server-side guard. Cooldowns take priority; automatic checks never
+initiate a full rebuild. Manual sync remains available between checks outside cooldowns.
+Closing all tabs stops the timer. More than 50 plays between checks can leave gaps.
+
+Quick sync checks the latest 50 plays and reads new saves
 until it reaches a known save. With a cached account and one page of saves, that's two
 Spotify requests. An older profile's first quick sync establishes a baseline from one
 page of saves. Use Full sync to catch older changes, reconcile removals and refresh top
