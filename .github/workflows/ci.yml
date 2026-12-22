@@ -12,8 +12,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
-      - run: ruff check .
-      - run: pytest -q
+      - run: make backend
+      - name: Verify packaged SQLite schema
+        run: |
+          python -m pip wheel --no-deps --wheel-dir dist .
+          python -m pip install --no-deps --force-reinstall dist/*.whl
+          cd "$RUNNER_TEMP"
+          python -c 'from themusic.spotify.usage import SpotifyUsage; assert SpotifyUsage().summary()["total"] == 0'
   frontend:
     runs-on: ubuntu-latest
     defaults:

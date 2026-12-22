@@ -14,6 +14,21 @@ def _client(usage, handler, provider=lambda: "fake"):
     return SpotifyClient(provider, transport=httpx.MockTransport(handler), usage=usage)
 
 
+def test_schema_reopen_preserves_counts_and_both_deadlines(tmp_path, monkeypatch):
+    monkeypatch.setattr(time, "time", lambda: 1_700_000_000)
+    path = tmp_path / "usage.db"
+    original = SpotifyUsage(path)
+    original.record("GET", "/me")
+    original.block_until(time.time() + 600, "rate")
+    original.pause_auto(900)
+    snapshot = original.summary()
+    reopened = SpotifyUsage(path)
+    assert reopened.summary() == snapshot
+    assert reopened.auto_resume_at() == time.time() + 900
+    with pytest.raises(SpotifyRateLimit), reopened.attempt():
+        pytest.fail("cooldown was lost")
+
+
 @pytest.mark.parametrize("status", [401, 403, 408, 500, 503, None])
 def test_outage_stops_background_before_token_across_restart(tmp_path, status):
     path = tmp_path / "usage.db"

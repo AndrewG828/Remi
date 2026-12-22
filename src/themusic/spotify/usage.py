@@ -8,6 +8,7 @@ import time
 from collections.abc import Iterator
 from contextlib import closing, contextmanager, nullcontext
 from datetime import UTC, datetime
+from importlib.resources import files
 from math import ceil, isfinite
 from pathlib import Path
 
@@ -56,18 +57,8 @@ class SpotifyUsage:
         self._lock = threading.RLock()
         self._db = sqlite3.connect(path or ":memory:", timeout=65, isolation_level=None,
                                    check_same_thread=False)
-        self._db.executescript("""
-            CREATE TABLE IF NOT EXISTS requests (
-                day TEXT NOT NULL, endpoint TEXT NOT NULL, count INTEGER NOT NULL,
-                PRIMARY KEY (day, endpoint)
-            );
-            CREATE TABLE IF NOT EXISTS cooldown (
-                id INTEGER PRIMARY KEY CHECK(id = 1), retry_at REAL NOT NULL, reason TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS auto_pause (
-                id INTEGER PRIMARY KEY CHECK(id = 1), until_ts REAL NOT NULL
-            );
-        """)
+        schema = files(__package__).joinpath("usage_schema.sql")
+        self._db.executescript(schema.read_text(encoding="utf-8"))
 
     def pause_auto(self, seconds: float = 900) -> None:
         """Keep background work off an unhealthy API without locking out manual recovery."""

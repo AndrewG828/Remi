@@ -43,6 +43,22 @@ def test_exclude_artists():
     assert all(norm(c.track.artist) != "the weeknd" for c in _rec().playlist(intent))
 
 
+def test_for_you_keeps_prompt_weights_intact_during_scoring(monkeypatch):
+    taste = TasteProfile()
+    taste.add(Track("Passionfruit", "Drake"), 1.0)
+    rec = _rec(taste)
+    weights = rec.cfg.weights
+    expected = weights.vibe, weights.tag_hit
+    score = rec._score
+
+    def observe(*args, **kwargs):
+        assert (weights.vibe, weights.tag_hit) == expected
+        return score(*args, **kwargs)
+
+    monkeypatch.setattr(rec, "_score", observe)
+    assert rec.recommend(6)
+
+
 def test_recommend_prefers_new_songs_near_taste():
     taste = TasteProfile()
     for t in ["Passionfruit", "Marvins Room", "God's Plan", "Hotline Bling"]:

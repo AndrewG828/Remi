@@ -7,7 +7,7 @@ import time
 from copy import deepcopy
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException, Response
@@ -16,24 +16,18 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from ..config import load_settings
-from ..history import build_from_spotify
 from ..intent import spotify_seeds
 from ..models import Candidate, Intent, Track, norm
-from ..spotify import SpotifyClient
 from ..spotify.usage import SpotifyUsage
-from ..sync import quick_sync
 from . import engine
 from .jobs import Job, JobManager
-from .library import Library, account_path, local_index, same_profile
+from .library import Library, account_path, local_index
 from .playlists import PlaylistStore
 from .services import PreviewCache, ProgressCatalog, Services
 from .spotify_actions import SaveTrack, match_tracks, register_spotify_actions
+from .sync_routes import register_sync_routes
 
 STATIC_DIR = Path(__file__).parent / "static"
-
-
-class SyncIn(BaseModel):
-    mode: Literal["quick", "full"] = "quick"
 
 
 class PromptIn(BaseModel):
@@ -430,93 +424,14 @@ def create_app(services: Services, jobs: JobManager | None = None,
 
         return {"job_id": jobs.submit("refresh", run).id}
 
-    auto_lock = threading.Lock()
-    next_attempt: dict[str, float] = {}
-    interval = 6 * 3600
+    def invalidate_caches() -> None:
+        engine.clear_pools()
+        with parse_lock:
+            parsed.clear()
+        with taste_lock:
+            taste_memo.clear()
 
-    @app.post("/api/sync/auto")
-    def auto_sync() -> dict:
-        # Tabs share this gate. Check local state before even looking up the account.
-        with auto_lock:
-            now = time.time()
-            synced = services.history_mtime()
-            if not synced or not services.logged_in():
-                return {"wait": interval}
-            due = max(synced + interval, usage.summary()["retry_at"] or 0, usage.auto_resume_at())
-            if due > now:
-                return {"wait": due - now}
-            account = services.cached_account()
-            if not account:
-                return {"wait": interval}
-            owner = f"spotify:{account}"
-            if next_attempt.get(owner, 0) > now:
-                return {"wait": next_attempt[owner] - now}
-            profile = services.taste()
-            if not profile.tracks or not same_profile(profile, owner, library()):
-                return {"wait": interval}
-            # Also bound failed attempts, without blocking an explicit manual sync.
-            next_attempt[owner] = now + interval
-            return {"wait": interval, **submit_sync(owner, "quick", automatic=True)}
-
-    @app.post("/api/sync")
-    def sync(body: SyncIn | None = None) -> dict:
-        return submit_sync(playlist_owner(), body.mode if body else "quick")
-
-    def submit_sync(owner: str, requested: str, automatic: bool = False) -> dict:
-
-        def full_sync(sp, job):
-            def stage(start: float, span: float, label: str):
-                job.update(start, label)
-
-                def report(count, total):
-                    progress = start + span * min(1, count / total) if total else start
-                    suffix = f"{count:,} of {total:,}" if total else f"{count:,}"
-                    job.update(progress, f"{label} · {suffix}")
-
-                if isinstance(sp, SpotifyClient):
-                    sp.on_page = report
-
-            ranges = ["short_term", "medium_term", "long_term"]
-            top_tracks, top_artists = {}, {}
-            for n, r in enumerate(ranges):
-                stage(0.02 + 0.16 * n, 0.12, f"Reading top tracks ({r.replace('_', ' ')})")
-                top_tracks[r] = sp.top_tracks(r)
-                stage(0.14 + 0.16 * n, 0.04, f"Reading top artists ({r.replace('_', ' ')})")
-                top_artists[r] = sp.top_artists(r)
-            job.update(0.5, "Reading recent plays")
-            recent = sp.recently_played()
-            stage(0.53, 0.43, "Reading saved tracks")
-            saved = sp.saved_tracks()
-            job.update(0.97, "Updating your taste")
-            return build_from_spotify(top_tracks, top_artists, recent, saved)
-
-        def run(job: Job) -> dict:
-            sp = services.spotify()
-            if automatic and isinstance(sp, SpotifyClient):
-                sp.automatic = True
-            previous = services.taste()
-            mode = requested
-            if not previous.tracks or not same_profile(previous, owner, library()):
-                if automatic:
-                    raise RuntimeError("Profile changed. Run a manual sync for this account.")
-                mode = "full"
-            if mode == "quick":
-                profile = quick_sync(sp, previous, job.update)
-            else:
-                profile = full_sync(sp, job)
-            if playlist_owner() != owner:
-                raise RuntimeError("Account changed during sync. Sync again for the new account.")
-            profile.spotify_owner = owner
-            services.save_taste(profile)
-            engine.clear_pools()
-            with parse_lock:
-                parsed.clear()
-            with taste_lock:
-                taste_memo.clear()
-            return {"mode": mode, "tracks": len(profile.tracks), "artists": len(profile.artist_weights),
-                    "top_artists": profile.top_artists(10)}
-
-        return {"job_id": jobs.submit("sync", run).id}
+    register_sync_routes(app, services, jobs, usage, playlist_owner, library, invalidate_caches)
 
     @app.post("/api/save")
     def save(body: SaveIn) -> dict:

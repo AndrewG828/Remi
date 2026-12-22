@@ -390,6 +390,11 @@ the "why" panel, so update it if the new engine's features differ.
 
 ## Development
 
+With the Python dev dependencies and frontend packages installed, run
+`make check` from the repository root for lint, tests, a type-checked frontend
+build and a whitespace check. See [AGENTS.md](AGENTS.md) for project conventions.
+The individual checks are:
+
 ```bash
 pytest
 ruff check .

@@ -144,9 +144,7 @@ class Recommender:
         expandable = []
         cands, seed_sim, taste_aff = self._generate(intent, expandable)
         self._tag(cands)
-        self._score(cands, replace(intent, discovery=0.5), seed_sim, taste_aff)
-        self._apply_emb(cands, intent, seed_sim, taste_aff)
-        return CandidatePool(cands, seed_sim, taste_aff, expandable)
+        return self._score_pool(CandidatePool(cands, seed_sim, taste_aff, expandable), intent)
 
     def refill(self, pool: CandidatePool, intent: Intent) -> CandidatePool:
         """One bounded pass, going deeper into the same charts, not widening the prompt."""
@@ -172,9 +170,14 @@ class Recommender:
         self._tag(extra)
         # Vibe, popularity and model percentiles are relative to the whole pool.
         cands = [replace(c) for c in pool.candidates] + extra
-        self._score(cands, replace(intent, discovery=0.5), pool.seed_sim, pool.taste_aff)
-        self._apply_emb(cands, intent, pool.seed_sim, pool.taste_aff)
-        return CandidatePool(cands, pool.seed_sim, pool.taste_aff)
+        return self._score_pool(CandidatePool(cands, pool.seed_sim, pool.taste_aff), intent)
+
+    def _score_pool(self, pool: CandidatePool, intent: Intent) -> CandidatePool:
+        """Score a newly built pool, leaving the discovery bias for select()."""
+        self._score(pool.candidates, replace(intent, discovery=0.5), pool.seed_sim, pool.taste_aff,
+                    weights=self.cfg.weights)
+        self._apply_emb(pool.candidates, intent, pool.seed_sim, pool.taste_aff)
+        return pool
 
     def select(self, pool: CandidatePool, intent: Intent, seed_tracks: tuple[Track, ...] = (),
                in_library=None, *, pinned: tuple[Track, ...] = (), exclude_keys: tuple[str, ...] = (),
@@ -286,14 +289,10 @@ class Recommender:
         intent = Intent(length=n, discovery=0.9)
         cands, seed_sim, taste_aff = self._generate(intent)
         self._tag(cands)
-        w = self.cfg.weights
-        saved = (w.vibe, w.tag_hit)
-        w.vibe, w.tag_hit = 0.0, 0.0  # no prompt to match against
-        try:
-            self._score(cands, intent, seed_sim, taste_aff)
-            self._apply_emb(cands, intent, seed_sim, taste_aff)
-        finally:
-            w.vibe, w.tag_hit = saved
+        # No prompt to match against. Keep the configured weights intact for playlist requests.
+        weights = replace(self.cfg.weights, vibe=0.0, tag_hit=0.0)
+        self._score(cands, intent, seed_sim, taste_aff, weights=weights)
+        self._apply_emb(cands, intent, seed_sim, taste_aff)
         return sequence(cands, n, self.embedder, set())
 
     # ---- stage 1: candidates --------------------------------------------
@@ -392,10 +391,10 @@ class Recommender:
 
     # ---- stage 2: ranking -----------------------------------------------
     def _score(self, cands: list[Candidate], intent: Intent,
-               seed_sim: dict[str, float], taste_aff: dict[str, float]) -> None:
+               seed_sim: dict[str, float], taste_aff: dict[str, float], *, weights: Weights) -> None:
         if not cands:
             return
-        w = self.cfg.weights
+        w = weights
         vibe = np.zeros(len(cands))
         if w.vibe > 0:
             q = self.embedder.encode([intent.vibe_text()])[0]
