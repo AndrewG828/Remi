@@ -7,7 +7,7 @@ import pytest
 
 from remi_music.embed import HashingEmbedder
 from remi_music.history import TasteProfile
-from remi_music.models import Intent, Track
+from remi_music.models import Candidate, Intent, Track
 from remi_music.web import engine
 
 from .fakes import fake_catalog
@@ -16,6 +16,61 @@ from .fakes import fake_catalog
 @pytest.fixture
 def ranking(tmp_path):
     return engine.Ranking(tmp_path)
+
+
+@pytest.mark.parametrize("discovery", [0, .3, .5, .7, 1])
+def test_balanced_repairs_only_missing_slots_from_same_artist_cache(ranking, monkeypatch, discovery):
+    monkeypatch.setenv("REMI_RANKER", "balanced")
+    cat = Mock()
+    tracks = [Track(f"Song {n}", "Solo") for n in range(12)]
+    pool = engine.CandidatePool([
+        Candidate(t, sources={"artist"}, features={"known": 0., "seed": 1.})
+        for t in tracks[:4]], {"solo": 1.}, {})
+    monkeypatch.setattr(engine.Recommender, "prepare", lambda *_: pool)
+    hidden, reference = Track("Hidden", "Solo"), Track("Reference", "Solo")
+    cat.cached_artist_tracks.return_value = [
+        hidden, reference, Track("Unrelated", "Other"), Track("Song feat. Banned", "Solo"),
+        Track("Karaoke", "Solo"), *tracks,
+    ]
+    req = Intent(seed_artists=["Solo"], reference_tracks=[reference], exclude_artists=["Banned"],
+                 length=10, discovery=discovery)
+
+    def run(intent, known):
+        return ranking.playlist(cat, HashingEmbedder(), TasteProfile(), intent,
+                                in_library=lambda t: t in known, pool_key="a",
+                                less_keys=frozenset({hidden.feedback_key}))
+
+    known = tracks[:10-round(10 * discovery)]
+    result = run(req, known)
+    assert len({c.track.key for c in result}) == 10
+    assert all(c.track in tracks for c in result)
+    assert sum(c.track not in known for c in result) == round(10 * discovery)
+    cat.cached_artist_tracks.assert_called_once_with("Solo")
+    assert len(pool.candidates) == 4
+    cat.reset_mock()
+    assert len(run(replace(req, length=4, discovery=1), [])) == 4
+    cat.cached_artist_tracks.assert_not_called()
+    monkeypatch.setenv("REMI_RANKER", "classic")
+    assert len(run(req, known)) <= 4
+    cat.cached_artist_tracks.assert_not_called()
+
+
+def test_balanced_full_but_wrong_split_is_repaired_without_changing_other_requests(ranking, monkeypatch):
+    monkeypatch.setenv("REMI_RANKER", "balanced")
+    cat = Mock()
+    artists = ["A", "B", "C", "D"]
+    pool = engine.CandidatePool([
+        Candidate(Track("Hit", a), sources={"tag:pop"}, features={"known": 0.}) for a in artists
+    ], {}, {})
+    monkeypatch.setattr(engine.Recommender, "prepare", lambda *_: pool)
+    cat.cached_artist_tracks.side_effect = lambda a: [Track("Old", a)]
+    req = Intent(genres=["pop"], length=4, discovery=.5)
+    for known in ({"A", "B"}, set(), {"C", "D"}):
+        results = ranking.playlist(cat, HashingEmbedder(), TasteProfile(), req,
+                                   in_library=lambda t, names=known: t.name == "Old" and t.artist in names,
+                                   pool_key="a")
+        assert len(results) == 4
+        assert {c.track.artist for c in results if c.track.name == "Old"} == known
 
 
 def test_identical_requests_cache_only_inside_their_app(tmp_path):

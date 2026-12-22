@@ -11,18 +11,52 @@ import math
 import os
 import threading
 from collections import OrderedDict
+from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from time import monotonic
 
 from ..embed import Embedder
 from ..history import TasteProfile
 from ..itemmodel import ItemModel, load_item_model
-from ..models import Candidate, Intent, Track
-from ..recommender import CandidatePool, Catalog, Recommender, Weights
+from ..models import Candidate, Intent, Track, norm
+from ..recommender import SKIP_TITLE, CandidatePool, Catalog, Recommender, Weights
 from . import eval_ranker
 
 _POOL_TTL = 5 * 60
 _POOL_LIMIT = 12
+
+
+def _discovery_reserve(pool: CandidatePool, chosen: list[Candidate], intent: Intent,
+                       lookup: Callable[[str], list[Track]], excluded_keys: tuple[str, ...],
+                       less_keys: frozenset[str]) -> CandidatePool:
+    """Try only artists already selected. Never persist request-local additions."""
+    seen = {c.track.key for c in pool.candidates + chosen}
+    seen.update(t.key for t in intent.reference_tracks)
+    seen.update(excluded_keys)
+    banned = {norm(a) for a in intent.exclude_artists}
+    artists = dict.fromkeys(c.track.artist for c in chosen if c.sources - {"history", "spotify"})
+    extras = []
+    floor = min((c.score for c in pool.candidates), default=0)
+    for name in list(artists)[:10]:
+        artist = norm(name)
+        seed = pool.seed_sim.get(artist, 0.0)
+        if artist in banned or (intent.seed_artists and not seed):
+            continue
+        added = 0
+        for t in lookup(name):
+            if (t.key in seen or t.feedback_key in less_keys or norm(t.artist) != artist
+                    or SKIP_TITLE.search(t.name) or any(f" {a} " in f" {norm(t.name)} " for a in banned)):
+                continue
+            seen.add(t.key)
+            extras.append(Candidate(t, sources={"cached_chart"}, features={"known": 0.0, "seed": seed},
+                                    score=floor - 2 - len(extras)))
+            added += 1
+            if len(extras) == 40 or added == 8:
+                break
+        if len(extras) == 40:
+            break
+    return replace(pool, candidates=pool.candidates + extras) if extras else pool
 
 
 class Ranking:
@@ -119,6 +153,25 @@ class Ranking:
             if short or any(c.track.key in exclude_keys for c in chosen):
                 pool = rec.refill(pool, intent)
                 chosen = select(pool)
+
+        # Keep the ordinary refill and all successful mixes unchanged. A reserve
+        # can only help the familiar side if there is library membership data.
+        lookup = getattr(catalog, "cached_artist_tracks", None)
+        if (lookup and chosen and not pinned and rec.item_model is None
+                and eval_ranker.ranker_mode() == "balanced"):
+            target = math.floor(intent.length * intent.discovery + 0.5)
+
+            def fulfilled(rows: list[Candidate]) -> int:
+                fresh = sum(not (taste.knows(c.track) or (in_library and in_library(c.track))) for c in rows)
+                return min(fresh, target) + min(len(rows) - fresh, intent.length - target)
+
+            matched = fulfilled(chosen)
+            if matched < intent.length and (len(chosen) < target or in_library or taste.tracks):
+                expanded = _discovery_reserve(pool, chosen, intent, lookup, exclude_keys, less_keys)
+                if expanded is not pool:
+                    retry = select(expanded)
+                    if len(retry) >= len(chosen) and fulfilled(retry) > matched:
+                        chosen = retry
 
         if pool_key:
             with self.lock:

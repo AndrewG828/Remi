@@ -110,3 +110,25 @@ No online curation service is enabled. The app does not send personal
 library data or guest requests to these experiment models. The optional
 artist cap is off by default. Only a separate, frozen, unseen evaluation
 can establish whether the offline candidate clears the target.
+
+## Closed confirmation and local fallback
+
+The offline candidate passed 124/200 unseen prompts (62%, Wilson interval
+55.1–68.4%). Seven incomplete playlists and one missing result counted as
+failures. Six requests used verified proposal order; seven kept the previous
+stage's ordering during review, with three overlapping requests. This set
+is retired. The online model pipeline was not enabled in Remi.
+
+Balanced retains its fitted weights. For unpinned Create mixes that still
+miss the Discovery target after normal retrieval, it can now try up to 40
+additional cached chart tracks from up to ten already selected artists.
+It accepts a retry only if it fills more requested slots without shortening
+the list. No new network call or model service is needed for this lookup.
+
+Offline diagnostic: replay 112 development catalog snapshots (joint and
+refreshed pools) through Balanced at five Discovery settings with synthetic
+membership, no further retrieval and a fixed public chart cache. Full pools
+met 560/560 split checks both ways, with identical output. Artificially
+limiting each pool to its first 12 candidates changed exact split checks
+from 131/560 to 388/560. This stress test measures availability, not taste,
+quality, or production success. A cold chart cache may offer no improvement.

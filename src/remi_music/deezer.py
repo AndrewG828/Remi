@@ -23,6 +23,7 @@ from .cache import Cache
 from .models import Track, norm
 
 API = "https://api.deezer.com"
+_ALT_RECORDING = re.compile(r"\b(live|remix|cover|tribute|edit|mix|version|medley|demo)\b", re.I)
 
 # Playlist titles use compact spellings as well as punctuation-separated words.
 _GENRE_FORMS = {
@@ -125,6 +126,22 @@ class Deezer:
             return []
         rows = self._get(f"/artist/{a['id']}/top", limit=limit).get("data", [])
         return [_track(r) for r in rows]
+
+    def cached_artist_tracks(self, artist: str) -> list[Track]:
+        """Read only unexpired exact matches. A Discovery retry must never fetch."""
+        name = _full_name(artist)
+        lookup = self.cache.get(f"dz:query:/search/artist:5:{name}") or {}
+        for match in lookup.get("data", []):
+            if _full_name(match["name"]) != name:
+                continue
+            for depth in (200, 100, 50, 20, 16, 10, 8):
+                chart = self.cache.get(f"dz:/artist/{match['id']}/top?limit={depth}") or {}
+                if chart.get("data") and not chart.get("error"):
+                    return [_track(row) for row in chart["data"]
+                            if _full_name(row["artist"]["name"]) == name
+                            and not _ALT_RECORDING.search(row["title"])]
+            break
+        return []
 
     def artist_tags(self, artist: str, limit: int = 5) -> list[str]:
         """Genres of the artist's recent albums (e.g. 'rap/hip hop', 'r&b')."""

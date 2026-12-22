@@ -52,6 +52,20 @@ def dz():
     return Deezer(transport=httpx.MockTransport(handler), min_interval=0)
 
 
+def test_chart_reserve_requires_exact_unexpired_cache_and_never_fetches():
+    cat = dz()
+    cat.artist_top_tracks("Drake", 8)
+    cat._http.close()
+    assert not cat.cached_artist_tracks("Don Toliver")
+    assert [t.name for t in cat.cached_artist_tracks("Drake")] == ["Passionfruit", "Fireworks"]
+    cat.cache.set("dz:/artist/1/top?limit=16", {"data": [
+        _row("Wrong artist", "Drake Band"), _row("Title (Remix)", "Drake"), _row("Original", "Drake"),
+    ]})
+    assert [t.name for t in cat.cached_artist_tracks("Drake")] == ["Original"]
+    cat.cache.ttl = -1
+    assert not cat.cached_artist_tracks("Drake")
+
+
 def test_catalog_keys_retain_legacy_names_and_disambiguate_empty_keys():
     assert Track("Déjà Vu (Live)", "Beyoncé").key == "beyonce::deja vu"
     assert norm("宇多田ヒカル Hikaru") == "hikaru"
