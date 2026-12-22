@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Pause, Play, Plus, RefreshCw } from "lucide-react";
 import { api, timeAgo, type Status, type Taste as TasteData } from "./api";
 import { usePlayer } from "./player";
@@ -6,6 +6,10 @@ import { Library } from "./Library";
 import { FeedbackList } from "./Feedback";
 import { SpotifyUsage, type SyncMode, type useSpotifyUsage } from "./SpotifyUsage";
 import { Cover, ErrorNote, pct } from "./ui";
+
+const ARTIST_ROWS = 4;
+// The 1080px view fits at most seven 136px tiles with 16px gaps.
+const MAX_ARTISTS = ARTIST_ROWS * 7;
 
 export function Taste({
   status,
@@ -27,13 +31,27 @@ export function Taste({
   onLogin: () => void;
 }) {
   const [data, setData] = useState<TasteData | null>(null);
+  const [grid, setGrid] = useState<HTMLElement | null>(null);
+  const [columns, setColumns] = useState(3);
+  useLayoutEffect(() => {
+    if (!grid) return;
+    const measure = () => {
+      // CSS auto-fill includes empty tracks, even before the artists load.
+      setColumns(getComputedStyle(grid).gridTemplateColumns.split(" ").length);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, [grid]);
+  const artistCount = columns * ARTIST_ROWS;
   const [error, setError] = useState<string | null>(null);
   const { toggle, isCurrent, playing } = usePlayer();
 
   const load = () => {
     setError(null);
     api
-      .get<TasteData>("/api/taste")
+      .get<TasteData>(`/api/taste?artists=${MAX_ARTISTS}`)
       .then(setData)
       .catch((e) => setError(e.message));
   };
@@ -100,8 +118,8 @@ export function Taste({
       {error && <ErrorNote message={error} onRetry={load} />}
 
       {!data && !error && (
-        <div className="artists" aria-hidden>
-          {Array.from({ length: 12 }, (_, i) => (
+        <div className="artists" aria-hidden ref={setGrid}>
+          {Array.from({ length: artistCount }, (_, i) => (
             <div key={i} className="artist">
               <div className="skeleton skeleton--circle" />
               <div className="skeleton skeleton--line" style={{ width: "70%", margin: "10px auto 0" }} />
@@ -137,8 +155,8 @@ export function Taste({
               <h2 id="top-artists-h">Top artists</h2>
               <span className="section-head__hint">{creating ? "A playlist is already being created" : "Choose an artist to start a playlist"}</span>
             </div>
-            <ol className="artists">
-              {data.artists.map((a, i) => (
+            <ol className="artists" ref={setGrid}>
+              {data.artists.slice(0, artistCount).map((a, i) => (
                 <li key={a.name} className="artist">
                   <button className="artist__btn" disabled={creating} onClick={() => onStartFrom(`${a.name} vibes`)} data-testid={`button-artist-${i}`}>
                     <div className="artist__img">
