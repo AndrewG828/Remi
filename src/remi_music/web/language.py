@@ -5,7 +5,7 @@ from collections.abc import Callable
 
 import httpx
 
-from ..followup import plain
+from ..followup import change, plain, split
 from ..history import TasteProfile
 from ..intent import (
     ACTIVITY,
@@ -115,8 +115,8 @@ def _resolve_pair(intent: Intent, catalog, excluded: set[str]) -> None:
     intent.seed_artists = pair
 
 
-def read(prompt: str, matcher: Matcher, catalog, taste: TasteProfile) -> Intent | None:
-    """Understand a prompt locally. Names nobody has heard of get at most three catalog lookups."""
+def _finder(catalog, taste: TasteProfile) -> Callable[[str], str | None]:
+    """Recognize an artist the song facts don't have, from the listener's history or the catalog."""
     mine = {fold(name): name for name in taste.artist_weights}
 
     def find_artist(name: str) -> str | None:
@@ -127,8 +127,21 @@ def read(prompt: str, matcher: Matcher, catalog, taste: TasteProfile) -> Intent 
         except (httpx.HTTPError, RuntimeError, ValueError, KeyError, TypeError):
             return None  # the rest of the request still counts
 
-    intent = matcher.read(prompt, find_artist)
+    return find_artist
+
+
+def read(prompt: str, matcher: Matcher, catalog, taste: TasteProfile) -> Intent | None:
+    """Understand a prompt locally. Names nobody has heard of get at most three catalog lookups."""
+    intent = matcher.read(prompt, _finder(catalog, taste))
     return intent if intent.seed_artists or intent.reference_tracks or intent.facets else None
+
+
+def picked(prompt: str, artists: list[str], matcher: Matcher | None, catalog, taste: TasteProfile) -> Intent:
+    """A mix that started from artists chosen in Search. Its prompt is only a label, until it's changed."""
+    i = Intent(raw_prompt=prompt, discovery=1.0, seed_artists=list(artists))
+    for text in split(prompt)[1] if matcher else ():
+        i = change(i, text, lambda said: matcher.read(said, _finder(catalog, taste)))
+    return i
 
 
 def understand(prompt: str, matcher: Matcher | None, catalog, parser,

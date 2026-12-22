@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from remi_music.deezer import Deezer
 from remi_music.embed import HashingEmbedder
-from remi_music.explain import fits, heard, years
+from remi_music.explain import fits, genre, heard, years
 from remi_music.history import TasteProfile
 from remi_music.intent import HeuristicIntentParser
 from remi_music.mix import build
@@ -127,3 +127,23 @@ def test_fits_compares_to_the_artist_named():
     r = matcher.request(matcher.read("songs like Phoebe Bridgers"))
     others = [c for c in build(matcher, r, 10) if c.track.artist != "Phoebe Bridgers"]
     assert any("close to Phoebe Bridgers" in fits(matcher, r, c.track) for c in others)
+
+
+def test_a_mix_of_picked_artists_can_be_changed(app):
+    starters = {"starter_artists": ["Billie Eilish", "Clairo"], "has_direction": False}
+    body = {"prompt": "Billie Eilish and Clairo vibes", "length": 6, "discovery": 1, **starters}
+    mix = app("/api/playlist", body)
+    assert {t["artist"] for t in mix["tracks"]} <= {"Billie Eilish", "Clairo"}
+    out = app("/api/refresh", {"tracks": mix["tracks"], "prompt": body["prompt"], "change": "no Clairo",
+                               "discovery": 1, **starters})
+    assert out["tracks"] and "Clairo" not in {t["artist"] for t in out["tracks"]}
+    assert out["intent"]["seed_artists"] == ["Billie Eilish"]
+
+
+def test_labels_are_written_the_way_people_write_them():
+    names = [genre(x) for x in ("90s rnb", "k-pop ballads", "k-rnb", "uk garage", "indie rock", "trip hop")]
+    assert names == ["90s R&B", "K-pop ballads", "K-R&B", "UK garage", "indie rock", "trip hop"]
+    m = sample_matcher()
+    asked = m.request(m.read("rainy day r&b"))
+    reasons = {reason for k in range(len(m.atlas)) for reason in fits(m, asked, m.atlas.track(k))}
+    assert "good for rainy days" in reasons and not any("rnb" in r for r in reasons)

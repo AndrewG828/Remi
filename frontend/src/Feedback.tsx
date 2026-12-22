@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleMinus, ThumbsDown, Undo2, X } from "lucide-react";
-import { api, type Track } from "./api";
+import { CircleMinus, ExternalLink, ThumbsDown, Undo2, X } from "lucide-react";
+import { api, spotifyLink, type Track } from "./api";
 import { Cover, ErrorNote } from "./ui";
 import "./feedback.css";
 
@@ -73,6 +73,9 @@ export function SongOptions({ track, guest, onClose, onRemove }: {
       <button type="button" onClick={() => { dialog.current?.close(); onRemove(); }}>
         <CircleMinus size={19} /> Remove from mix
       </button>
+      <a href={spotifyLink(track)} target="_blank" rel="noreferrer" data-testid="link-open-spotify">
+        <ExternalLink size={19} /> Open in Spotify
+      </a>
       {choices && <>
         <button type="button" disabled={saving} onClick={() => update(track, !less)}
           data-testid={less ? "button-undo-feedback" : "button-play-less"}>

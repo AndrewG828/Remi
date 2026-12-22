@@ -1144,6 +1144,13 @@ h3 {
 .why__item--total dd {
   color: var(--text);
 }
+.why__fits {
+  margin: 0;
+  font-weight: 600;
+}
+.why__fits::first-letter {
+  text-transform: uppercase;
+}
 .why__sources {
   margin: 0;
   font-size: 13px;

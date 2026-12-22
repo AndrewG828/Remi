@@ -120,7 +120,8 @@ def topics() -> dict[str, dict[str, float]]:
     out = {}
     for names, subjects in _rows("topics.tsv"):
         pairs = (x.partition("=") for x in subjects.split(","))
-        out[names.split("|")[0]] = {subject: float(weight or 1) for subject, _, weight in pairs}
+        weights = {subject: float(weight or 1) for subject, _, weight in pairs}
+        out[names.split("|")[0]] = {**dict.fromkeys(names.split("|"), 1.0), **weights}
     return out
 
 
@@ -349,6 +350,8 @@ _FADE = re.compile(r"\b(?:start|begin)\w*\s+(?:off\s+|out\s+)?(?:\w+\s+){0,2}?(?
 _ABOUT = re.compile(rf"\b(?:{_MUSIC}|lyrics|stuff|something|anything|ones?|rap|pop|country|folk|lullabies)\s+(?:that(?:'?s| are| is)?\s+(?:talk(?:s|ing)?\s+|sing(?:s|ing)?\s+)?)?"
                     r"(?:all\s+|mostly\s+|only\s+)?about\s+"
                     r"([^,.;:!?\n]+?)(?=[,.;:!?\n]|\s+(?:but|for|while|when|with|that|to (?:play|listen|help))\b|$)", re.I)
+_AND = re.compile(r"\s*(?:,\s*(?:and\s+|or\s+)?|\s+(?:and|or|plus)\s+|&|/)\s*", re.I)
+_LISTED = re.compile(rf"{_AND.pattern}([\w' -]+?)(?=[,.;:!?\n&/]|\s+(?:and|or|plus|but|for|while|when|with|that)\b|$)", re.I)
 _CLAUSE_END = re.compile(r"[,.;:!?\n]|\bbut\b|\bjust\b|\bonly\b|\binstead\b|\bplease\b|\band (?:lots|plenty|keep|make|mostly)\b|(?<!\bno )(?:\band )?\bmore\b(?! than)", re.I)
 _NOT_NEGATIVE = re.compile(r"\btrying (?:so hard )?not to(?: \w+){1,2}\b|\bnothing but\b|\bno (?:one|idea|matter|worries|problem|reason)\b|\bcan(?:'?t|not) (?:\w+)\b|\b(?:less|not) (?:boring|alone|lonely|awkward|painful)\b|"
                            r"\bnot (?:just|only|sure|gonna|ready|even)\b|\btrying not to\b|\bwithout (?:thinking|a care|waking|stopping|crying|falling)\b", re.I)
@@ -443,7 +446,12 @@ def read(prompt: str, mentions: Sequence[Mention] = ()) -> tuple[Facets, set[int
         if m.collection:
             (f.avoid_sets if k in skipped else f.like_sets if m.like else f.sets).append(m.collection)
     if m := _ABOUT.search(text):
-        f.topics, f.about = _subjects(m[1])
+        said, end = m[1], m.end()
+        # "Love, loss and hope" is a list of subjects. "Summer, upbeat and fun" isn't.
+        while (n := _LISTED.match(text, end)) and shape(_words(n[1])) in _topic_names():
+            said, end = f"{said} and {n[1]}", n.end()
+        f.topics, f.about = _subjects(said)
+        f.apart = _AND.search(said) is not None
     text = _asks(f, text, lo, hi)
     f.era = f.era or viral
     if not f.languages and not f.avoid_languages and len(f.genres) == 1:

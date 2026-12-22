@@ -15,6 +15,7 @@ export interface Track {
   contributions?: Contributions;
   sources?: string[];
   tags?: string[];
+  fits?: string[]; // what about it answers the request, in plain words
   known?: boolean;
   weight?: number;
 }
@@ -31,7 +32,15 @@ export function mixContext({ starter_artists, starter_tracks, has_direction }: P
   return { starter_artists, starter_tracks, has_direction };
 }
 
+/** One thing Remi understood from a request, such as "Skip: Drake". */
+export interface Heard {
+  kind: "seed" | "mood" | "genre" | "energy" | "meta" | "skip";
+  label: string;
+  value: string;
+}
+
 export interface Intent {
+  heard?: Heard[];
   reference_tracks?: { name: string; artist: string }[];
   seed_artists: string[];
   moods: string[];
@@ -83,6 +92,12 @@ export interface PlaylistResult {
   tracks: Track[];
 }
 
+export interface ChangedMix {
+  tracks: Track[];
+  prompt: string;
+  intent: Intent;
+}
+
 export interface LocalPlaylist extends Partial<MixStarters> {
   discovery?: number;
   spotify_id?: string;
@@ -124,12 +139,17 @@ async function handle<T>(r: Response): Promise<T> {
   return r.status === 204 ? undefined as T : r.json() as Promise<T>;
 }
 
+/** Browsers describe a lost connection as "Failed to fetch" or "Load failed". */
+const send = (path: string, init: RequestInit) => fetch(path, init).catch((e: Error) => {
+  throw e.name === "AbortError" ? e : new Error("Can’t reach Remi. Check that it’s running, then try again.");
+});
+
 export const api = {
-  get: <T>(path: string, signal?: AbortSignal) => fetch(path, {
+  get: <T>(path: string, signal?: AbortSignal) => send(path, {
     signal, headers: sessionTag ? { "X-Music-Session": sessionTag } : {},
   }).then((r) => handle<T>(r)),
   post: <T>(path: string, body: unknown = {}) =>
-    fetch(path, {
+    send(path, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -164,6 +184,13 @@ export async function pollJob<R>(
     if (job.status === "error") throw new Error(job.error || "Something went wrong");
     await new Promise((res) => setTimeout(res, attempt < 4 ? 180 : 400));
   }
+}
+
+/** Opens a song in Spotify without using the app's API requests. */
+export function spotifyLink({ name, artist, spotify_uri }: Pick<Track, "name" | "artist" | "spotify_uri">) {
+  const id = spotify_uri?.match(/^spotify:track:(\w+)$/)?.[1];
+  return id ? `https://open.spotify.com/track/${id}`
+    : `https://open.spotify.com/search/${encodeURIComponent(`${name} ${artist}`)}/tracks`;
 }
 
 export const previewSrc = (t: Track) => (t.deezer_id ? `/api/preview/${t.deezer_id}` : null);

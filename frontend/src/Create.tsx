@@ -14,6 +14,16 @@ const IDEAS = [
   ["indie", "Dream pop for a long train ride, like Beach House"],
 ];
 
+// Each one shows something different Remi understands.
+const ASKS = [
+  "80s songs with a killer sax solo",
+  "Songs about leaving a small town",
+  "Like Phoebe Bridgers, but happier",
+  "Two hours of gym rap, nothing explicit",
+  "Something like the Guardians of the Galaxy soundtrack",
+  "Jazz with no vocals that starts slow and builds up",
+];
+
 const MOODS = [
   ["drive", "After Hours", "Late night drive", "Don Toliver and Drake vibes, late night drive"],
   ["stage", "Live Wire", "Indie rock", "energetic indie rock, live show vibes"],
@@ -108,6 +118,14 @@ export function IntentChips({ intent, guest }: { intent: Intent; guest?: boolean
       <span className="ichip__k">{label}</span>
       <span>{value}</span>
     </span>
+  );
+  if (intent.heard) return (
+    <div className="intent" data-testid="intent-chips" aria-label="How your prompt was understood">
+      <span className="intent__label">Heard</span>
+      {intent.heard.map(({ label, value, kind }) => chip(label, value, kind))}
+      {chip("Length", `${intent.length} songs`, "meta")}
+      {!guest && chip("Discovery", `${discoveryWord(intent.discovery)} \u00b7 ${pct(intent.discovery)}`, "meta")}
+    </div>
   );
   return (
     <div className="intent" data-testid="intent-chips" aria-label="How your prompt was understood">
@@ -335,6 +353,10 @@ export function Create({
           )}
         </div>
         </div>
+        {!job && !state.tracks && !state.prompt && <div className="asks" role="group" aria-label="Things to ask for">
+          <span>Try</span>
+          {ASKS.map(ask => <button type="button" key={ask} onClick={() => generate(ask)}>{ask}</button>)}
+        </div>}
         {!job && <CompareMixes prompt={state.prompt} length={state.length}
           discovery={status?.guest ? 1 : state.discovery} starters={state.starters} />}
       </section>
@@ -362,6 +384,11 @@ export function Create({
           discovery={discovery}
           tracks={state.tracks}
           setTracks={(tracks) => setState((s) => s.tracks === state.tracks ? { ...s, tracks } : s)}
+          intent={state.intent ?? undefined}
+          onChanged={({ prompt, intent }) => setState(s => s.playlistId !== state.playlistId ? s : {
+            // The composer shows the whole request, unless something else was typed there since.
+            ...s, intent: intent ?? s.intent, prompt: s.prompt === s.intent?.raw_prompt ? prompt : s.prompt })}
+          paused={cooldown}
           title={state.title}
           setTitle={(title) => set({ title })}
           description={`Remi: ${state.intent?.raw_prompt || state.prompt}`}

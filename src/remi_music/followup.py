@@ -76,6 +76,7 @@ def change(i: Intent, text: str, read: Callable[[str], Intent]) -> Intent:
     f.languages = [x for x in f.languages if x not in new.facets.avoid_languages]
     f.sets = [s for s in f.sets if s not in new.facets.avoid_sets]
     topics = {**f.topics, **new.facets.topics}
+    f.apart |= new.facets.apart or bool(f.topics and new.facets.topics)
     f.topics = {t: w for t, w in topics.items() if t not in new.facets.avoid_topics}
 
     out.length = resize(text, i.length) or (new.length if new.facets.minutes else i.length)

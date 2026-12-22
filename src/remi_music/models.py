@@ -83,6 +83,7 @@ class Facets:
     seconds: tuple[int, int] | None = None  # length of each song
     topics: dict[str, float] = field(default_factory=dict)  # what the songs should be about -> weight
     about: list[str] = field(default_factory=list)  # subjects asked for that aren't a topic
+    apart: bool = False  # "love and war" is two subjects. "Leaving a small town" is one with two sides.
     avoid_genres: list[str] = field(default_factory=list)
     avoid_cues: list[str] = field(default_factory=list)
     avoid_topics: list[str] = field(default_factory=list)

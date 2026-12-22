@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
 import numpy as np
@@ -16,6 +17,25 @@ _SMALL = frozenset("a an and at by for from in of on or the to with".split())
 _VOCALS = {"i": "Instrumental", "f": "Women singing", "m": "Men singing"}
 _TAKE = {"duet": "Duets", "cover": "Covers", "live": "Live recordings", "remix": "Remixes"}
 _FROM = {"producer": "Produced by", "sound": "With", "list": "List"}
+# How genres are written. The song facts keep them in lower case.
+_SPELLED = {w.lower(): w for w in (
+    "EDM IDM UK MPB OPM French German Italian Turkish Arabic Thai Indonesian Nordic Greek Balkan Latin "
+    "Mexican Brazilian African Afro Caribbean Celtic Christian Indian Bollywood Punjabi Disney Tejano "
+    "Americana").split()}
+_SPELLED |= {"rnb": "R&B", "k-rnb": "K-R&B"}
+# What each setting in the song facts is good for.
+_GOOD_FOR = {
+    "workout": "workouts", "party": "parties", "club": "the club", "pregame": "getting ready",
+    "road trip": "road trips", "night drive": "night drives", "late night": "late nights",
+    "morning": "mornings", "study": "studying", "work": "working", "sleep": "sleeping",
+    "relax": "relaxing", "beach": "the beach", "pool": "the pool", "cookout": "cookouts",
+    "rainy day": "rainy days", "wedding": "weddings", "first dance": "first dances",
+    "date night": "date nights", "breakup": "breakups", "singalong": "singing along",
+    "campfire": "campfires", "commute": "commuting", "sunset": "sunsets", "stadium": "stadiums",
+    "celebration": "celebrating", "girls night": "a girls’ night", "family": "the whole family",
+    "holiday": "the holidays", "travel": "traveling", "line dance": "line dancing",
+    "tailgate": "tailgates", "coffee shop": "coffee shops",
+}
 _STEPS = (("more energy", "less energy"), ("happier", "sadder"), ("more danceable", "less danceable"))
 
 
@@ -39,9 +59,11 @@ def heard(i: Intent) -> list[dict[str, str]]:
         add("seed", "Like", title(name))
     eras = {a.era for a in f.asks if a.era}
     for a in f.asks:
-        name = a.style or a.genres[0]
-        add("genre", "Genre", f"{name}, {years(a.era)}" if a.era and len(eras) > 1 else name)
-    if era := f.era or (next(iter(eras)) if len(eras) == 1 else None):
+        name = a.style or genre(a.genres[0])
+        dated = a.era and len(eras) > 1 and years(a.era)[2:] not in name.split()  # not "90s country, 1990s"
+        add("genre", "Genre", name + (f", {years(a.era)}" if dated else ""))
+    era = f.era or (next(iter(eras)) if len(eras) == 1 else None)
+    if era and not any(years(era)[2:] in (a.style or a.genres[0]).split() for a in f.asks):
         add("genre", "Years", years(era))
     for cue, weight in sorted(f.cues.items(), key=lambda x: -x[1]):
         if weight >= 0.5:
@@ -86,13 +108,20 @@ def _skipped(i: Intent) -> list[str]:
     topics = [f"songs about {t}" for t in (*f.avoid_topics, *f.avoid_about)]
     languages = [_LANGUAGE.get(x, x) for x in f.avoid_languages]
     moods = ["ballads" if c == "ballad" else c for c in f.avoid_cues]
-    return [*i.exclude_artists, *f.avoid_genres, *moods, *topics, *languages, *map(title, f.avoid_sets)]
+    genres = map(genre, f.avoid_genres)
+    return [*i.exclude_artists, *genres, *moods, *topics, *languages, *map(title, f.avoid_sets)]
 
 
 def title(name: str) -> str:
     """Collections are listed in lower case. Shown, they're names."""
     words = name.split()
     return " ".join(w if k and w in _SMALL else w[:1].upper() + w[1:] for k, w in enumerate(words))
+
+
+def genre(name: str) -> str:
+    """The usual spelling, such as "90s R&B" or "K-pop"."""
+    words = [_SPELLED.get(w) or re.sub("^[kj]-", lambda m: m[0].upper(), w) for w in name.split()]
+    return " ".join(words)
 
 
 def years(era: tuple[int, int]) -> str:
@@ -122,7 +151,7 @@ def fits(matcher: Matcher, r: Request, track: Track) -> list[str]:
         wanted = [x for ask in f.asks for x in ask.genres]
         near = a.wanted(wanted)[a.genres[i]]
         if near.max() >= 0.5:
-            out.append(vocab.GENRES[int(a.genres[i][int(np.argmax(near))])])
+            out.append(genre(vocab.GENRES[int(a.genres[i][int(np.argmax(near))])]))
     if not out or f.like or r.songs:
         compared = [*r.like, *(int(a.owner[k]) for k in r.songs)]
         close = {k: float(matcher.neighbors(k)[j]) for k in compared if k != j}
@@ -132,7 +161,8 @@ def fits(matcher: Matcher, r: Request, track: Track) -> list[str]:
     moods = _wanted(f, "moods")
     out += [m for m in _labels(a.moods[i], vocab.MOODS) if moods.get(m, 0) >= 0.5][:2]
     scenes = _wanted(f, "scenes")
-    out += [s for s in _labels(a.scenes[i], vocab.SCENES) if scenes.get(s, 0) >= 0.75][:1]
+    good = [s for s in _labels(a.scenes[i], vocab.SCENES) if scenes.get(s, 0) >= 0.75]
+    out += [f"good for {_GOOD_FOR.get(s, s)}" for s in good[:1]]
     if f.about or any(w >= 0.8 for w in f.topics.values()):
         asked = {x for t, w in f.topics.items() if w >= 0.8 for x in _subjects(matcher, t)}
         words = {w.rstrip("s") for w in f.about}

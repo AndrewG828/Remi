@@ -383,11 +383,16 @@ class Matcher:
                 groups += [s * (0.5 + 0.5 * near[a.owner]) for s, near in alike]
 
         if f.topics or f.about or f.words:
-            theme = self._about(f)
+            subjects = self._about(f)
+            theme = np.max(subjects, axis=0)
             if f.about or max(f.topics.values(), default=0) >= 1:  # "songs about ..." is a requirement
+                plenty = all((allowed & (s >= 0.7)).sum() >= 15 for s in subjects)
+                groups += subjects if f.apart and plenty and len(subjects) > 1 else []
                 enough = (x for x in (0.7, 0.5, 0.3) if (allowed & (theme >= x)).sum() >= 30)
                 allowed &= theme >= next(enough, 0.0)
-                theme = 1.6 * theme
+                # Leaving a small town is best when a song is about both.
+                share = 0.2 if f.apart else 0.5
+                theme = 1.6 * ((1 - share) * theme + share * np.mean(subjects, axis=0))
             parts["theme"] = theme
         parts["popularity"] = self._popular * {-1: -1.4, 0: 1.0, 1: 2.0}[f.popularity]
         parts["certainty"] = np.array([-1.0, -1.0, 0.0, 0.5], dtype=np.float32)[a.sure]
@@ -488,13 +493,19 @@ class Matcher:
         """Best match between any weighted topic and what each song is about."""
         return self.atlas.subject_fit(np.max([w * self.topic(name) for name, w in weights.items()], axis=0))
 
-    def _about(self, f: Facets) -> np.ndarray:
-        fit = self._subjects(f.topics) if f.topics else np.zeros(len(self.atlas), dtype=np.float32)
+    def _about(self, f: Facets) -> list[np.ndarray]:
+        """How well what each song is about fits each subject in the request."""
+        fits = [w * self.atlas.subject_fit(self.topic(name)) for name, w in f.topics.items()]
         if f.about:
-            fit = np.maximum(fit, self._theme(f.about, self.words))
-        elif f.words:  # words nothing explained are a hint at most, and say nothing about titles
-            fit = np.maximum(fit, 0.35 * self._theme(f.words, self.subjects))
-        return fit
+            said, words = self._theme(f.about, self.words), {*f.about}
+            same = (k for k, t in enumerate(f.topics) if any(words <= {*s.split()} for s in topics()[t]))
+            if (k := next(same, None)) is None:
+                fits.append(said)
+            else:
+                fits[k] = np.maximum(fits[k], said)
+        elif f.words and not fits:  # words nothing explained are a hint, and say nothing about titles
+            fits.append(0.35 * self._theme(f.words, self.subjects))
+        return fits
 
     def _theme(self, words: Iterable[str], table: dict[str, list[int]]) -> np.ndarray:
         fit = np.zeros(len(self.atlas), dtype=np.float32)

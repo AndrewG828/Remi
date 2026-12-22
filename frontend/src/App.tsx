@@ -355,7 +355,7 @@ export function App({ initialStatus }: { initialStatus: Status }) {
         )}
         {statusError && (
           <div className="error-note" role="alert">
-            Can't reach the local server ({statusError}). Is <code>remi serve</code> running?
+            {statusError} {!status.multi_user && <>Start it with <code>remi serve</code>.</>}
           </div>
         )}
         <MusicSearch active={tab === "search"} key={`search:${status?.user?.id || "guest"}`} paused={!!cooldown} guest={guest}
@@ -366,14 +366,14 @@ export function App({ initialStatus }: { initialStatus: Status }) {
           welcome={welcome && !sync && !status.profile.synced_at && !status.profile.artists && !create.prompt}
           onDismiss={dismissWelcome} cooldown={cooldown} checking={!spotify.usage && !spotify.failed}
           onFirstSync={() => { dismissWelcome(); setTab("taste"); void syncSpotify("full"); }} />}
-        {tab === "playlists" && <Playlists key={`playlists:${status?.user?.id}`} status={status} onLogin={login} initialId={openPlaylist}
+        {tab === "playlists" && <Playlists key={`playlists:${status?.user?.id}`} status={status} paused={cooldown} onLogin={login} initialId={openPlaylist}
           onEdit={({ id, title, tracks }) => {
             setCreate(s => s.playlistId === id ? { ...s, title, tracks } : s);
             setForYou(s => s.playlistId === id ? { ...s, title, tracks } : s);
           }}
           onCreate={() => setTab("create")} />}
         {tab === "foryou" && (
-          <ForYou state={forYou} setState={setForYou} status={status} onLogin={login} onGoTaste={() => setTab("taste")} />
+          <ForYou state={forYou} setState={setForYou} status={status} paused={cooldown} onLogin={login} onGoTaste={() => setTab("taste")} />
         )}
         {tab === "taste" && (
           <Taste key={profileVersion} status={status} syncing={sync?.mode} onSync={syncSpotify} spotify={spotify}

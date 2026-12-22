@@ -439,7 +439,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
             return parse_text(body.prompt, taste)
         # Only interpret the listener's direction, never the generated chip labels.
         i, tracks = (parse_text(body.prompt, taste) if body.has_direction else
-                     (Intent(raw_prompt=body.prompt, discovery=1.0), []))
+                     (language.picked(body.prompt, names, ranking.matcher(), services.catalog, taste), []))
         excluded = {norm(a) for a in i.exclude_artists}
         artists = {}
         for artist in [*names, *i.seed_artists]:

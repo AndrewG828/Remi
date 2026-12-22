@@ -165,8 +165,10 @@ def test_an_open_request_gets_its_length_from_many_artists(prompt, n):
     assert all(a != b for a, b in pairwise(by))
 
 
-def test_two_sounds_share_a_mix():
+def test_both_halves_of_a_blend_get_their_share():
     assert Counter(artists(mix("jazz and metal", 6))) == {"Miles Davis": 3, "Metallica": 3}
+    loud = {"Metallica", "Nirvana", "Queen", "The Beatles"}  # far more of the sample is close to Clairo
+    assert 4 <= sum(artist in loud for artist in artists(mix("songs like Clairo and Metallica"))) <= 6
 
 
 def test_the_same_song_is_only_there_once():
@@ -240,6 +242,7 @@ def test_a_named_artist_with_too_few_songs_is_looked_up_once(prompt, clean, seas
 def test_like_a_small_artist_asks_for_up_to_twelve_related_ones():
     close = [f"Friend {k}" for k in range(20)]
     catalog = Catalog({name: [Track("Theirs", name, listeners=900_000)] for name in close}, close)
+    assert mix("songs like Clairo", 2, catalog=catalog) and not catalog.calls  # the table knows enough
     assert set(close) & set(artists(mix("songs like Clairo", 25, catalog=catalog)))
     assert Counter(call[0] for call in catalog.calls) == {"related": 1, "songs": 12}
     assert {call[1:3] for call in catalog.calls[1:]} == {(x, 900 + k) for k, x in enumerate(close[:12])}

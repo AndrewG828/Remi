@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Bookmark,
   Check,
+  Copy,
   ChevronDown,
   ChevronUp,
   Ellipsis,
@@ -19,7 +20,11 @@ import {
   Play,
   X,
 } from "lucide-react";
-import { api, mixContext, runJob, type LocalPlaylist, type MixStarters, type Status, type Track } from "./api";
+import {
+  api, mixContext, runJob, spotifyLink,
+  type ChangedMix, type Intent, type LocalPlaylist, type MixStarters, type Status, type Track,
+} from "./api";
+import { ChangeMix } from "./ChangeMix";
 import { SpotifyControls } from "./SpotifyControls";
 import { SongOptions } from "./Feedback";
 import { useArtwork } from "./useArtwork";
@@ -28,6 +33,21 @@ import { usePlayer } from "./player";
 import { Cover, ErrorNote, Progress } from "./ui";
 
 export const FEATURES: { key: string; label: string; color: string }[] = [
+  { key: "set", label: "From what you named", color: "var(--f-seed)" },
+  { key: "genre", label: "Genre", color: "var(--f-tag)" },
+  { key: "artist", label: "Close to your artists", color: "var(--f-seed)" },
+  { key: "sound", label: "Energy and tone", color: "var(--f-vibe)" },
+  { key: "mood", label: "Mood", color: "var(--f-vibe)" },
+  { key: "scene", label: "Setting", color: "var(--f-vibe)" },
+  { key: "crowd", label: "On playlists like this", color: "var(--f-emb)" },
+  { key: "theme", label: "What it’s about", color: "var(--f-emb)" },
+  { key: "popularity", label: "Popularity", color: "var(--f-pop)" },
+  { key: "certainty", label: "How well Remi knows it", color: "var(--f-known)" },
+  { key: "clash", label: "Wrong mood", color: "var(--text-faint)" },
+  { key: "off topic", label: "Wrong subject", color: "var(--text-faint)" },
+  { key: "version", label: "Alternate version", color: "var(--text-faint)" },
+  { key: "language", label: "Unexpected language", color: "var(--text-faint)" },
+  // Mixes ranked from live lookups, and saved mixes from before.
   { key: "vibe", label: "Vibe match", color: "var(--f-vibe)" },
   { key: "reference", label: "Matches your songs", color: "var(--f-seed)" },
   { key: "seed", label: "Close to your seeds", color: "var(--f-seed)" },
@@ -42,6 +62,9 @@ function sourceLabel(s: string): string {
   if (s === "reference") return "playlists featuring your picks";
   if (s === "artist") return "artist top tracks";
   if (s === "history") return "your history";
+  if (s === "atlas") return "Remi’s song facts";
+  if (s === "catalog") return "the Deezer catalog";
+  if (s === "editor") return "your language model’s final pick";
   if (s.startsWith("tag:")) return `\u201c${s.slice(4)}\u201d playlists`;
   return s;
 }
@@ -67,6 +90,7 @@ function Why({ t }: { t: Track }) {
   const total = pos.reduce((a, f) => a + f.v, 0) || 1;
   return (
     <div className="why" data-testid={`panel-why-${t.key}`}>
+      {!!t.fits?.length && <p className="why__fits">{t.fits.join(" · ")}</p>}
       <div className="why__bar" aria-hidden>
         {pos.map((f) => (
           <span
@@ -186,6 +210,11 @@ function TitleInput({
 }
 
 interface Props {
+  /** The mix was changed in words, or the change was undone. */
+  onChanged?: (now: { prompt: string; intent?: Intent }) => void;
+  intent?: Intent;
+  /** Why Spotify requests are on hold, if they are. */
+  paused?: string | null;
   hideRefresh?: boolean;
   discovery?: number;
   prompt?: string;
@@ -204,6 +233,9 @@ interface Props {
 }
 
 export function PlaylistEditor({
+  onChanged,
+  intent,
+  paused,
   hideRefresh = false,
   discovery = 0.5,
   prompt,
@@ -224,8 +256,10 @@ export function PlaylistEditor({
   const [open, setOpen] = useState<string | null>(null);
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [overKey, setOverKey] = useState<string | null>(null);
-  const [undo, setUndo] = useState<Track[] | null>(null);
-  const [refreshing, setRefreshing] = useState<{ progress: number; message: string } | null>(null);
+  const [undo, setUndo] = useState<{ tracks: Track[]; prompt?: string; intent?: Intent } | null>(null);
+  const [refreshing, setRefreshing] = useState<{ progress: number; message: string; change?: boolean } | null>(null);
+  const [changed, setChanged] = useState("");
+  const [copied, setCopied] = useState("");
   const [refreshError, setRefreshError] = useState("");
   const [mixRatio, setMixRatio] = useState(discovery);
   const ratio = status?.guest ? 1 : original ? mixRatio : discovery;
@@ -315,27 +349,60 @@ export function PlaylistEditor({
   const pinned = tracks.filter(t => t.pinned).length;
   const latest = useRef(input);
   latest.current = input;
-  async function refresh() {
-    setRefreshing({ progress: 0, message: "Finding replacements" });
+  /** Swap the unpinned songs, or change the mix as described and keep what still fits. */
+  async function refresh(change?: string) {
+    setRefreshing({ progress: 0, message: change ? "Changing your mix" : "Finding replacements", change: !!change });
     setRefreshError("");
+    setChanged("");
     const before = input;
     try {
-      const result = await runJob<{ tracks: Track[] }>("/api/refresh", {
-        tracks, discovery: ratio, prompt, ...context,
-      }, j => setRefreshing({ progress: j.progress, message: j.message }));
+      const result = await runJob<{ tracks: Track[] } & Partial<ChangedMix>>("/api/refresh", {
+        tracks, discovery: ratio, prompt, change, ...context,
+      }, j => setRefreshing({ progress: j.progress, message: j.message, change: !!change }));
       if (latest.current !== before) {
-        setRefreshError("Your edits were kept. Refresh again to use the new selection.");
-        return;
+        setRefreshError(`Your edits were kept. ${change ? "Ask for the change" : "Refresh"} again to use the new selection.`);
+        return false;
       }
-      setUndo(tracks);
+      setUndo({ tracks, prompt, intent });
       setTracks(result.tracks);
       setOpen(null);
+      if (change && result.prompt) {
+        const had = new Set(tracks.map(t => t.key));
+        const kept = result.tracks.filter(t => had.has(t.key)).length;
+        setChanged(`${result.tracks.length - kept} new, ${kept} kept.`);
+        onChanged?.({ prompt: result.prompt, intent: result.intent });
+      }
+      return true;
     } catch (e) {
       setRefreshError((e as Error).message);
+      return false;
     } finally {
       setRefreshing(null);
     }
   }
+  function undoRefresh() {
+    if (!undo) return;
+    setTracks(undo.tracks);
+    if (undo.prompt && undo.prompt !== prompt) onChanged?.({ prompt: undo.prompt, intent: undo.intent });
+    setUndo(null);
+    setChanged("");
+    setRefreshError("");
+  }
+  async function copyList() {
+    const linked = tracks.every(t => t.spotify_uri);
+    try {
+      await navigator.clipboard.writeText(tracks.map(t => linked ? spotifyLink(t) : `${t.name} - ${t.artist}`).join("\n"));
+      setCopied(linked ? "Copied. Paste into a playlist in the Spotify desktop app to add every song."
+        : "Copied song names and artists.");
+    } catch {
+      setCopied("This browser didn’t allow copying.");
+    }
+  }
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(""), 6000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
   const pin = (t: Track) => (
     <button type="button" className="icon-btn mix-pin" disabled={!!refreshing}
       aria-pressed={!!t.pinned} aria-label={`${t.pinned ? "Unpin" : "Pin"} ${t.name}`}
@@ -407,7 +474,7 @@ export function PlaylistEditor({
               {writing ? "Saving…" : local?.saved ? same ? "Saved" : "Save changes" : "Save playlist"}
             </button>
             {status?.guest ? null : status?.logged_in ? (
-              <SpotifyControls tracks={tracks} title={title} description={description}
+              <SpotifyControls tracks={tracks} title={title} description={description} paused={paused}
                 ensureLocal={saveLocal} writing={writing}
                 playlistId={local?.id || playlistId} onLogin={status.multi_user ? undefined : onLogin}
                 onPlayback={() => { if (playing && current) toggle(current); }}
@@ -423,6 +490,10 @@ export function PlaylistEditor({
                 Connect Spotify
               </button>
             )}
+            <button type="button" className="icon-btn" onClick={copyList} disabled={!tracks.length}
+              aria-label="Copy song list" title="Copy song list" data-testid="button-copy-list">
+              {copied.startsWith("Copied") ? <Check size={17} /> : <Copy size={17} />}
+            </button>
             <div className="seg" role="group" aria-label="View">
               <button
                 className={view === "list" ? "on" : ""}
@@ -453,19 +524,23 @@ export function PlaylistEditor({
         </div>
       </header>
 
+      {copied && <p className="local-note" role="status">{copied}</p>}
       {localError && <p className="note" role="alert">{localError}</p>}
       {local?.saved && same && <p className="local-note" role="status">{status?.guest
         ? "Saved in Playlists. Your guest mixes are available only in this browser."
         : "Saved in Playlists → Saved."}</p>}
+      {!hideRefresh && !!tracks.length && prompt && onChanged && <ChangeMix busy={!!refreshing?.change}
+        disabled={!!refreshing || pinned === tracks.length} onChange={refresh} />}
       {!hideRefresh && !!tracks.length && <div className="mix-tools">
-        <button type="button" className="btn btn--ghost btn--sm" onClick={refresh}
+        <button type="button" className="btn btn--ghost btn--sm" onClick={() => refresh()}
           disabled={!!refreshing || pinned === tracks.length} data-testid="refresh-mix">
-          <RefreshCw size={15} className={refreshing ? "spin" : ""} /> Refresh mix
+          <RefreshCw size={15} className={refreshing && !refreshing.change ? "spin" : ""} /> Refresh mix
         </button>
         {undo && <button type="button" className="btn btn--ghost btn--sm" disabled={!!refreshing}
-          onClick={() => { setTracks(undo); setUndo(null); setRefreshError(""); }}>
+          onClick={undoRefresh} data-testid="button-undo">
           <Undo2 size={15} /> Undo
         </button>}
+        <span role="status">{changed}</span>
         <span>{pinned ? `${pinned} pinned · ${tracks.length - pinned} to refresh` :
           "Pin songs to keep them when you refresh."}</span>
         {!status?.guest && original && prompt && <label>Discovery
@@ -536,7 +611,7 @@ export function PlaylistEditor({
                   </div>
                 </div>
                 <div className="track__tags">
-                  {(t.tags || []).slice(0, 2).map((g) => (
+                  {(t.fits?.length ? t.fits : t.tags || []).slice(0, 2).map((g) => (
                     <span key={g} className="tag">
                       {g}
                     </span>
