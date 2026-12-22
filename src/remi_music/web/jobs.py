@@ -40,9 +40,9 @@ class JobManager:
     """Serialize ranking and Spotify writes separately from long library imports."""
 
     def __init__(self, keep: int = 50):
-        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="themusic-job")
-        self._sync = ThreadPoolExecutor(max_workers=1, thread_name_prefix="themusic-sync")
-        self._spotify = ThreadPoolExecutor(max_workers=1, thread_name_prefix="themusic-spotify")
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="remi-job")
+        self._sync = ThreadPoolExecutor(max_workers=1, thread_name_prefix="remi-sync")
+        self._spotify = ThreadPoolExecutor(max_workers=1, thread_name_prefix="remi-spotify")
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
         self._keep = keep

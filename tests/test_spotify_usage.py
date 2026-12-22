@@ -6,8 +6,8 @@ from email.utils import formatdate
 import httpx
 import pytest
 
-from themusic.spotify.client import SpotifyClient
-from themusic.spotify.usage import SpotifyRateLimit, SpotifyUsage
+from remi_music.spotify.client import SpotifyClient
+from remi_music.spotify.usage import SpotifyRateLimit, SpotifyUsage
 
 
 def _client(usage, handler, provider=lambda: "fake"):

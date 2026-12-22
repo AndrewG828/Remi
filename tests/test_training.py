@@ -1,7 +1,7 @@
 import numpy as np
 
-from themusic.als import ALSConfig, train_als
-from themusic.item2vec import Item2VecConfig, train_item2vec, vocabulary
+from remi_music.als import ALSConfig, train_als
+from remi_music.item2vec import Item2VecConfig, train_item2vec, vocabulary
 
 from .synthetic import NIGHT, PARTY, corpus
 

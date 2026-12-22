@@ -1,13 +1,13 @@
 import json
 from datetime import UTC, datetime, timedelta
 
-from themusic.history import (
+from remi_music.history import (
     TasteProfile,
     build_from_spotify,
     merge_streaming_export,
     recency_weight,
 )
-from themusic.models import Track, norm
+from remi_music.models import Track, norm
 
 NOW = datetime(2026, 12, 21, tzinfo=UTC)
 

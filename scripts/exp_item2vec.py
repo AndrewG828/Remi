@@ -1,6 +1,6 @@
 """item2vec hyperparameter sweep on validation playlists (continuation task).
 
-Usage: python scripts/exp_item2vec.py   (needs THEMUSIC_HOME data; [ml] extra for gensim)
+Usage: python scripts/exp_item2vec.py   (needs REMI_HOME data; [ml] extra for gensim)
 """
 
 from __future__ import annotations
@@ -10,12 +10,12 @@ import sys
 import time
 from pathlib import Path
 
-from themusic.als import train_als
-from themusic.collect import read_playlists
-from themusic.evaluate import EvalConfig, Scorer, continuation, split
-from themusic.item2vec import Item2VecConfig, train_item2vec
+from remi_music.als import train_als
+from remi_music.collect import read_playlists
+from remi_music.evaluate import EvalConfig, Scorer, continuation, split
+from remi_music.item2vec import Item2VecConfig, train_item2vec
 
-home = Path(os.getenv("THEMUSIC_HOME", "~/.themusic")).expanduser()
+home = Path(os.getenv("REMI_HOME", "~/.remi")).expanduser()
 pls = read_playlists(home / "data" / "playlists.jsonl")
 train, test = split(pls, 0.1)
 val = test[:600][::2]

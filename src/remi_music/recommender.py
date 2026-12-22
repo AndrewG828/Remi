@@ -704,7 +704,7 @@ def make_recommender(catalog: Catalog, embedder: Embedder, taste: TasteProfile |
         raise ValueError(f"unknown engine {engine!r}; choose from {', '.join(ENGINE_CHOICES)}")
     model = load_item_model(Path(home), engine)
     if model is None and engine not in ("auto", "heuristic"):
-        raise ValueError(f"engine {engine!r} isn't trained yet; run `themusic train`")
+        raise ValueError(f"engine {engine!r} isn't trained yet; run `remi train`")
     return Recommender(catalog, embedder, taste, config, item_model=model)
 
 

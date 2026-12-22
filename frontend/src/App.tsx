@@ -24,7 +24,7 @@ const tabFromHash = (): Tab => {
 };
 
 export function App({ initialStatus }: { initialStatus: Status }) {
-  const syncKey = "themusic:spotify-sync" + (initialStatus.multi_user ? ":" + initialStatus.session_tag : "");
+  const syncKey = "remi:spotify-sync" + (initialStatus.multi_user ? ":" + initialStatus.session_tag : "");
   const [tab, setTabState] = useState<Tab>(tabFromHash);
   const [openPlaylist, setOpenPlaylist] = useState<string>();
   const [status, setStatus] = useState(initialStatus);
@@ -43,7 +43,7 @@ export function App({ initialStatus }: { initialStatus: Status }) {
   const [loggingIn, setLoggingIn] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
-  const welcomeKey = "themusic:welcome:" + initialStatus.session_tag;
+  const welcomeKey = "remi:welcome:" + initialStatus.session_tag;
   const [welcome, setWelcome] = useState(() => {
     if (!initialStatus.multi_user || initialStatus.profile.synced_at || initialStatus.profile.artists) return false;
     try { return !sessionStorage.getItem(welcomeKey); } catch { return true; }
@@ -249,9 +249,9 @@ export function App({ initialStatus }: { initialStatus: Status }) {
         Skip to content
       </a>
       <aside className="side">
-        <div className="brand" aria-label="The Music">
+        <div className="brand" aria-label="Remi">
           <span className="brand__dot" aria-hidden />
-          The Music
+          Remi
         </div>
         <button className="find-trigger" aria-keyshortcuts="Meta+k Control+k /" onClick={() => setTab("search")}
           aria-current={tab === "search" ? "page" : undefined}>
@@ -300,9 +300,9 @@ export function App({ initialStatus }: { initialStatus: Status }) {
 
       <main id="main" tabIndex={-1} className="main">
         <header className="mobile-top">
-          <div className="brand" aria-label="The Music">
+          <div className="brand" aria-label="Remi">
             <span className="brand__dot" aria-hidden />
-            The Music
+            Remi
           </div>
           {paused || (status?.user ? (
             <div className="me me--compact" data-testid="text-user-mobile">
@@ -341,7 +341,7 @@ export function App({ initialStatus }: { initialStatus: Status }) {
         )}
         {statusError && (
           <div className="error-note" role="alert">
-            Can't reach the local server ({statusError}). Is <code>themusic serve</code> running?
+            Can't reach the local server ({statusError}). Is <code>remi serve</code> running?
           </div>
         )}
         <MusicSearch active={tab === "search"} key={status?.user?.id || "guest"} paused={!!cooldown}

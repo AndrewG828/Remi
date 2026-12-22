@@ -1,8 +1,8 @@
 import numpy as np
 
-from themusic.history import TasteProfile
-from themusic.itemmodel import ItemModel, engine_status, load_item_model
-from themusic.models import Track, norm
+from remi_music.history import TasteProfile
+from remi_music.itemmodel import ItemModel, engine_status, load_item_model
+from remi_music.models import Track, norm
 
 from .synthetic import NIGHT, PARTY, cluster_model
 
@@ -74,7 +74,7 @@ def test_multi_anchor_keeps_each_corner_of_taste():
 
 
 def test_als_factors_roundtrip_and_fold_in(tmp_path):
-    from themusic.als import ALSConfig, train_als
+    from remi_music.als import ALSConfig, train_als
 
     from .synthetic import corpus
 

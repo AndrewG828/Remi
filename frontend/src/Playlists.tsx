@@ -57,18 +57,20 @@ export function Playlists({ status, onLogin, onCreate, onEdit, initialId }: Prop
     }
   }
 
+  // Read both generations of saved playlists without rewriting the library.
+  const prompt = draft?.description.match(/^(?:Remi|The Music): ([\s\S]*)$/)?.[1];
   if (draft) return <div className="view">
     <button className="btn btn--ghost btn--sm" onClick={() => setDraft(null)}>
       <ArrowLeft size={16} /> All playlists
     </button>
     <PlaylistEditor tracks={draft.tracks} title={draft.title} description={draft.description}
       discovery={draft.discovery ?? 0.5}
-      prompt={draft.description.startsWith("The Music: ") ? draft.description.slice(11) : undefined}
+      prompt={prompt}
       setTracks={tracks => setDraft({ ...draft, tracks })}
       setTitle={title => setDraft({ ...draft, title })}
       original={rows.find(p => p.id === draft.id)} playlistId={draft.id}
       onStored={row => { replace(row); setSaved(true); onEdit(row); }}
-      status={status} onLogin={onLogin} eyebrow={draft.description.replace(/^The Music: /, "")} />
+      status={status} onLogin={onLogin} eyebrow={prompt ?? draft.description} />
   </div>;
 
   const visible = rows.filter(p => p.saved === saved).slice(0, saved ? undefined : 50);

@@ -6,9 +6,9 @@ import random
 
 import numpy as np
 
-from themusic.collect import Playlist
-from themusic.itemmodel import ItemModel
-from themusic.models import Track
+from remi_music.collect import Playlist
+from remi_music.itemmodel import ItemModel
+from remi_music.models import Track
 
 NIGHT = [Track(f"night song {i}", f"Night Artist {i % 4}") for i in range(16)]
 PARTY = [Track(f"party song {i}", f"Party Artist {i % 4}") for i in range(16)]

@@ -97,7 +97,7 @@ class TasteProfile:
     @classmethod
     def load(cls, path: Path) -> TasteProfile:
         if not path.exists():
-            raise RuntimeError("No listening history yet. Run `themusic sync` first.")
+            raise RuntimeError("No listening history yet. Run `remi sync` first.")
         return cls.from_json(json.loads(path.read_text()))
 
 

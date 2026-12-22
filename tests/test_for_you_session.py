@@ -1,7 +1,7 @@
-from themusic.embed import HashingEmbedder
-from themusic.history import TasteProfile
-from themusic.models import Track
-from themusic.web.engine import Ranking
+from remi_music.embed import HashingEmbedder
+from remi_music.history import TasteProfile
+from remi_music.models import Track
+from remi_music.web.engine import Ranking
 
 from .fakes import FakeCatalog
 

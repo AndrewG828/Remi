@@ -1,4 +1,4 @@
-/* The Music: graphite surfaces with a single glass plane for controls. */
+/* Remi: graphite surfaces with a single glass plane for controls. */
 .library { margin: 16px 0 24px; padding: 16px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 12px; }
 .library summary { cursor: pointer; font-weight: 650; color: var(--accent); }
 .library summary span { display: inline-block; margin-left: 8px; font: 13px var(--font-body); color: var(--text-muted); }

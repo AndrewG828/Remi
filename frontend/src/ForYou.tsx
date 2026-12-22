@@ -179,7 +179,7 @@ export function ForYou({
           setTracks={(tracks) => setState((s) => s.tracks === state.tracks ? { ...s, tracks } : s)}
           title={state.title}
           setTitle={(title) => setState((s) => s.revision === state.revision ? { ...s, title } : s)}
-          description="Picked from your listening history by The Music"
+          description="Picked from your listening history by Remi"
           status={status}
           onLogin={onLogin}
           eyebrow="Discovery mix"

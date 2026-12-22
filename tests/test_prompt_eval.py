@@ -2,17 +2,17 @@ import json
 
 from typer.testing import CliRunner
 
-from themusic.cli import app
-from themusic.models import Track
-from themusic.prompt_eval import DRIVE, measure
+from remi_music.cli import app
+from remi_music.models import Track
+from remi_music.prompt_eval import DRIVE, measure
 
 
 def test_eval_prompts_cli_offline_and_reproducible(monkeypatch, tmp_path):
     def unexpected_settings():
         raise AssertionError("offline eval should not load user settings")
 
-    monkeypatch.setattr("themusic.cli.load_settings", unexpected_settings)
-    monkeypatch.setenv("THEMUSIC_HOME", str(tmp_path))
+    monkeypatch.setattr("remi_music.cli.load_settings", unexpected_settings)
+    monkeypatch.setenv("REMI_HOME", str(tmp_path))
     runner = CliRunner()
     result = runner.invoke(app, ["eval-prompts"])
     assert result.exit_code == 0, result.exception

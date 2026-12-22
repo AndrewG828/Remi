@@ -1,8 +1,8 @@
 """The one place the web app touches the recommender.
 
 The engine is picked once per app: the best trained item model under its
-home/models (ALS first, then item2vec; see `themusic train`), else the
-M1 heuristic ranker. Set THEMUSIC_ENGINE=heuristic|als|item2vec to force one.
+home/models (ALS first, then item2vec; see `remi train`), else the
+M1 heuristic ranker. Set REMI_ENGINE=heuristic|als|item2vec to force one.
 """
 
 from __future__ import annotations
@@ -39,7 +39,8 @@ class Ranking:
         with self.lock:
             if not self._loaded:
                 try:
-                    self._model = load_item_model(self.home, os.getenv("THEMUSIC_ENGINE", "auto"))
+                    engine = os.getenv("REMI_ENGINE") or os.getenv("THEMUSIC_ENGINE", "auto")
+                    self._model = load_item_model(self.home, engine)
                 except Exception:  # a broken or partial model shouldn't take the app down
                     self._model = None
                 self._loaded = True

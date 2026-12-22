@@ -1,4 +1,4 @@
-"""FastAPI backend for the local web UI (`themusic serve`)."""
+"""FastAPI backend for the local web UI (`remi serve`)."""
 
 from __future__ import annotations
 
@@ -94,7 +94,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
                shared: bool = False) -> FastAPI:
     """Build the app. `warm=True` precomputes the taste view in the background so the
     first visit to "Your taste" doesn't wait on ~50 cold Deezer lookups."""
-    app = FastAPI(title="The Music", docs_url="/api/docs",
+    app = FastAPI(title="Remi Music", docs_url="/api/docs",
                   openapi_url=None if shared else "/api/openapi.json")
     jobs = jobs or JobManager()
     previews = PreviewCache()
@@ -429,7 +429,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
             if len(prompt) > 48:
                 prompt = prompt[:46].rstrip() + "…"
             title = i.title or prompt[:1].upper() + prompt[1:]
-            item = playlists.write(owner, title, f"The Music: {body.prompt}", rows,
+            item = playlists.write(owner, title, f"Remi: {body.prompt}", rows,
                                    discovery=i.discovery)
             return {"intent": intent_json(i), "tracks": rows, "playlist_id": item["id"]}
 
@@ -622,7 +622,7 @@ def mount_frontend(app: FastAPI, static_dir: Path | None = STATIC_DIR) -> None:
         @app.get("/", include_in_schema=False)
         def missing_frontend():
             return HTMLResponse(
-                "<h2>The Music API is running.</h2><p>The web UI isn't built yet. Run "
+                "<h2>Remi API is running.</h2><p>The web UI isn't built yet. Run "
                 "<code>npm --prefix frontend ci &amp;&amp; npm --prefix frontend run build</code>, "
-                "then restart <code>themusic serve</code>.</p>"
+                "then restart <code>remi serve</code>.</p>"
             )

@@ -113,7 +113,7 @@ class SpotifyAuth:
         with self.store.lock:
             token = self.store.load()
             if token is None:
-                raise RuntimeError("Not logged in to Spotify. Run `themusic login` first.")
+                raise RuntimeError("Not logged in to Spotify. Run `remi login` first.")
             if token["expires_at"] - 60 < time.time():
                 token = self.refresh(token)
             return token["access_token"]
@@ -134,7 +134,7 @@ class SpotifyAuth:
         )
         if resp.status_code == 400:
             # Spotify refresh tokens expire ~6 months after authorization.
-            raise RuntimeError("Spotify session expired. Run `themusic login` again.")
+            raise RuntimeError("Spotify session expired. Run `remi login` again.")
         resp.raise_for_status()
         new = resp.json()
         new.setdefault("refresh_token", token["refresh_token"])

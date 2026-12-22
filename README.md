@@ -1,10 +1,15 @@
-# The Music
+# Remi Music
 
-Personal music recommender and natural-language playlist generator for you and a few friends.
+Remi is a personal music recommender and natural-language playlist generator for you and a few friends.
+
+Upgrading from The Music? Reinstall the checkout with `python -m pip install -e .`
+and run `remi`. Existing `THEMUSIC_HOME` and `THEMUSIC_ENGINE` settings still work.
+New installations default to `~/.remi`. If that directory is absent, Remi uses
+an existing `~/.themusic` instead. Set `REMI_HOME` explicitly to choose a library.
 
 ```bash
-themusic playlist "Don Toliver and Drake vibes, late night" --save
-themusic recommend --save
+remi playlist "Don Toliver and Drake vibes, late night" --save
+remi recommend --save
 ```
 
 ## How it works
@@ -36,7 +41,7 @@ signals from Deezer's free public API and your listening history. Only Personal-
 
 ## How recommendations work
 
-This section explains, in plain language, how The Music turns your listening history and a prompt
+This section explains, in plain language, how Remi turns your listening history and a prompt
 like "Don Toliver and Drake vibes, late night" into a playlist. Small worked examples use made-up
 numbers so the math is easy to follow. The deployed ALS model uses 96 numbers per song.
 
@@ -49,7 +54,7 @@ numbers so the math is easy to follow. The deployed ALS model uses 96 numbers pe
   signed in. We attach matching track links and album art after ranking. Spotify sync files do
   not go into training, evaluation, or the ALS user vector. See [Spotify's API policy](https://developer.spotify.com/documentation/web-api/reference/search).
 - **Deezer** provides additional track and artist metadata, popularity, related artists,
-  album genres, and about 3,200 public playlists (`themusic collect`) that the models learn from.
+  album genres, and about 3,200 public playlists (`remi collect`) that the models learn from.
   Its API is free and needs no account. An exact artist name no longer needs a minimum fan count.
   If none of the requested artists have learned vectors, the app skips the learned similarity
   score instead of substituting your general listening preferences.
@@ -96,7 +101,7 @@ The web app's "why" panel shows exactly these per-feature contributions for ever
 ### 3. ALS: learning a vibe space from playlists
 
 ALS (Alternating Least Squares for implicit feedback, Hu, Koren & Volinsky 2008) is the default model
-(`themusic train`, `src/themusic/als.py`).
+(`remi train`, `src/remi_music/als.py`).
 
 **The grid.** Picture a big table with one row per playlist and one column per song (in the eval split,
 2,867 playlists x 32,208 songs that appear in at least 2 playlists). A cell is 1 if the song is in the
@@ -211,10 +216,10 @@ same artist. It does not measure whether the artist is new to you. See [results]
 
 ```bash
 pip install -e ".[ml]"     # gensim + implicit for fast training (numpy fallbacks otherwise)
-themusic collect           # ~3,000 public Deezer playlists -> THEMUSIC_HOME/data/playlists.jsonl
-themusic train             # collected playlists only -> THEMUSIC_HOME/models/
-themusic eval              # offline eval of every engine -> tables + THEMUSIC_HOME/models/eval.json
-themusic playlist "late night drive vibes" --engine auto   # auto | heuristic | als | item2vec
+remi collect           # ~3,000 public Deezer playlists -> REMI_HOME/data/playlists.jsonl
+remi train             # collected playlists only -> REMI_HOME/models/
+remi eval              # offline eval of every engine -> tables + REMI_HOME/models/eval.json
+remi playlist "late night drive vibes" --engine auto   # auto | heuristic | als | item2vec
 ```
 
 Songs that share playlists get similar vectors. Two trainers produce one vector per song:
@@ -277,15 +282,15 @@ deeper cuts (Hours In Silence, Doing It Wrong, Too Many Nights) in place of Fine
    for better prompt parsing.
 4. Run:
    ```bash
-   themusic login
-   themusic sync              # full on first use, quick afterward
-   themusic sync --full       # optional: rebuild rankings and reconcile removed saves
-   themusic playlist "late night rnb, 20 songs" --explain
+   remi login
+   remi sync              # full on first use, quick afterward
+   remi sync --full       # optional: rebuild rankings and reconcile removed saves
+   remi playlist "late night rnb, 20 songs" --explain
    ```
 
 Full listening history: request **Extended streaming history** at
 https://www.spotify.com/account/privacy/ (arrives by email in a few days) and pass the JSON files
-to `themusic sync --export`.
+to `remi sync --export`.
 
 ## Web UI
 
@@ -308,14 +313,14 @@ New shared accounts can sync after signing in or choose up to five artists
 for a first playlist. Artist selection uses Deezer and works during a Spotify
 cooldown without requiring listening history or an LLM.
 
-Run `themusic eval-prompts` for [offline prompt checks](docs/prompt-eval.md)
+Run `remi eval-prompts` for [offline prompt checks](docs/prompt-eval.md)
 covering artist selection, genre fit, mood and Discovery. These synthetic
 checks are separate from the held-out recommendation evaluation.
 Choose **Save playlist** to keep a mix indefinitely, or use the bookmark on a Recent
 cover. Open a mix to rename it, reorder songs or remove tracks, then save your changes.
 Moving a favorite back to Recent makes it eligible to expire. Only **Save to Spotify**
-creates a Spotify playlist. Local mixes live in `~/.themusic/playlists.sqlite3`
-(or `THEMUSIC_HOME`) by Spotify account, with a separate collection for guests.
+creates a Spotify playlist. Local mixes live in `~/.remi/playlists.sqlite3`
+(or `REMI_HOME`) by Spotify account, with a separate collection for guests.
 
 **Play on Spotify** sends the current order to your active Spotify Premium player
 without creating a playlist. If you connected before playback support, go to
@@ -376,14 +381,14 @@ Needs Node 20+ for the frontend build.
 
 ```bash
 npm --prefix frontend ci
-npm --prefix frontend run build    # writes the bundle to src/themusic/web/static/ (gitignored)
-themusic serve                     # http://127.0.0.1:8000; --no-open skips opening a browser
+npm --prefix frontend run build    # writes the bundle to src/remi_music/web/static/ (gitignored)
+remi serve                     # http://127.0.0.1:8000; --no-open skips opening a browser
 ```
 
 Previews are Deezer's 30-second clips, so playback works without logging in. Saving and syncing
-need `themusic login` or the **Connect Spotify** button in the app.
+need `remi login` or the **Connect Spotify** button in the app.
 
-**Dev mode** (hot reload): keep `themusic serve --no-open` running for the API, then run
+**Dev mode** (hot reload): keep `remi serve --no-open` running for the API, then run
 `npm --prefix frontend run dev` and open http://127.0.0.1:5173. Vite proxies `/api` to port 8000.
 
 ### Shared mode for invited friends
@@ -401,7 +406,7 @@ before showing anyone a library. Friends do not need the repo, developer credent
 3. Stop any server using port 8000. To test with two accounts on one machine, run:
 
    ```bash
-   .venv/bin/themusic serve --shared-origin http://127.0.0.1:8000
+   .venv/bin/remi serve --shared-origin http://127.0.0.1:8000
    ```
 
    Use two different browser profiles, not two tabs of one profile. Each person signs in,
@@ -412,7 +417,7 @@ before showing anyone a library. Friends do not need the repo, developer credent
    HTTPS reverse proxy. Replace the example domain with your real host:
 
    ```bash
-   .venv/bin/themusic serve --no-open --shared-origin https://music.example.com
+   .venv/bin/remi serve --no-open --shared-origin https://music.example.com
    ```
 
    Forward the entire origin, including `/callback`, to loopback port 8000. Preserve the
@@ -421,7 +426,7 @@ before showing anyone a library. Friends do not need the repo, developer credent
    and backups. The command does not provision hosting, DNS, or TLS.
 
 **Storage and sessions.** Each verified Spotify ID gets its own directory under
-`THEMUSIC_HOME/accounts/` (default `~/.themusic/accounts/`), jobs, search index, and ranking
+`REMI_HOME/accounts/` (default `~/.remi/accounts/`), jobs, search index, and ranking
 cache. The host administrator can access the files. A shared account without its own trained
 model uses heuristic ranking. All accounts share the Spotify request budget and cooldown;
 the six-hour sync schedule is per account. Sessions last up to seven days. Sign out on
@@ -435,7 +440,7 @@ the in-app player is still for previews.
 
 **How it fits together**
 
-- `src/themusic/web/app.py`: FastAPI routes. Slow work (playlist, For You, sync, save) runs as
+- `src/remi_music/web/app.py`: FastAPI routes. Slow work (playlist, For You, sync, save) runs as
   background jobs (`POST` returns a `job_id`; poll `GET /api/jobs/{id}` for progress and the
   result). Ranking, Spotify actions and sync have separate workers. Generation reads
   the last completed profile while a sync runs. In the same browser tab, an active sync
@@ -448,7 +453,7 @@ the in-app player is still for previews.
 - `/api/taste` is memoized per profile version and warmed when the server starts.
 - `frontend/`: Vite + React + TypeScript. Interactive API docs are at `/api/docs`.
 
-**Swapping the engine.** `src/themusic/web/engine.py` is the only place the web app touches the
+**Swapping the engine.** `src/remi_music/web/engine.py` is the only place the web app touches the
 recommender. To try a different model (e.g. the Milestone 2 embeddings), change `ENGINE` and
 `build_recommender` there. `contributions()` splits each score into the per-feature bars shown in
 the "why" panel, so update it if the new engine's features differ.

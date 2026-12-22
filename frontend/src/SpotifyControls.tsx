@@ -44,7 +44,7 @@ export function SpotifyControls({ tracks, title, description, playlistId, ensure
   const linked = Boolean(link?.spotify_id || link?.url);
   const disabled = !!busy || writing || !tracks.length;
   const songs = tracks.map(({ name, artist, spotify_uri }) => ({ name, artist, spotify_uri }));
-  const draft = { id: playlistId, tracks: songs, name: title.trim() || "The Music", description: description.slice(0, 300) };
+  const draft = { id: playlistId, tracks: songs, name: title.trim() || "Remi", description: description.slice(0, 300) };
   const conflict = review?.draft === JSON.stringify(draft) ? review : null;
 
   async function run(action: Action, snapshot?: string) {

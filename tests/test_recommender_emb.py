@@ -2,12 +2,12 @@
 
 import random
 
-from themusic.als import ALSConfig, train_als
-from themusic.collect import Playlist
-from themusic.embed import HashingEmbedder
-from themusic.history import TasteProfile
-from themusic.models import Intent, Track, norm
-from themusic.recommender import Recommender, Weights, make_recommender
+from remi_music.als import ALSConfig, train_als
+from remi_music.collect import Playlist
+from remi_music.embed import HashingEmbedder
+from remi_music.history import TasteProfile
+from remi_music.models import Intent, Track, norm
+from remi_music.recommender import Recommender, Weights, make_recommender
 
 from .fakes import fake_catalog
 
@@ -68,7 +68,7 @@ def test_unrecognized_artist_vibes_does_not_silently_become_for_you():
 
 
 def test_discovery_enforces_requested_mix_after_ranking():
-    from themusic.models import Candidate
+    from remi_music.models import Candidate
 
     taste = TasteProfile(spotify_derived=True)
     tracks = [Track(f"song {i}", "artist") for i in range(60)]

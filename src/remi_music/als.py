@@ -121,7 +121,7 @@ def train_als(playlists: Sequence[Playlist], cfg: ALSConfig | None = None,
     log = log or (lambda _m: None)
     keys, meta, counts = vocabulary(playlists, cfg.min_count)
     if not keys:
-        raise ValueError("No songs appear in enough playlists to train on. Run `themusic collect`.")
+        raise ValueError("No songs appear in enough playlists to train on. Run `remi collect`.")
     index = {k: i for i, k in enumerate(keys)}
     sentences = [[index[k] for k in p.keys if k in index] for p in playlists]
     sentences = [s for s in sentences if s]

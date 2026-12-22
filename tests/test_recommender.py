@@ -1,7 +1,7 @@
-from themusic.embed import HashingEmbedder
-from themusic.history import TasteProfile
-from themusic.models import Intent, Track, norm
-from themusic.recommender import Recommender
+from remi_music.embed import HashingEmbedder
+from remi_music.history import TasteProfile
+from remi_music.models import Intent, Track, norm
+from remi_music.recommender import Recommender
 
 from .fakes import fake_catalog
 

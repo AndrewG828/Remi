@@ -1,4 +1,4 @@
-# Working on The Music
+# Working on Remi
 
 Read the current diff and preserve unrelated edits. Use the existing checkout.
 Keep personal data, tokens, model files and generated frontend assets out of Git.
@@ -6,7 +6,7 @@ Keep personal data, tokens, model files and generated frontend assets out of Git
 ## Boundaries
 
 - Keep FastAPI handlers thin. Sync routes live in `web/sync_routes.py`, profile merging
-  in `sync.py`, and request limits in `spotify/usage.py` under `src/themusic/`.
+  in `sync.py`, and request limits in `spotify/usage.py` under `src/remi_music/`.
 - Use the shared Spotify client. Do not probe the live service to run tests. Test
   cooldowns with fake clocks, mocked HTTP and a temporary database. Check request
   counts, account isolation, restart behavior and duplicate syncs.

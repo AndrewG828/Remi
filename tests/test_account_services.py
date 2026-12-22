@@ -5,10 +5,10 @@ from unittest.mock import Mock
 
 from fastapi.testclient import TestClient
 
-from themusic.config import Settings
-from themusic.spotify.usage import SpotifyUsage
-from themusic.web import create_app, engine
-from themusic.web.services import default_services
+from remi_music.config import Settings
+from remi_music.spotify.usage import SpotifyUsage
+from remi_music.web import create_app, engine
+from remi_music.web.services import default_services
 
 from .test_web import FakeSpotify
 
@@ -26,7 +26,7 @@ def test_provided_token_store_does_not_fall_back_to_disk(tmp_path):
 
 
 def test_account_services(tmp_path, monkeypatch):
-    monkeypatch.setenv("THEMUSIC_HOME", str(tmp_path))
+    monkeypatch.setenv("REMI_HOME", str(tmp_path))
     loaded = []
     monkeypatch.setattr(engine, "load_item_model", lambda home, name: loaded.append(home))
     shared = SpotifyUsage(tmp_path / "usage.sqlite3")

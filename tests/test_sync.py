@@ -2,9 +2,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from themusic.history import TasteProfile, build_from_spotify
-from themusic.models import Track
-from themusic.sync import quick_sync
+from remi_music.history import TasteProfile, build_from_spotify
+from remi_music.models import Track
+from remi_music.sync import quick_sync
 
 NOW = datetime.now(UTC).replace(microsecond=0)
 

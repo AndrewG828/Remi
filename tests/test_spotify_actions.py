@@ -10,12 +10,12 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from themusic.history import TasteProfile
-from themusic.spotify import SpotifyAuth, SpotifyClient, TokenStore
-from themusic.spotify.auth import PLAYBACK_SCOPE, SCOPES
-from themusic.web import create_app
-from themusic.web.jobs import JobManager
-from themusic.web.playlists import PlaylistStore
+from remi_music.history import TasteProfile
+from remi_music.spotify import SpotifyAuth, SpotifyClient, TokenStore
+from remi_music.spotify.auth import PLAYBACK_SCOPE, SCOPES
+from remi_music.web import create_app
+from remi_music.web.jobs import JobManager
+from remi_music.web.playlists import PlaylistStore
 
 TRACK = {"name": "First", "artist": "A", "spotify_uri": "spotify:track:1"}
 SONG = {"name": "Second", "artist": "B"}

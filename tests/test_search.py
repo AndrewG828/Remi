@@ -4,13 +4,13 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from themusic.deezer import Deezer
-from themusic.history import TasteProfile
-from themusic.models import Track
-from themusic.web import create_app
-from themusic.web.library import account_path
-from themusic.web.playlists import PlaylistStore
-from themusic.web.services import Services
+from remi_music.deezer import Deezer
+from remi_music.history import TasteProfile
+from remi_music.models import Track
+from remi_music.web import create_app
+from remi_music.web.library import account_path
+from remi_music.web.playlists import PlaylistStore
+from remi_music.web.services import Services
 
 EMPTY = {"tracks": [], "artists": [], "playlists": []}
 

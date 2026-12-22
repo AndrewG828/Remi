@@ -19,7 +19,7 @@ from .spotify.usage import SpotifyUsage
 from .sync import quick_sync
 from .web.library import Library, account_path, exact_key, local_index, same_profile
 
-app = typer.Typer(help="The Music: recommendations and prompt-to-playlist.", no_args_is_help=True)
+app = typer.Typer(help="Remi: recommendations and prompt-to-playlist.", no_args_is_help=True)
 console = Console()
 
 
@@ -34,7 +34,7 @@ def _taste(s: Settings) -> TasteProfile:
         return TasteProfile.load(s.history_path)
     except RuntimeError:
         console.print("[yellow]No synced history; results won't be personalized. "
-                      "Run `themusic sync`.[/yellow]")
+                      "Run `remi sync`.[/yellow]")
         return TasteProfile()
 
 
@@ -140,7 +140,7 @@ def playlist(
         tracks = rec.playlist(intent, tuple(seeds))
     _show(tracks, explain)
     if save:
-        _save(s, cache, intent.title or prompt[:60], f"The Music: {prompt}", tracks, public)
+        _save(s, cache, intent.title or prompt[:60], f"Remi: {prompt}", tracks, public)
 
 
 @app.command()
@@ -159,7 +159,7 @@ def recommend(
         tracks = rec.recommend(n)
     _show(tracks, explain)
     if save:
-        _save(s, cache, "The Music: For You", "Picked from your listening history", tracks, False)
+        _save(s, cache, "Remi: For You", "Picked from your listening history", tracks, False)
 
 
 @app.command()
@@ -195,7 +195,7 @@ def serve(
             raise typer.BadParameter("Local mode requires loopback. Use --shared-origin for shared access.")
         url = f"http://{'[::1]' if host == '::1' else host}:{port}"
         server = create_app(default_services(), warm=True)
-    console.print(f"[green]The Music is running at {url}[/green]  (Ctrl+C to stop)")
+    console.print(f"[green]Remi is running at {url}[/green]  (Ctrl+C to stop)")
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     uvicorn.run(server, host=host, port=port, log_level="warning", access_log=not shared_origin)
@@ -271,7 +271,7 @@ def _playlists(s: Settings):
     path = data_dir(s.home) / "playlists.jsonl"
     pls = read_playlists(path)
     if not pls:
-        console.print(f"[red]No playlists at {path}. Run `themusic collect` first.[/red]")
+        console.print(f"[red]No playlists at {path}. Run `remi collect` first.[/red]")
         raise typer.Exit(1)
     return pls
 
@@ -290,7 +290,7 @@ def train(
     s = load_settings()
     corpus = _playlists(s)
     root = models_dir(s.home)
-    # Multi-anchor exponent tuned by `themusic eval`, if it has been run.
+    # Multi-anchor exponent tuned by `remi eval`, if it has been run.
     tuned = json.loads((root / "eval.json").read_text()).get("anchor_p", {}) if (
         root / "eval.json").exists() else {}
     if engine in ("all", "als"):
@@ -319,7 +319,7 @@ def eval_prompts() -> None:
 
 @app.command(name="eval")
 def eval_cmd() -> None:
-    """Offline evaluation of every engine; writes THEMUSIC_HOME/models/eval.json."""
+    """Offline evaluation of every engine; writes REMI_HOME/models/eval.json."""
     import json
 
     from .evaluate import METRIC_COLS, EvalConfig, run_eval, table_rows

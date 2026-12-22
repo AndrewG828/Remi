@@ -3,12 +3,12 @@ from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient
 
-from themusic.embed import HashingEmbedder
-from themusic.history import TasteProfile
-from themusic.intent import HeuristicIntentParser
-from themusic.models import Track
-from themusic.web.app import create_app
-from themusic.web.services import Services
+from remi_music.embed import HashingEmbedder
+from remi_music.history import TasteProfile
+from remi_music.intent import HeuristicIntentParser
+from remi_music.models import Track
+from remi_music.web.app import create_app
+from remi_music.web.services import Services
 
 from .fakes import fake_catalog
 

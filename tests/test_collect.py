@@ -1,9 +1,9 @@
 import httpx
 
-from themusic.collect import Playlist, PlaylistCollector, history_sequences, read_playlists, seed_queries
-from themusic.deezer import Deezer
-from themusic.history import TasteProfile
-from themusic.models import Track
+from remi_music.collect import Playlist, PlaylistCollector, history_sequences, read_playlists, seed_queries
+from remi_music.deezer import Deezer
+from remi_music.history import TasteProfile
+from remi_music.models import Track
 
 
 def _row(title, artist, rank=1000):

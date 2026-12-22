@@ -7,9 +7,9 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 
-from themusic.config import Settings
-from themusic.spotify import SpotifyAuth, SpotifyClient
-from themusic.web.multiuser import create_shared_app
+from remi_music.config import Settings
+from remi_music.spotify import SpotifyAuth, SpotifyClient
+from remi_music.web.multiuser import create_shared_app
 
 ORIGIN = "https://music.example.test"
 
@@ -140,7 +140,7 @@ def test_pause_before_login_avoids_unusable_redirect(settings):
 
 
 def test_static_cache_does_not_cache_private_data(settings, tmp_path, monkeypatch):
-    from themusic.web import multiuser
+    from remi_music.web import multiuser
 
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets/index-a12Bc345.js").write_text("void 0")
@@ -154,7 +154,7 @@ def test_static_cache_does_not_cache_private_data(settings, tmp_path, monkeypatc
 
 
 def test_shared_text_encoder_loads_once(settings, monkeypatch):
-    from themusic.web import services
+    from remi_music.web import services
 
     loads = []
 

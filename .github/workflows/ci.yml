@@ -18,7 +18,7 @@ jobs:
           python -m pip wheel --no-deps --wheel-dir dist .
           python -m pip install --no-deps --force-reinstall dist/*.whl
           cd "$RUNNER_TEMP"
-          python -c 'from themusic.spotify.usage import SpotifyUsage; assert SpotifyUsage().summary()["total"] == 0'
+          python -c 'from remi_music.spotify.usage import SpotifyUsage; assert SpotifyUsage().summary()["total"] == 0'
   frontend:
     runs-on: ubuntu-latest
     defaults:

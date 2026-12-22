@@ -342,7 +342,7 @@ export function Create({
           setTracks={(tracks) => setState((s) => s.tracks === state.tracks ? { ...s, tracks } : s)}
           title={state.title}
           setTitle={(title) => set({ title })}
-          description={`The Music: ${state.intent?.raw_prompt || state.prompt}`}
+          description={`Remi: ${state.intent?.raw_prompt || state.prompt}`}
           status={status}
           onLogin={onLogin}
           eyebrow="Playlist"

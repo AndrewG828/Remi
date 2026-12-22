@@ -3,8 +3,8 @@ import json
 import httpx
 import pytest
 
-from themusic.spotify.auth import _pkce_pair
-from themusic.spotify.client import SpotifyClient
+from remi_music.spotify.auth import _pkce_pair
+from remi_music.spotify.client import SpotifyClient
 
 
 def _client(handler):
@@ -12,7 +12,7 @@ def _client(handler):
 
 
 def test_seed_search_only_accepts_exact_primary_and_caches():
-    from themusic.intent import HeuristicIntentParser, spotify_seeds
+    from remi_music.intent import HeuristicIntentParser, spotify_seeds
 
     calls = []
 
@@ -32,7 +32,7 @@ def test_seed_search_only_accepts_exact_primary_and_caches():
 
 
 def test_seed_survives_spotify_outage():
-    from themusic.intent import HeuristicIntentParser, spotify_seeds
+    from remi_music.intent import HeuristicIntentParser, spotify_seeds
 
     sp = _client(lambda _: httpx.Response(503))
     intent, tracks = spotify_seeds(HeuristicIntentParser(), "Jigitz vibes", {"jigitz": 1}, sp)

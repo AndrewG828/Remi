@@ -120,4 +120,5 @@ class PlaylistStore:
 def _legacy_auto_mix(row: dict) -> bool:
     """Hide old automatic suggestions without deleting them or hiding manual moves."""
     return (row["title"] == "For You" and not row.get("moved_to_recent")
-            and row["description"] == "Picked from your listening history by The Music")
+            and row["description"] in {"Picked from your listening history by Remi",
+                                       "Picked from your listening history by The Music"})

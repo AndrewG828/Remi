@@ -1,9 +1,9 @@
 import numpy as np
 
-from themusic.als import ALSConfig
-from themusic.evaluate import EvalConfig, metrics, run_eval, split, table_rows, user_folds
-from themusic.history import TasteProfile
-from themusic.item2vec import Item2VecConfig
+from remi_music.als import ALSConfig
+from remi_music.evaluate import EvalConfig, metrics, run_eval, split, table_rows, user_folds
+from remi_music.history import TasteProfile
+from remi_music.item2vec import Item2VecConfig
 
 from .synthetic import NIGHT, corpus
 
@@ -58,7 +58,7 @@ def test_run_eval_end_to_end_numpy():
 def test_synced_history_never_enters_training_or_evaluation():
     import pytest
 
-    from themusic.collect import history_sequences
+    from remi_music.collect import history_sequences
 
     profile = TasteProfile.from_json({"artist_weights": {}, "track_weights": {}, "tracks": {}})
     with pytest.raises(ValueError, match="Spotify"):

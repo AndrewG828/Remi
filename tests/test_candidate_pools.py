@@ -5,10 +5,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from themusic.embed import HashingEmbedder
-from themusic.history import TasteProfile
-from themusic.models import Intent, Track
-from themusic.web import engine
+from remi_music.embed import HashingEmbedder
+from remi_music.history import TasteProfile
+from remi_music.models import Intent, Track
+from remi_music.web import engine
 
 from .fakes import fake_catalog
 

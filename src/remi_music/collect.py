@@ -1,8 +1,8 @@
 """Training data: playlists as co-occurrence "sentences".
 
-`themusic collect` searches Deezer user playlists for your top artists and a
+`remi collect` searches Deezer user playlists for your top artists and a
 mood/genre lexicon, then stores each playlist's tracks as one JSON line in
-THEMUSIC_HOME/data/playlists.jsonl. Collection is resumable: playlists already
+REMI_HOME/data/playlists.jsonl. Collection is resumable: playlists already
 in the file are skipped, so re-running only fetches what's new.
 
 Playlist bodies are not written to the shared SQLite cache (the JSONL file *is*

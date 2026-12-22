@@ -2,7 +2,7 @@ import json
 
 import httpx
 
-from themusic.intent import HeuristicIntentParser, LLMIntentParser, intent_from_dict
+from remi_music.intent import HeuristicIntentParser, LLMIntentParser, intent_from_dict
 
 from .fakes import fake_catalog
 

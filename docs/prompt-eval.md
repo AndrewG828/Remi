@@ -1,8 +1,8 @@
 # Offline prompt checks
 
-Run `themusic eval-prompts` from an installed checkout. It prints JSON to stdout.
+Run `remi eval-prompts` from an installed checkout. It prints JSON to stdout.
 Use `python -m pytest -q tests/test_prompt_eval.py tests/test_intent.py` for
-regression checks. Unlike `themusic eval`, this command does not read playlists,
+regression checks. Unlike `remi eval`, this command does not read playlists,
 train models, write to the profile directory, or call Spotify, Deezer or an LLM.
 
 The fixture exercises the real heuristic parser with an exact local artist lookup,

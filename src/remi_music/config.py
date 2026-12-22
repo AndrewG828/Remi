@@ -42,7 +42,12 @@ class Settings:
 
 def load_settings() -> Settings:
     load_dotenv()
-    home = Path(os.getenv("THEMUSIC_HOME", "~/.themusic")).expanduser()
+    configured = os.getenv("REMI_HOME") or os.getenv("THEMUSIC_HOME")
+    home = Path(configured or "~/.remi").expanduser()
+    if not configured and not home.exists():
+        legacy = Path.home() / ".themusic"
+        if legacy.is_dir():
+            home = legacy
     home.mkdir(parents=True, exist_ok=True)
     return Settings(
         spotify_client_id=os.getenv("SPOTIFY_CLIENT_ID", ""),

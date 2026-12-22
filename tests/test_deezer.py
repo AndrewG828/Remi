@@ -1,9 +1,9 @@
 import httpx
 
-from themusic.deezer import Deezer
-from themusic.embed import HashingEmbedder
-from themusic.models import Intent, norm
-from themusic.recommender import Recommender
+from remi_music.deezer import Deezer
+from remi_music.embed import HashingEmbedder
+from remi_music.models import Intent, norm
+from remi_music.recommender import Recommender
 
 ARTISTS = {"drake": (1, "Drake"), "don toliver": (2, "Don Toliver"), "ed sheeran": (3, "Ed Sheeran")}
 

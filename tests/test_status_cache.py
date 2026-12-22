@@ -4,11 +4,11 @@ from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient
 
-from themusic.config import Settings
-from themusic.history import TasteProfile
-from themusic.models import Track
-from themusic.web import create_app
-from themusic.web.services import default_services
+from remi_music.config import Settings
+from remi_music.history import TasteProfile
+from remi_music.models import Track
+from remi_music.web import create_app
+from remi_music.web.services import default_services
 
 from .test_web import FakeSpotify
 

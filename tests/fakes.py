@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from themusic.models import Track
+from remi_music.models import Track
 
 SIMILAR = {
     "don toliver": [("Travis Scott", 0.9), ("Gunna", 0.7), ("Lil Uzi Vert", 0.6)],

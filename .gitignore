@@ -10,5 +10,5 @@ build/
 data/
 .DS_Store
 node_modules/
-src/themusic/web/static/
+src/remi_music/web/static/
 *.tsbuildinfo

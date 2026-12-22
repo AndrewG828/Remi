@@ -48,7 +48,7 @@ export function Session() {
     if (!status?.multi_user) return;
     // A callback or logout creates a new document. Ask other tabs to revalidate
     // against the server rather than trusting account information from a tab.
-    const channel = "BroadcastChannel" in window ? new BroadcastChannel("themusic:session") : null;
+    const channel = "BroadcastChannel" in window ? new BroadcastChannel("remi:session") : null;
     const check = async () => {
       try {
         const next = await api.get<SessionStatus>("/api/status");
@@ -112,7 +112,7 @@ export function Session() {
   return (
     <main className="session">
       <div className="session__content">
-        <div className="brand"><AudioLines size={26} color="var(--accent)" aria-hidden />The Music</div>
+        <div className="brand"><AudioLines size={26} color="var(--accent)" aria-hidden />Remi</div>
         {failed ? (
           <>
             <p role="alert">Couldn’t reach the server. Check your connection and try again.</p>

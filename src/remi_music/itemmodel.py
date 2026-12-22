@@ -9,7 +9,7 @@ song (Track.key). On top of the song vectors it keeps
   ("late night", "driving"), i.e. a *learned* vibe, centered so that songs that
   are in every playlist (mega hits) don't own every mood.
 
-Models live in THEMUSIC_HOME/models/<name>/ as vectors.npz + meta.json.
+Models live in REMI_HOME/models/<name>/ as vectors.npz + meta.json.
 """
 
 from __future__ import annotations

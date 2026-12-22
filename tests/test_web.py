@@ -2,14 +2,14 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from themusic.deezer import Deezer
-from themusic.embed import HashingEmbedder
-from themusic.history import TasteProfile
-from themusic.intent import HeuristicIntentParser
-from themusic.models import Track
-from themusic.web import create_app
-from themusic.web.jobs import JobManager
-from themusic.web.services import Services
+from remi_music.deezer import Deezer
+from remi_music.embed import HashingEmbedder
+from remi_music.history import TasteProfile
+from remi_music.intent import HeuristicIntentParser
+from remi_music.models import Track
+from remi_music.web import create_app
+from remi_music.web.jobs import JobManager
+from remi_music.web.services import Services
 
 from .test_deezer import handler as deezer_handler
 
@@ -76,9 +76,9 @@ class FakeSpotify:
 
 @pytest.fixture(autouse=True)
 def _no_trained_models(tmp_path, monkeypatch):
-    """Keep tests off the real ~/.themusic models: an empty home means the heuristic engine."""
-    monkeypatch.setenv("THEMUSIC_HOME", str(tmp_path))
-    monkeypatch.delenv("THEMUSIC_ENGINE", raising=False)
+    """Keep tests off the real ~/.remi models: an empty home means the heuristic engine."""
+    monkeypatch.setenv("REMI_HOME", str(tmp_path))
+    monkeypatch.delenv("REMI_ENGINE", raising=False)
 
 
 @pytest.fixture
@@ -148,7 +148,7 @@ def test_auto_sync_never_bootstraps_or_crosses_accounts(env):
 def test_auto_sync_respects_cooldown_before_account_lookup(env, monkeypatch):
     import time
 
-    from themusic.spotify.usage import SpotifyUsage
+    from remi_music.spotify.usage import SpotifyUsage
 
     client, jobs, sp, _ = env
     services = client.app.state.services
@@ -222,7 +222,7 @@ def test_sync_does_not_block_generation_or_start_twice(env, monkeypatch):
 
 
 def test_artwork_does_not_delay_or_overwrite_edits(env, monkeypatch):
-    from themusic.models import Candidate
+    from remi_music.models import Candidate
 
     engine = env[0].app.state.ranking
 
@@ -249,7 +249,7 @@ def test_artwork_does_not_delay_or_overwrite_edits(env, monkeypatch):
 
 
 def test_refresh_reserves_the_pinned_slot(env, monkeypatch):
-    from themusic.models import Candidate
+    from remi_music.models import Candidate
 
     engine = env[0].app.state.ranking
 
@@ -317,11 +317,12 @@ def test_local_playlists_isolate_accounts_and_fail_closed(env):
     assert client.get(path).json() == [first]
 
 
-def test_legacy_automatic_for_you_is_hidden_but_saves_are_kept(env):
+@pytest.mark.parametrize("brand", ["The Music", "Remi"])
+def test_legacy_automatic_for_you_is_hidden_but_saves_are_kept(env, brand):
     client = env[0]
     path = "/api/playlists"
     old = client.post(path, json=dict(title="For You", saved=False, tracks=[],
-                      description="Picked from your listening history by The Music")).json()
+                      description=f"Picked from your listening history by {brand}")).json()
     assert client.get(path).json() == []
     saved = client.post(path, json=dict(old, saved=True)).json()
     assert client.get(path).json() == [saved]
@@ -347,7 +348,7 @@ def test_only_recent_playlists_expire(env):
 def test_library_is_account_bound_and_filters_discovery(env, tmp_path):
     import json
 
-    from themusic.web.library import account_path
+    from remi_music.web.library import account_path
 
     client = env[0]
     services = client.app.state.services
@@ -414,8 +415,8 @@ def test_local_usage_panel_does_not_request_spotify(env, monkeypatch):
 
 def test_cached_account_quick_sync_two_requests_vs_full_pagination(env):
     """Deterministic end-to-end comparison, not a live Spotify quota estimate."""
-    from themusic.spotify import SpotifyClient
-    from themusic.spotify.usage import SpotifyUsage
+    from remi_music.spotify import SpotifyClient
+    from remi_music.spotify.usage import SpotifyUsage
 
     client, jobs, _, store = env
     services = client.app.state.services
@@ -448,7 +449,7 @@ def test_cached_account_quick_sync_two_requests_vs_full_pagination(env):
 def test_exact_library_and_synced_matches_avoid_search(env, tmp_path, monkeypatch):
     import json
 
-    from themusic.web.library import account_path
+    from remi_music.web.library import account_path
 
     client, _, sp, store = env
     services = client.app.state.services
@@ -530,9 +531,9 @@ def test_taste_view_is_memoized_until_the_profile_changes(env):
 
 
 def test_contributions_include_learned_embedding():
-    from themusic.models import Candidate
-    from themusic.recommender import Weights
-    from themusic.web import engine
+    from remi_music.models import Candidate
+    from remi_music.recommender import Weights
+    from remi_music.web import engine
 
     c = Candidate(Track("No Pole", "Don Toliver"))
     c.features = {"vibe": 0.5, "seed": 1.0, "emb": 0.8, "taste": 0.2, "tag_hit": 0.0,

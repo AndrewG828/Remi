@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "themusic"
+name = "remi-music"
 version = "0.1.0"
-description = "Personal music recommender and natural-language playlist generator"
+description = "Remi Music: personal recommendations and natural-language playlists"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -33,10 +33,10 @@ ml = [
 dev = ["pytest>=8.0", "ruff>=0.5"]
 
 [project.scripts]
-themusic = "themusic.cli:app"
+remi = "remi_music.cli:app"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/themusic"]
+packages = ["src/remi_music"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -50,4 +50,4 @@ target-version = "py311"
 select = ["E", "F", "I", "B", "UP"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/themusic/intent.py" = ["E501"]  # LLM prompt text
+"src/remi_music/intent.py" = ["E501"]  # LLM prompt text
