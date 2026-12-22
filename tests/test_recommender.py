@@ -1,6 +1,6 @@
 from remi_music.embed import HashingEmbedder
 from remi_music.history import TasteProfile
-from remi_music.models import Intent, Track, norm
+from remi_music.models import Candidate, Intent, Track, norm
 from remi_music.recommender import Recommender
 
 from .fakes import fake_catalog
@@ -8,6 +8,31 @@ from .fakes import fake_catalog
 
 def _rec(taste=None):
     return Recommender(fake_catalog(), HashingEmbedder(), taste)
+
+
+def test_artist_focus_relaxes_only_requested_caps_without_losing_quotas():
+    rec = _rec()
+    rows = [Candidate(Track(str(i), artist), features={"seed": 1}, score=100 - j * 10 - i)
+            for j, artist in enumerate(("A", "B", "C", "D", "E")) for i in range(10)]
+    intent = Intent(seed_artists=["A", "B"], length=10, discovery=1, exclude_artists=["C"])
+
+    def known(t):
+        return int(t.name) % 2 == 0
+
+    def artists():
+        picks = rec._discovery_mix(rows, intent, {}, (), known)
+        assert len({c.track.key for c in picks}) == 10
+        assert sum(not known(c.track) for c in picks) == int(10 * intent.discovery)
+        return [c.track.artist for c in picks]
+
+    assert artists().count("A") == 3
+    rec.cfg.artist_focus = True
+    for fraction in (0, .3, .5, .7, 1):
+        intent.discovery = fraction
+        names = artists()
+        assert names.count("A") == names.count("B") == 5
+    intent.reference_tracks = [Track("Other", "A")]
+    assert artists().count("A") == 3
 
 
 def test_prompt_playlist_stays_in_the_neighborhood():

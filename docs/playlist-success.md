@@ -77,3 +77,36 @@ which could resolve to an artist or obscure the requested name. The fourth
 resolved two artists to a single collaboration with one track. The mood
 parser change follows these measurements; its regression tests check intent,
 not end-to-end success. Keep these examples outside future certification sets.
+
+## Catalog-verified curation experiment
+
+Run `python scripts/playlist_success.py docs/playlist-curated-dev.json` to
+recompute the metrics from anonymized numeric grades and synthetic prompts.
+This is a replay of scoring, not a fresh model run. The 40 diagnostics were
+used during iteration. None of these 112 prompts can certify the goal.
+
+| Offline candidate | Development | Diagnostics |
+|---|---:|---:|
+| Verified proposals and catalog shortlist | 68/72 | 31/40 |
+| Additional artist and energy review | 68/72 | 37/40 |
+| Additional exercise-specific review | 70/72 | 37/40 |
+
+The last candidate passed 107/112 and all 560 synthetic Discovery checks.
+EDM was weakest at 12/14. The remaining misses involved energy, variety or
+the stylistic fit of neighboring artists. Repeated grading of unchanged
+lists was avoided. These results do not measure the shipped Balanced ranker.
+
+GPT-5.4 proposed titles from synthetic requests. We retained up to 12
+verified title/artist matches per request from public Deezer data, then
+GPT-6 Luna chose from those and up to 115 eligible catalog candidates.
+For one truncated selection we used its verified proposal order instead.
+The artist review can relax the default artist cap on direct requests, not
+song references. The exercise pass checks for sustained momentum. The
+existing selector enforces uniqueness, exclusions and the library split.
+Claude Sonnet 4.6 independently graded ordered titles and artists without
+seeing the model, its reasoning or previous grades.
+
+No online curation service is enabled. The app does not send personal
+library data or guest requests to these experiment models. The optional
+artist cap is off by default. Only a separate, frozen, unseen evaluation
+can establish whether the offline candidate clears the target.

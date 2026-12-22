@@ -96,6 +96,8 @@ class RecommenderConfig:
     # The CLI's sequence() can still use out-of-neighborhood chart tracks.
     strict_mix: bool = field(default=False, kw_only=True)
     joint_charts: bool = field(default=False, kw_only=True)
+    # Only for an explicit artist request, never for "sounds like" prompts.
+    artist_focus: bool = field(default=False, kw_only=True)
     similar_per_seed: int = 15
     similar_per_taste_artist: int = 10
     taste_artists: int = 25
@@ -345,7 +347,10 @@ class Recommender:
                         if len(picks[side]) >= targets[side]:
                             break
                         artist = norm(c.track.artist)
-                        if counts.get(artist, 0) >= cap + int(artist in seeds) or c in picks[side]:
+                        limit = cap + int(artist in seeds)
+                        if self.cfg.artist_focus and artist in seeds and not intent.reference_tracks:
+                            limit = max(limit, math.ceil(n / len(seeds)))
+                        if counts.get(artist, 0) >= limit or c in picks[side]:
                             continue
                         picks[side].append(c)
                         counts[artist] = counts.get(artist, 0) + 1
