@@ -259,9 +259,27 @@ def create_app(services: Services, jobs: JobManager | None = None,
         }
 
     # ---- status & taste ----------------------------------------------------
+    # Focus polls share one disk read, not the full profile or any session state.
+    status_lock = threading.Lock()
+    status_memo: dict[tuple, dict] = {}
+
+    def profile_stats(logged_in: bool, account: str | None) -> dict:
+        with status_lock:
+            version = services.history_mtime()
+            key = (logged_in, account, version)
+            if key in status_memo:
+                return status_memo[key]
+            status_memo.clear()
+            taste = services.taste()
+            stats = {"tracks": len(taste.tracks), "artists": len(taste.artist_weights),
+                     "synced_at": version}
+            # Don't pin a missing-history fallback or share an unidentified login.
+            if version is not None and (account or not logged_in) and (taste.tracks or taste.artist_weights):
+                status_memo[key] = stats
+            return stats
+
     @app.get("/api/status")
     def status(request: Request) -> dict:
-        taste = services.taste()
         user, user_error = None, None
         try:
             me = services.me()
@@ -271,18 +289,18 @@ def create_app(services: Services, jobs: JobManager | None = None,
                         "image": images[0]["url"] if images else None}
         except Exception as e:
             user_error = str(e)
+        logged_in = services.logged_in()
         return {
             "engine": ranking.engine_name(),
             "catalog": type(services.catalog).__name__.lower(),
             "llm_parser": services.llm,
             **({"multi_user": True, "session_tag": request.state.session_tag} if shared else {}),
             "spotify_configured": services.auth is not None,
-            "logged_in": services.logged_in(),
+            "logged_in": logged_in,
             "user": user,
             "user_error": user_error,
             "login": dict(login_state),
-            "profile": {"tracks": len(taste.tracks), "artists": len(taste.artist_weights),
-                        "synced_at": services.history_mtime()},
+            "profile": profile_stats(logged_in, user["id"] if user else None),
         }
 
     # The taste view is a pure function of the profile, but cold it costs ~50 Deezer
@@ -463,6 +481,8 @@ def create_app(services: Services, jobs: JobManager | None = None,
         return {"job_id": jobs.submit("refresh", run).id}
 
     def invalidate_caches() -> None:
+        with status_lock:
+            status_memo.clear()
         search_index.cache_clear()
         ranking.clear_pools()
         with parse_lock:

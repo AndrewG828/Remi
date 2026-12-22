@@ -120,9 +120,61 @@ def test_callback_denial_cooldown_and_expired_flow(settings):
     assert "expired" in c.get(f"/callback?state={state}&code=a").headers["location"]
     assert "denied" in c.get(f"/callback?state={begin(c)}&error=denied").headers["location"]
     assert "failed" in c.get(f"/callback?state={begin(c)}&code=unavailable").headers["location"]
+    state = begin(c)
     registry.usage.block_until(time.time() + 60, "rate")
-    assert "paused" in c.get(f"/callback?state={begin(c)}&code=a").headers["location"]
+    assert "paused" in c.get(f"/callback?state={state}&code=a").headers["location"]
     assert not registry.accounts and not registry.sessions
+
+
+def test_pause_before_login_avoids_unusable_redirect(settings):
+    app = create_shared_app(settings, ORIGIN)
+    c = browser(app)
+    registry = app.state.registry
+    retry = time.time() + 120
+    registry.usage.block_until(retry, "quota")
+    response = c.post("/api/login")
+    assert response.status_code == 429
+    assert int(response.headers["retry-after"]) in {119, 120}
+    assert not registry.flows
+    assert c.get("/api/status").json()["retry_at"] == retry
+
+
+def test_static_cache_does_not_cache_private_data(settings, tmp_path, monkeypatch):
+    from themusic.web import multiuser
+
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets/index-a12Bc345.js").write_text("void 0")
+    (tmp_path / "index.html").write_text("app")
+    mount = multiuser.mount_frontend
+    monkeypatch.setattr(multiuser, "mount_frontend", lambda app: mount(app, tmp_path))
+    c = browser(create_shared_app(settings, ORIGIN))
+    assert "immutable" in c.get("/assets/index-a12Bc345.js").headers["cache-control"]
+    for path in ("/", "/assets/missing.js", "/api/status", "/api/playlists"):
+        assert "no-store" in c.get(path).headers["cache-control"]
+
+
+def test_shared_text_encoder_loads_once(settings, monkeypatch):
+    from themusic.web import services
+
+    loads = []
+
+    class FakeEncoder:
+        def encode(self, texts):
+            return texts
+
+    monkeypatch.setattr(services, "make_embedder", lambda name: loads.append(name) or FakeEncoder())
+    app = create_shared_app(settings, ORIGIN)
+    for name in ("Alice", "Bob"):
+        sign_in(browser(app), name)
+    assert not loads
+    accounts = app.state.registry.accounts
+
+    def encode(name):
+        return accounts[name].app.state.services.embedder.encode([name])
+
+    with ThreadPoolExecutor(2) as pool:
+        assert list(pool.map(encode, accounts)) == [["Alice"], ["Bob"]]
+    assert len(loads) == 1
 
 
 def test_shared_requires_secure_origin(settings):

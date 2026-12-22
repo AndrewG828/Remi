@@ -21,6 +21,23 @@ from ..spotify.usage import SpotifyRateLimit, SpotifyUsage
 from .jobs import Job
 
 
+class SharedEncoder:
+    """Load one pretrained text model per server, without caching user inputs."""
+
+    def __init__(self, name: str):
+        self.name = name
+        self._model: Embedder | None = None
+        self._lock = threading.Lock()
+
+    def encode(self, texts: list[str]):
+        # A transformer can change its device/eval state during inference. Do not
+        # overlap calls, but keep ranking, catalog I/O and sync outside this lock.
+        with self._lock:
+            if self._model is None:
+                self._model = make_embedder(self.name)
+            return self._model.encode(texts)
+
+
 @dataclass
 class Services:
     catalog: Any
@@ -86,7 +103,7 @@ class Services:
 
 
 def default_services(settings: Settings | None = None, *, usage: SpotifyUsage | None = None,
-                     token_store: TokenStore | None = None) -> Services:
+                     token_store: TokenStore | None = None, encoder: Embedder | None = None) -> Services:
     """Keep account data under settings.home, optionally sharing the API budget."""
     s = settings or load_settings()
     s.home.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -106,6 +123,7 @@ def default_services(settings: Settings | None = None, *, usage: SpotifyUsage | 
         return SpotifyClient(auth.access_token, cache, usage=usage)
 
     return Services(
+        _embedder=encoder,
         usage=usage,
         library_home=s.home,
         catalog=catalog,

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 import threading
 import time
 from dataclasses import dataclass, replace
+from math import ceil
 from urllib.parse import urlsplit
 
 import httpx
@@ -19,7 +21,7 @@ from ..config import Settings
 from ..spotify import SpotifyAuth, SpotifyClient, TokenStore
 from ..spotify.usage import SpotifyRateLimit, SpotifyUsage
 from .app import create_app, mount_frontend
-from .services import default_services
+from .services import SharedEncoder, default_services
 
 FLOW_TTL = 600
 SESSION_TTL = 7 * 86400
@@ -65,6 +67,7 @@ class Registry:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.usage = SpotifyUsage(settings.usage_path)
+        self.encoder = SharedEncoder(settings.embedding_model)
         self.accounts: dict[str, Account] = {}
         self.sessions: dict[str, Session] = {}
         self.flows: dict[str, Flow] = {}
@@ -102,7 +105,7 @@ class Registry:
                 home.mkdir(mode=0o700, parents=True, exist_ok=True)
                 tokens = MemoryTokens()
                 services = default_services(replace(self.settings, home=home),
-                                            usage=self.usage, token_store=tokens)
+                                            usage=self.usage, token_store=tokens, encoder=self.encoder)
                 self.accounts[uid] = Account(create_app(services, static_dir=None, shared=True), tokens)
             account = self.accounts[uid]
             account.tokens.save(token)
@@ -136,13 +139,22 @@ def create_shared_app(settings: Settings, origin: str) -> FastAPI:
             return JSONResponse({"detail": "Unexpected host"}, status_code=400)
         if request.method not in {"GET", "HEAD"} and request.headers.get("origin") != origin:
             return JSONResponse({"detail": "Unexpected origin"}, status_code=403)
-        sid = request.cookies.get(session_cookie, "")
-        session = await run_in_threadpool(registry.current, sid)
-        request.state.session = session
-        if session:
-            request.state.session_tag = session.tag
+        path = request.scope["path"]
+        if path.startswith("/api/") or path == "/callback":
+            sid = request.cookies.get(session_cookie, "")
+            session = await run_in_threadpool(registry.current, sid)
+            request.state.session = session
+            if session:
+                request.state.session_tag = session.tag
         response = await call_next(request)
-        response.headers["Cache-Control"] = "private, no-store"
+        policy = "private, no-store"
+        if response.status_code in {200, 304}:
+            if re.fullmatch(r"/assets/[\w.-]+-[\w-]{8,}\.(js|css)", path):
+                policy = "public, max-age=31536000, immutable"
+            elif (re.fullmatch(r"/art/[\w-]+\.webp", path)
+                  and response.headers.get("content-type") == "image/webp"):
+                policy = "public, max-age=3600"
+        response.headers["Cache-Control"] = policy
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -152,6 +164,10 @@ def create_shared_app(settings: Settings, origin: str) -> FastAPI:
     def login(request: Request):
         if request.state.session:
             raise HTTPException(409, "Sign out before switching accounts.")
+        retry_at = registry.usage.summary()["retry_at"]
+        if retry_at:
+            raise HTTPException(429, "Spotify sign-in is paused. Try again after the cooldown.",
+                                headers={"Retry-After": str(max(1, ceil(retry_at - time.time())))})
         auth = SpotifyAuth(settings.spotify_client_id, settings.spotify_redirect_uri, MemoryTokens())
         target, state, verifier = auth.authorize(choose_account=True)
         key = secrets.token_urlsafe(32)
@@ -204,7 +220,9 @@ def create_shared_app(settings: Settings, origin: str) -> FastAPI:
         request = Request(scope)
         session = request.state.session
         if not session and scope["path"] == "/api/status" and request.method == "GET":
+            usage = await run_in_threadpool(registry.usage.summary)
             response = JSONResponse({"multi_user": True, "logged_in": False,
+                                     "retry_at": usage["retry_at"],
                                      "spotify_configured": True, "login": {"status": "idle"}})
         elif not session or ((request.method != "GET" or "x-music-session" in request.headers) and
                              request.headers.get("x-music-session") != session.tag):

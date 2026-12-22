@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, ListMusic, Pause, Play, RotateCcw, SkipForward, X } from "lucide-react";
 import { previewSrc, type Track } from "./api";
 import { Cover } from "./ui";
@@ -79,7 +79,9 @@ function Upcoming({ queue, jump, update }: {
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const audio = useRef<HTMLAudioElement | null>(null);
-  const [current, setCurrent] = useState<Track | null>(null);
+  const [session, setSession] = useState<{ track: Track; src: string; id: number } | null>(null);
+  const current = session?.track ?? null;
+  const sourceKeys = useRef<string[]>([]);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(30);
@@ -95,23 +97,32 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  function play(el: HTMLAudioElement) {
+  const play = useCallback((el: HTMLAudioElement) => {
     el.play().catch((err) => {
-      if (err.name !== "AbortError") setError("Preview unavailable");
+      if (audio.current !== el || err.name === "AbortError") return;
+      setPlaying(false);
+      setError("Preview unavailable");
     });
-  }
+  }, []);
+
+  // Give every start (including retry) its own element so late media events
+  // cannot update the next track. Start in the user gesture's commit.
+  useLayoutEffect(() => {
+    const el = audio.current;
+    if (!el || !session) return;
+    play(el);
+    return () => el.pause();
+  }, [session, play]);
 
   const start = useCallback((t: Track) => {
-    const el = audio.current;
     const src = previewSrc(t);
-    if (!el || !src) return;
+    if (!src) return;
     setNotice("");
     setError(null);
-    setCurrent(t);
+    setPlaying(false);
+    setSession((prev) => ({ track: t, src, id: (prev?.id ?? 0) + 1 }));
     setTime(0);
     setDuration(30);
-    el.src = src;
-    play(el);
   }, []);
 
   const enqueue = useCallback((t: Track, next = false) => {
@@ -133,46 +144,23 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const toggle = useCallback(
     (t: Track, q?: Track[]) => {
       const el = audio.current;
-      if (!el || !playable(t)) return;
-      if (current?.key === t.key && !error) {
-        if (el.paused) play(el);
-        else el.pause();
-        return;
+      if (!playable(t)) return;
+      const same = current?.key === t.key;
+      if (same && !error && el && !el.paused) return el.pause();
+      if (q) {
+        const keys = q.map((track) => track.key);
+        const previous = sourceKeys.current;
+        if (!same || keys.length !== previous.length || keys.some((key, i) => key !== previous[i])) {
+          sourceKeys.current = keys;
+          const remaining = q.slice(keys.indexOf(t.key) + 1).filter((track) => track.key !== t.key && playable(track));
+          setQueue([...new Map(remaining.map((track) => [track.key, track])).values()]);
+        }
       }
-      if (current?.key !== t.key && q) {
-        const index = q.findIndex((track) => track.key === t.key);
-        const remaining = q.slice(index + 1).filter(playable);
-        setQueue([...new Map(remaining.map((track) => [track.key, track])).values()]);
-      }
+      if (same && !error && el) return play(el);
       start(t);
     },
-    [current, error, start],
+    [current, error, start, play],
   );
-
-  useEffect(() => {
-    const el = audio.current;
-    if (!el) return;
-    const onPlay = () => setPlaying(true);
-    const onPause = () => setPlaying(false);
-    const onTime = () => setTime(el.currentTime);
-    const onMeta = () => setDuration(el.duration || 30);
-    const onErr = () => {
-      setPlaying(false);
-      setError("Preview unavailable");
-    };
-    el.addEventListener("play", onPlay);
-    el.addEventListener("pause", onPause);
-    el.addEventListener("timeupdate", onTime);
-    el.addEventListener("loadedmetadata", onMeta);
-    el.addEventListener("error", onErr);
-    return () => {
-      el.removeEventListener("play", onPlay);
-      el.removeEventListener("pause", onPause);
-      el.removeEventListener("timeupdate", onTime);
-      el.removeEventListener("loadedmetadata", onMeta);
-      el.removeEventListener("error", onErr);
-    };
-  }, []);
 
   const isCurrent = useCallback((t: Track) => current?.key === t.key, [current]);
   const pct = duration ? Math.min(100, (time / duration) * 100) : 0;
@@ -198,7 +186,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={{ current, playing, toggle, enqueue, isCurrent }}>
       {children}
-      <audio ref={audio} preload="none" onEnded={() => jump(0)} />
+      {session && <audio key={session.id} ref={audio} src={session.src} preload="none"
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
+        onLoadedMetadata={(event) => setDuration(event.currentTarget.duration || 30)}
+        onError={() => {
+          setPlaying(false);
+          setError("Preview unavailable");
+        }}
+        onEnded={(event) => {
+          if (event.currentTarget === audio.current) jump(0);
+        }}
+      />}
       <div data-testid="player">
         {current && (
           <>
