@@ -15,21 +15,42 @@ import threading
 import time
 import unicodedata
 from collections import Counter
+from dataclasses import dataclass
 from typing import Any, Literal
 
 import httpx
 
+from . import vocab
 from .cache import Cache
 from .models import Track, norm
 
 API = "https://api.deezer.com"
-_ALT_RECORDING = re.compile(r"\b(live|remix|cover|tribute|edit|mix|version|medley|demo)\b", re.I)
+_OTHER_TAKE = re.compile(
+    r"(?:[(\[][^)\]]*|\s[-–—]\s.*)\b(?:(?<!to )live|remix\w*|rmx|covers?|tribute|medley|demo|karaoke|"
+    r"instrumental\w*|sped|speed up|slowed|reverb|nightcore|a[ -]?c+ap+ella|8d)\b", re.I)
+_IN_CONCERT = re.compile(r"\b(?:vivo|directo|unplugged)\b", re.I)
+_LIVE_ALBUM = re.compile(r"^live$|(?:[(\[]|\s[-–—]\s)live\b|\blive (?:at|in|from)\b", re.I)
+_FEW_SONGS = 12
 
 _GENRE_FORMS = {
     "hip hop": "hiphop", "lo fi": "lofi", "k pop": "kpop", "r b": "rnb", "r and b": "rnb",
     "dance hall": "dancehall", "drum and bass": "dnb", "drum bass": "dnb", "edm": "electronic",
 }
 _GENRE_PATTERN = re.compile(r"\b(?:" + "|".join(_GENRE_FORMS) + r")\b")
+
+
+@dataclass
+class DeezerTrack(Track):
+    """A song with what its Deezer row says about limits a request may set. None: it doesn't say.
+
+    `credits` has everyone who performs on it, and `full_title` the guest or version that the name may
+    leave out.
+    """
+
+    explicit: bool | None = None
+    seconds: int | None = None
+    credits: tuple[str, ...] = ()
+    full_title: str = ""
 
 
 def _full_name(value: str) -> str:
@@ -106,13 +127,15 @@ class Deezer:
             return a["name"]
         return a["name"] if a and a.get("nb_fan", 0) >= min_fans else None
 
-    def similar_artists(self, artist: str, limit: int = 20) -> list[tuple[str, float]]:
+    def related(self, artist: str, limit: int = 20) -> list[tuple[str, int | None]]:
+        """Artists played alongside this one, closest first, with their catalog ids."""
         a = self._artist(artist)
-        if not a:
-            return []
-        rel = self._get(f"/artist/{a['id']}/related", limit=limit).get("data", [])
-        n = max(len(rel), 1)
-        return [(r["name"], round(1.0 - 0.6 * i / n, 3)) for i, r in enumerate(rel[:limit])]
+        rows = self._get(f"/artist/{a['id']}/related", limit=limit).get("data", []) if a else []
+        return [(r["name"], r.get("id")) for r in rows[:limit]]
+
+    def similar_artists(self, artist: str, limit: int = 20) -> list[tuple[str, float]]:
+        rel = self.related(artist, limit)
+        return [(name, round(1.0 - 0.6 * i / len(rel), 3)) for i, (name, _) in enumerate(rel)]
 
     def artist_top_tracks(self, artist: str, limit: int = 10) -> list[Track]:
         a = self._artist(artist)
@@ -120,6 +143,43 @@ class Deezer:
             return []
         rows = self._get(f"/artist/{a['id']}/top", limit=limit).get("data", [])
         return [_track(r) for r in rows]
+
+    def artist_songs(self, artist: str, artist_id: int | None = None, *, clean: bool = False,
+                     seasonal: bool = False) -> list[Track]:
+        """An artist's own studio recordings, best known first. An id avoids mixing up shared names.
+
+        The top list is short or wrong for some artists, so a few of their albums fill it up.
+        """
+        if artist_id is None:
+            artist_id = (self._artist(artist) or {}).get("id")
+        if not artist_id:
+            return []
+
+        def usable(title: str, unwanted: re.Pattern) -> bool:
+            return not unwanted.search(title) and (seasonal or not vocab.SEASONAL.search(title))
+
+        songs: dict[str, Track] = {}
+        concerts: dict[str, Track] = {}
+
+        def keep(rows: list[dict]) -> None:
+            for r in rows:
+                if r["artist"].get("id") != artist_id or clean and r.get("explicit_lyrics"):
+                    continue
+                album = (r.get("album") or {}).get("title") or ""
+                if usable(r["title"], _OTHER_TAKE) and usable(album, _LIVE_ALBUM):
+                    track = _track(r)
+                    takes = concerts if _IN_CONCERT.search(f"{r['title']} {album}") else songs
+                    takes.setdefault(track.key, track)
+
+        keep(self._get(f"/artist/{artist_id}/top", limit=50).get("data", []))
+        if len(concerts | songs) < _FEW_SONGS:
+            albums = self._get(f"/artist/{artist_id}/albums", limit=100).get("data", [])
+            records = [a for a in albums if a.get("record_type") in ("album", "ep")
+                       and usable(a["title"], _LIVE_ALBUM) and not _OTHER_TAKE.search(a["title"])]
+            for album in (records or albums)[:4]:
+                rows = self._get(f"/album/{album['id']}/tracks", limit=50).get("data", [])
+                keep([{**r, "album": album} for r in rows])
+        return sorted((concerts | songs).values(), key=lambda t: -t.listeners)
 
     def cached_artist_tracks(self, artist: str) -> list[Track]:
         """Read only unexpired exact matches. A Discovery retry must never fetch."""
@@ -133,7 +193,7 @@ class Deezer:
                 if chart.get("data") and not chart.get("error"):
                     return [_track(row) for row in chart["data"]
                             if _full_name(row["artist"]["name"]) == name
-                            and not _ALT_RECORDING.search(row["title"])]
+                            and not _OTHER_TAKE.search(row["title"])]
             break
         return []
 
@@ -216,6 +276,7 @@ class Deezer:
 
     def tag_top_tracks(self, tag: str, limit: int = 60, playlists: int = 5) -> list[Track]:
         """Tracks that recur across user playlists matching the mood/genre phrase."""
+        tag = re.sub(r"^holiday\b", "christmas", tag)
         want = self._chart_phrase(tag)
         if not want or limit <= 0 or playlists <= 0:
             return []
@@ -305,9 +366,12 @@ class Deezer:
         return data.get("preview") or None if isinstance(data, dict) else None
 
 
-def _track(r: dict) -> Track:
+def _track(r: dict) -> DeezerTrack:
     album = r.get("album") or {}
-    return Track(name=r.get("title_short") or r["title"], artist=r["artist"]["name"],
-                 listeners=int(r.get("rank", 0)),
-                 image_url=album.get("cover_big") or album.get("cover_medium"),
-                 preview_url=r.get("preview") or None, deezer_id=r.get("id"))
+    return DeezerTrack(name=r.get("title_short") or r["title"], artist=r["artist"]["name"],
+                       listeners=int(r.get("rank", 0)),
+                       image_url=album.get("cover_big") or album.get("cover_medium"),
+                       preview_url=r.get("preview") or None, deezer_id=r.get("id"),
+                       explicit=r.get("explicit_lyrics"), seconds=r.get("duration"),
+                       credits=tuple(c["name"] for c in r.get("contributors") or ()),
+                       full_title=r.get("title") or "")

@@ -11,9 +11,10 @@ interface Props {
   onLogin: () => void;
   onCreate: () => void;
   onEdit: (row: LocalPlaylist) => void;
+  paused: string | null;
 }
 
-export function Playlists({ status, onLogin, onCreate, onEdit, initialId }: Props) {
+export function Playlists({ status, onLogin, onCreate, onEdit, initialId, paused }: Props) {
   const [rows, setRows] = useState<LocalPlaylist[] | null>(null);
   const [saved, setSaved] = useState(true);
   const [draft, setDraft] = useState<LocalPlaylist | null>(null);
@@ -66,7 +67,9 @@ export function Playlists({ status, onLogin, onCreate, onEdit, initialId }: Prop
     <PlaylistEditor tracks={draft.tracks} title={draft.title} description={draft.description}
       discovery={draft.discovery ?? 0.5}
       prompt={prompt}
-      setTracks={tracks => setDraft({ ...draft, tracks })}
+      onChanged={({ prompt }) => setDraft(d => d && { ...d, description: `Remi: ${prompt}` })}
+      paused={paused}
+      setTracks={tracks => setDraft(d => d && { ...d, tracks })}
       setTitle={title => setDraft({ ...draft, title })}
       original={rows.find(p => p.id === draft.id)} playlistId={draft.id}
       onStored={row => { replace(row); setSaved(true); onEdit(row); }}

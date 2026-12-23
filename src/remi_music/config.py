@@ -16,6 +16,7 @@ class Settings:
     llm_model: str
     embedding_model: str
     home: Path
+    llm_edit: bool = True
 
     @property
     def token_path(self) -> Path:
@@ -57,4 +58,5 @@ def load_settings() -> Settings:
         llm_model=os.getenv("LLM_MODEL", ""),
         embedding_model=os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"),
         home=home,
+        llm_edit=os.getenv("LLM_EDIT", "on").lower() not in ("off", "0", "false", "no"),
     )

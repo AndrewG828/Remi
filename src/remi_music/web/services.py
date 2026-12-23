@@ -12,9 +12,11 @@ from typing import Any
 from ..cache import Cache
 from ..config import Settings, load_settings
 from ..deezer import Deezer
+from ..editor import Editor
 from ..embed import Embedder, make_embedder
 from ..history import TasteProfile
 from ..intent import HeuristicIntentParser, LLMIntentParser
+from ..match import Matcher, load_matcher
 from ..models import Track
 from ..spotify import SpotifyAuth, SpotifyClient, TokenStore
 from ..spotify.usage import SpotifyRateLimit, SpotifyUsage
@@ -22,7 +24,7 @@ from .jobs import Job
 
 
 class SharedEncoder:
-    """Load one pretrained text model per server, without caching user inputs."""
+    """Load one pretrained text model per server, on first use, without caching user inputs."""
 
     def __init__(self, name: str):
         self.name = name
@@ -50,6 +52,8 @@ class Services:
     llm: bool = False
     library_home: Path | None = None
     usage: SpotifyUsage | None = None
+    matcher: Callable[[], Matcher | None] = lambda: None
+    editor: Editor | None = None
     _me_lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
     _embedder: Embedder | None = field(default=None, repr=False)
     _me: dict | None = field(default=None, repr=False)
@@ -127,11 +131,14 @@ def default_services(settings: Settings | None = None, *, usage: SpotifyUsage | 
         save_taste=lambda p: p.save(s.history_path),
         spotify=spotify,
         parser=parser,
-        embedder_factory=lambda: make_embedder(s.embedding_model),
+        embedder_factory=lambda: SharedEncoder(s.embedding_model),
         logged_in=lambda: store.load() is not None if token_store is not None else s.token_path.exists(),
         auth=auth,
         history_mtime=lambda: s.history_path.stat().st_mtime if s.history_path.exists() else None,
         llm=bool(s.llm_api_key and s.llm_model),
+        editor=(Editor(s.llm_api_key, s.llm_base_url, s.llm_model)
+                if s.llm_api_key and s.llm_model and s.llm_edit else None),
+        matcher=load_matcher,
     )
 
 
@@ -154,6 +161,10 @@ class ProgressCatalog:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._inner, name)
+
+    def note(self, progress: float, message: str) -> None:
+        """Say what is happening between catalog calls."""
+        self._job.update(progress, message)
 
     def _tick(self, stage: str, message: str) -> None:
         self._done[stage] += 1

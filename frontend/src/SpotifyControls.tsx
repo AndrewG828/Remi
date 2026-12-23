@@ -14,6 +14,7 @@ interface Props {
   onLogin?: () => void;
   onLinked: () => void;
   onPlayback: () => void;
+  paused?: string | null;
 }
 
 type Link = { spotify_id?: string | null; url?: string | null };
@@ -21,7 +22,7 @@ type Conflict = { conflict: true; snapshot: string; added: string[]; removed: st
 type Action = "play" | "save" | "spotify-update";
 
 export function SpotifyControls({ tracks, title, description, playlistId, ensureLocal, writing,
-  onLogin, onLinked, onPlayback }: Props) {
+  onLogin, onLinked, onPlayback, paused }: Props) {
   const [link, setLink] = useState<Link | null>(playlistId ? null : {});
   const [checkFailed, setCheckFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -42,10 +43,23 @@ export function SpotifyControls({ tracks, title, description, playlistId, ensure
   }, [playlistId, attempt]);
 
   const linked = Boolean(link?.spotify_id || link?.url);
-  const disabled = !!busy || writing || !tracks.length;
+  const disabled = !!busy || writing || !tracks.length || !!paused;
   const songs = tracks.map(({ name, artist, spotify_uri }) => ({ name, artist, spotify_uri }));
   const draft = { id: playlistId, tracks: songs, name: title.trim() || "Remi", description: description.slice(0, 300) };
   const conflict = review?.draft === JSON.stringify(draft) ? review : null;
+
+  const listed = JSON.stringify(songs);
+  const [plan, setPlan] = useState<{ songs: number; searches: number } | null>(null);
+  useEffect(() => {
+    if (busy || listed === "[]") return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      api.post<{ songs: number; searches: number }>("/api/spotify-plan", { tracks: JSON.parse(listed) })
+        .then(result => { if (live) setPlan(result); })
+        .catch(() => { if (live) setPlan(null); });
+    }, 300);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [listed, busy]);
 
   async function run(action: Action, snapshot?: string) {
     setBusy(action);
@@ -115,6 +129,14 @@ export function SpotifyControls({ tracks, title, description, playlistId, ensure
         <a className="spotify-link" href={link.url} target="_blank" rel="noreferrer" data-testid="link-spotify-playlist">
           Open in Spotify <ExternalLink size={14} />
         </a>
+      )}
+      {paused ? <div className="spotify-feedback" role="status" data-testid="spotify-paused">
+        {paused} Until then you can copy the list, or open any song in Spotify from its menu.
+      </div> : plan && !busy && !notice && !error && (
+        <div className="spotify-feedback" data-testid="spotify-plan">
+          {plan.searches ? `Spotify needs to find ${plan.searches} of these ${plan.songs} songs, one request each. Remi remembers them after that.`
+            : "Every song is already matched, so this uses no Spotify searches."}
+        </div>
       )}
       {checkFailed && (
         <div className="spotify-feedback" role="alert">

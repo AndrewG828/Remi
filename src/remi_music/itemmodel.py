@@ -7,7 +7,8 @@ song (Track.key). On top of the song vectors it keeps
   training still gets a vector through its artist, and
 - tag vectors: the direction of playlists titled/searched with a mood or genre
   ("late night", "driving"), i.e. a *learned* vibe, centered so that songs that
-  are in every playlist (mega hits) don't own every mood.
+  are in every playlist (mega hits) don't own every mood, and
+- the playlists themselves (`Baskets`), for scoring songs by the company they keep.
 
 Models live in REMI_HOME/models/<name>/ as vectors.npz + meta.json.
 """
@@ -26,6 +27,7 @@ from .history import TasteProfile
 from .models import Track, norm
 
 ENGINES = ("als", "item2vec")
+BLEND = 0.6
 
 
 def data_dir(home: Path) -> Path:
@@ -45,8 +47,69 @@ def _unit(v: np.ndarray) -> np.ndarray:
     return np.divide(v, n, out=np.zeros_like(v), where=n > 0)
 
 
+def _centered(raw: np.ndarray) -> np.ndarray:
+    """Unit vectors without their common direction, which reduces "hub" songs similar to everything."""
+    v = _unit(np.asarray(raw, dtype=np.float32))
+    return _unit(v - v.mean(axis=0, keepdims=True)).astype(np.float32)
+
+
 def artist_of(key: str) -> str:
     return key.split("::", 1)[0]
+
+
+@dataclass
+class Baskets:
+    """The training playlists as rows of song indices, for item-based neighbor scores.
+
+    A song scores by how often it shares a playlist with the songs you give it. Short
+    playlists say more than long ones, and popular songs are discounted on both sides.
+    There is nothing to train, so it also works for songs that factor models blur together.
+    `shrink`, `popularity` and `length` were chosen on validation playlists.
+
+    Playlist k is `items[ptr[k]:ptr[k + 1]]`, and `size` the number of songs in the vocabulary.
+    """
+
+    ptr: np.ndarray
+    items: np.ndarray
+    size: int
+    shrink: float = 5.0
+    popularity: float = 0.4
+    length: float = 0.5
+
+    def __post_init__(self) -> None:
+        self.lengths = np.diff(self.ptr)
+        self.row = np.repeat(np.arange(len(self.lengths)), self.lengths)
+        counts = np.bincount(self.items, minlength=self.size)
+        self.discount = (counts + self.shrink) ** -self.popularity
+        order = np.argsort(self.items, kind="stable")
+        self._rows_of = self.row[order]
+        self._start = np.concatenate([[0], np.cumsum(counts)])
+        self._share = np.maximum(self.lengths, 1.0) ** -self.length
+
+    @classmethod
+    def build(cls, sentences: Iterable[Sequence[int]], size: int) -> Baskets:
+        rows = [np.unique(np.asarray(s, dtype=np.int32)) for s in sentences]
+        ptr = np.concatenate([[0], np.cumsum([len(r) for r in rows])]).astype(np.int64)
+        return cls(ptr, np.concatenate(rows) if rows else np.zeros(0, np.int32), size)
+
+    def scores(self, items: Sequence[int], weights: Sequence[float] | None = None) -> np.ndarray:
+        """Co-occurrence of every song in the vocabulary with a weighted set of songs."""
+        rows = np.zeros(len(self.lengths))
+        weights = np.ones(len(items)) if weights is None else weights
+        for i, w in zip(items, weights, strict=True):
+            np.add.at(rows, self._rows_of[self._start[i]:self._start[i + 1]], w * self.discount[i])
+        rows *= self._share
+        shared = np.bincount(self.items, weights=rows[self.row], minlength=self.size)
+        return (shared * self.discount).astype(np.float32)
+
+
+def top_scaled(scores: np.ndarray, top: int = 20) -> np.ndarray:
+    """Scores as a share of their own best few, so different engines can be added up."""
+    s = np.maximum(scores, 0.0)
+    if not len(s):
+        return s
+    k = min(top, len(s))
+    return s / max(float(np.partition(s, len(s) - k)[-k:].mean()), 1e-9)
 
 
 @dataclass
@@ -60,10 +123,13 @@ class ItemModel:
     tag_vectors: dict[str, np.ndarray] = field(default_factory=dict)
     info: dict = field(default_factory=dict)
     factors: np.ndarray | None = None
+    baskets: Baskets | None = None
 
     def __post_init__(self) -> None:
         self.index = {k: i for i, k in enumerate(self.keys)}
         self._artist_factors: dict[str, np.ndarray] | None = None
+        self._artist_songs: dict[str, list[int]] | None = None
+        self._gram: np.ndarray | None = None
 
     @property
     def dim(self) -> int:
@@ -80,10 +146,8 @@ class ItemModel:
 
         `playlists` yields (search phrase + title, keys) pairs used for tag vectors.
         """
-        v = _unit(np.asarray(raw, dtype=np.float32))
-        if center:
-            v = _unit(v - v.mean(axis=0, keepdims=True))
-        m = cls(name=name, keys=list(keys), vectors=v.astype(np.float32), meta=list(meta),
+        v = _centered(raw) if center else _unit(np.asarray(raw, dtype=np.float32))
+        m = cls(name=name, keys=list(keys), vectors=v, meta=list(meta),
                 counts=np.asarray(counts, dtype=np.int32), info=dict(info or {}))
         m._build_artist_vectors()
         m._build_tag_vectors(playlists)
@@ -246,16 +310,69 @@ class ItemModel:
         idx, w = zip(*rows, strict=True)
         w = np.asarray(w, float)
         return fold_in(self.factors, list(idx), w / w.max(), float(self.info.get("reg", 0.05)),
-                       float(self.info.get("alpha", 20.0)))
+                       float(self.info.get("alpha", 20.0)), self.gram)
+
+    @property
+    def gram(self) -> np.ndarray:
+        """Factors' inner products, the expensive part of folding in a new listener."""
+        if self._gram is None:
+            assert self.factors is not None
+            self._gram = self.factors.T.astype(np.float64) @ self.factors
+        return self._gram
+
+    @property
+    def artist_songs(self) -> dict[str, list[int]]:
+        if self._artist_songs is None:
+            acc: dict[str, list[int]] = defaultdict(list)
+            for i, k in enumerate(self.keys):
+                acc[artist_of(k)].append(i)
+            self._artist_songs = dict(acc)
+        return self._artist_songs
+
+    def blend(self, rows: Sequence[tuple[int, float]], factors: float | None = None) -> np.ndarray | None:
+        """Every song scored by shared playlists plus the factor model, given weighted songs.
+
+        The best engine offline. None when the model has no playlists or nothing to go on.
+        """
+        if self.baskets is None or not rows:
+            return None
+        items = [i for i, _ in rows]
+        w = np.array([x for _, x in rows], dtype=float)
+        w /= w.max()
+        out = top_scaled(self.baskets.scores(items, w))
+        share = float(self.info.get("blend", BLEND)) if factors is None else factors
+        if self.factors is not None and share > 0:
+            reg, alpha = float(self.info.get("reg", 0.05)), float(self.info.get("alpha", 20.0))
+            user = fold_in(self.factors, items, w, reg, alpha, self.gram)
+            out = out + share * top_scaled(self.factors @ user)
+        return out
+
+    def taste_rows(self, taste: TasteProfile, max_songs: int = 400) -> list[tuple[int, float]]:
+        """Your history as (song, weight). Artists without a known song count through their best-known."""
+        rows = {self.index[k]: w for k, w in taste.track_weights.items() if w > 0 and k in self.index}
+        seen = {artist_of(self.keys[i]) for i in rows}
+        top = max(rows.values(), default=1.0)
+        for a, w in taste.normalized_artists().items():
+            if w > 0 and a not in seen and (songs := self.artist_songs.get(a)):
+                best = sorted(songs, key=lambda i: -int(self.counts[i]))[:3]
+                rows.update((i, 0.5 * w * top / len(best)) for i in best)
+        return sorted(rows.items(), key=lambda r: -r[1])[:max_songs]
+
+    def lookup(self, scores: np.ndarray, tracks: Sequence[Track]) -> np.ndarray:
+        """Vocabulary scores per track. A song missing from training gets its artist's average."""
+        out = np.zeros(len(tracks), np.float32)
+        for j, t in enumerate(tracks):
+            if (i := self.index.get(t.key)) is not None:
+                out[j] = scores[i]
+            elif songs := self.artist_songs.get(norm(t.artist)):
+                out[j] = scores[songs].mean()
+        return out
 
     def factor_matrix(self, tracks: Sequence[Track]) -> np.ndarray:
         """Raw factors per track (song, else the artist's mean, else zeros)."""
         assert self.factors is not None
         if self._artist_factors is None:
-            acc: dict[str, list[int]] = defaultdict(list)
-            for i, k in enumerate(self.keys):
-                acc[artist_of(k)].append(i)
-            self._artist_factors = {a: self.factors[ix].mean(axis=0) for a, ix in acc.items()}
+            self._artist_factors = {a: self.factors[ix].mean(axis=0) for a, ix in self.artist_songs.items()}
         out = np.zeros((len(tracks), self.factors.shape[1]), np.float32)
         for j, t in enumerate(tracks):
             i = self.index.get(t.key)
@@ -303,9 +420,13 @@ class ItemModel:
         def stack(d: dict[str, np.ndarray], ks: list[str]) -> np.ndarray:
             return np.array([d[k] for k in ks], np.float32).reshape(-1, self.dim)
 
-        extra = {} if self.factors is None else {"factors": np.asarray(self.factors, np.float32)}
+        extra = {"vectors": self.vectors}
+        if self.factors is not None:
+            extra = {"factors": np.asarray(self.factors, np.float32)}
+        if self.baskets is not None:
+            extra |= {"basket_ptr": self.baskets.ptr, "basket_items": self.baskets.items}
         np.savez_compressed(
-            directory / "vectors.npz", vectors=self.vectors, counts=self.counts,
+            directory / "vectors.npz", counts=self.counts,
             artist_vectors=stack(self.artist_vectors, akeys), tag_vectors=stack(self.tag_vectors, tkeys),
             **extra,
         )
@@ -321,16 +442,21 @@ class ItemModel:
     def load(cls, directory: Path) -> ItemModel:
         meta = json.loads((directory / "meta.json").read_text())
         z = np.load(directory / "vectors.npz")
-        m = cls(name=meta["name"], keys=meta["keys"], vectors=z["vectors"],
+        factors = z["factors"] if "factors" in z.files else None
+        baskets = None
+        if "basket_ptr" in z.files:
+            baskets = Baskets(z["basket_ptr"], z["basket_items"], len(meta["keys"]))
+        m = cls(name=meta["name"], keys=meta["keys"],
+                vectors=z["vectors"] if "vectors" in z.files else _centered(factors),
                 meta=[tuple(x) for x in meta["meta"]], counts=z["counts"], info=meta.get("info", {}),
-                factors=z["factors"] if "factors" in z.files else None)
+                factors=factors, baskets=baskets)
         m.artist_vectors = dict(zip(meta["artists"], z["artist_vectors"], strict=True))
         m.tag_vectors = dict(zip(meta["tags"], z["tag_vectors"], strict=True))
         return m
 
 
 def fold_in(factors: np.ndarray, item_idx: Sequence[int], weights: Sequence[float] | None,
-            reg: float, alpha: float) -> np.ndarray:
+            reg: float, alpha: float, gram: np.ndarray | None = None) -> np.ndarray:
     """Implicit-ALS user vector for a set of items, holding item factors fixed."""
     y = factors
     f = y.shape[1]
@@ -340,7 +466,8 @@ def fold_in(factors: np.ndarray, item_idx: Sequence[int], weights: Sequence[floa
     w = np.ones(len(idx)) if weights is None else np.asarray(weights, float)
     c = 1.0 + alpha * w
     yu = y[idx].astype(np.float64)
-    a = y.T.astype(np.float64) @ y + (yu.T * (c - 1)) @ yu + reg * np.eye(f)
+    gram = y.T.astype(np.float64) @ y if gram is None else gram
+    a = gram + (yu.T * (c - 1)) @ yu + reg * np.eye(f)
     b = (yu.T * c).sum(axis=1)
     return np.linalg.solve(a, b).astype(np.float32)
 

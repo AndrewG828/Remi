@@ -15,7 +15,7 @@ _PERSONAL = re.compile(
 
 
 def has_direction(intent: Intent) -> bool:
-    return bool(intent.seed_artists or intent.moods or intent.genres)
+    return bool(intent.seed_artists or intent.moods or intent.genres or intent.facets)
 
 
 def personal_request(intent: Intent) -> bool:

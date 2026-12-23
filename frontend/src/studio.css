@@ -198,6 +198,9 @@
   .controls .control--length { gap: 4px; }
   .controls .stepper .icon-btn { width: 36px; }
 }
+.asks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+.asks > span { color: var(--text-faint); font-size: 14px; margin-right: 4px; }
+.asks button { white-space: normal; text-align: left; padding-block: 7px; border-radius: 18px; }
 .studio--compact { gap: 20px; }
 .studio--compact .compose { padding-top: 0; }
 .studio--compact .compose::before, .studio--compact h1 br { display: none; }

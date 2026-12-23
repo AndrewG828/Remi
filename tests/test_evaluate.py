@@ -1,11 +1,25 @@
 import numpy as np
 
 from remi_music.als import ALSConfig
-from remi_music.evaluate import EvalConfig, metrics, run_eval, split, table_rows, user_folds
+from remi_music.evaluate import (
+    EvalConfig,
+    HybridWeights,
+    Query,
+    Scorer,
+    metrics,
+    run_eval,
+    split,
+    table_rows,
+    train_models,
+    user_folds,
+)
 from remi_music.history import TasteProfile
 from remi_music.item2vec import Item2VecConfig
 
 from .synthetic import NIGHT, corpus
+
+SMALL = (Item2VecConfig(dim=8, epochs=2, sample=0, backend="numpy"),
+         ALSConfig(factors=8, iterations=2, backend="numpy"))
 
 
 def test_metrics_perfect_and_miss():
@@ -49,10 +63,30 @@ def test_run_eval_end_to_end_numpy():
     assert cont["_n"]["playlists"] > 0
     assert cont["als"]["recall@10"] > cont["popularity"]["recall@10"]
     assert res["default_engine"] in ("als", "item2vec") and set(res["anchor_p"]) == {"als", "item2vec"}
+    best = max(res["val_blend"].values(), key=lambda m: m["ndcg@10"] + m["ndcg@50"])
+    assert res["val_blend"][f"blend[als={res['blend']:g}]"] == best
     assert res["user"]["_n"]["folds"] == 3
     assert "hybrid" in res["user"] and "new_artists" not in res["user"]
     rows = table_rows(res, "continuation")
     assert rows[0][0] == "popularity" and len(rows[0]) == 5
+
+
+def test_a_model_saved_without_playlists_ranks_by_its_factors():
+    i2v, als = train_models(corpus(60), *SMALL, print)
+    query, only_emb = Query([0, 1], [1.0, 0.5], {}), HybridWeights(taste=0.0, pop=0.0)
+    for engine in ("blend", "als"):
+        scores = Scorer(i2v, als).all(query, [only_emb])
+        low, high = scores[engine].min(), scores[engine].max()
+        assert np.allclose(scores[f"hybrid[{only_emb.label}]"], (scores[engine] - low) / (high - low))
+        als.item_model.baskets = None
+    assert "blend" not in scores
+
+
+def test_tuning_keeps_the_defaults_when_no_playlist_can_be_scored():
+    res = run_eval(corpus(60, size=8), None, EvalConfig(test_frac=0.25), *SMALL)
+    assert res["val_p"] == res["val_blend"] == {}
+    assert res["anchor_p"] == {"item2vec": 3.0, "als": 3.0} and res["blend"] == 0.6
+    assert res["default_engine"] == "blend" and HybridWeights(**res["best_hybrid"]) == HybridWeights()
 
 
 def test_synced_history_never_enters_training_or_evaluation():

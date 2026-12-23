@@ -43,7 +43,9 @@ export function ForYou({
   status,
   onLogin,
   onGoTaste,
+  paused,
 }: {
+  paused: string | null;
   state: ForYouState;
   setState: (fn: (s: ForYouState) => ForYouState) => void;
   status: Status | null;
@@ -179,6 +181,7 @@ export function ForYou({
           title={state.title}
           setTitle={(title) => setState((s) => s.revision === state.revision ? { ...s, title } : s)}
           description="Picked from your listening history by Remi"
+          paused={paused}
           status={status}
           onLogin={onLogin}
           eyebrow="Discovery mix"

@@ -52,9 +52,10 @@ def test_find_track_matches_artist_and_title():
         ]}})
 
     sp = _client(handler)
+    assert sp.cover_art("Marvin's Room", "Drake") is None and not calls
+    assert sp.find_track("Marvin's Room", "Drake") == "spotify:track:right"
+    assert sp.find_track("Marvin's Room", "Drake") == "spotify:track:right"
     assert sp.cover_art("Marvin's Room", "Drake") == "https://img.test/right"
-    assert sp.find_track("Marvin's Room", "Drake") == "spotify:track:right"
-    assert sp.find_track("Marvin's Room", "Drake") == "spotify:track:right"
     assert len(calls) == 1
 
 

@@ -1,4 +1,5 @@
 import httpx
+import pytest
 
 from remi_music.deezer import Deezer
 from remi_music.embed import HashingEmbedder
@@ -64,6 +65,83 @@ def test_chart_reserve_requires_exact_unexpired_cache_and_never_fetches():
     assert [t.name for t in cat.cached_artist_tracks("Drake")] == ["Original"]
     cat.cache.ttl = -1
     assert not cat.cached_artist_tracks("Drake")
+
+
+def band(*titles, album="", albums=(), **row):
+    """A client whose only artist has these titles, with ids from 1, and the paths it asked for."""
+    asked, name = [], {"id": 7, "name": "Band"}
+    rows = {"top": [{**_row(t, "Band"), "id": n, "title_short": t.split(" (")[0], "artist": name,
+                     "album": {"title": album}, **row} for n, t in enumerate(titles, 1)],
+            "albums": [{"id": n, "title": t, "record_type": "album"} for n, t in enumerate(albums, 1)]}
+
+    def answer(req):
+        asked.append(req.url.path)
+        return httpx.Response(200, json={"data": rows.get(req.url.path.split("/")[-1], [])})
+
+    return Deezer(transport=httpx.MockTransport(answer), min_interval=0), asked
+
+
+@pytest.mark.parametrize("title", [
+    "Live Forever", "Live and Let Die", "Long Live", "Cover Me", "Mix It Up", "Demo", "The Remix",
+    "Hit (Version 2)", "Fearless (Taylor's Version)", "Hit (Remastered)", "Hit - 2012 Remaster",
+    "Runnin' (Dying To Live)"])
+def test_ordinary_words_do_not_make_a_title_another_take(title):
+    assert [t.deezer_id for t in band(title)[0].artist_songs("Band", 7)] == [1]
+
+
+@pytest.mark.parametrize("marker", [
+    "(Live)", "[Live at Wembley]", "- Live", "- Live at Wembley", "(En Vivo)", "(Ao Vivo)", "(Unplugged)",
+    "(Cover)", "(Someone Remix)", "(Remixed)", "(Demo)", "(Karaoke Version)", "(Instrumental)", "(Sped Up)",
+    "(Slowed + Reverb)", "(Nightcore)", "(A Cappella)", "(Acapella)"])
+def test_another_take_does_not_stand_in_for_the_song(marker):
+    songs = band(f"Hit {marker}", "Hit")[0].artist_songs("Band", 7)
+    assert [(t.name, t.deezer_id) for t in songs] == [("Hit", 2)]
+
+
+def test_a_concert_recording_counts_when_there_is_no_studio_take():
+    songs = band("Only (Ao Vivo)", "Both (En Vivo)", "Both", "Other (Live)")[0].artist_songs("Band", 7)
+    assert {t.name: t.deezer_id for t in songs} == {"Only": 1, "Both": 3}
+
+
+@pytest.mark.parametrize(("album", "kept"), [
+    ("Live Through This", True), ("Version 2.0", True), ("LONG.LIVE.A$AP", True), ("Covers", True),
+    ("Red (Taylor's Version)", True), ("Live", False), ("Live at Wembley", False), ("Alive (Live)", False),
+    ("Night - Live in Paris", False), ("MTV en Vivo", True), ("A Very Merry Christmas", False)])
+def test_songs_on_live_and_holiday_albums_are_left_out(album, kept):
+    client, asked = band("Hit", album=album, albums=[album, "Studio"])
+    assert bool(client.artist_songs("Band", 7)) is kept
+    assert ("/album/1/tracks" in asked) is kept and "/album/2/tracks" in asked
+
+
+def test_an_album_of_remixes_is_not_worth_a_request_but_its_plain_songs_count():
+    client, asked = band("Hit", album="Hit (Remixes)", albums=["Hit (Remixes)", "Studio"])
+    assert [t.name for t in client.artist_songs("Band", 7)] == ["Hit"]
+    assert [path for path in asked if path.startswith("/album/")] == ["/album/2/tracks"]
+
+
+@pytest.mark.parametrize("title", [
+    "Holiday", "Santa Monica", "Santa Fe", "Santa Maria", "Holiday in Cambodia", "Joy to the World"])
+def test_ordinary_songs_are_not_taken_for_carols(title):
+    assert [t.name for t in band(title)[0].artist_songs("Band", 7)] == [title]
+
+
+@pytest.mark.parametrize("title", [
+    "O Holy Night", "Let It Snow! Let It Snow! Let It Snow!", "Frosty the Snowman", "Deck the Halls",
+    "Little Drummer Boy", "Oh Santa!", "Santa Baby", "Santa's Coming", "Feliz Navidad", "Last Christmas",
+    "Happy Holidays"])
+def test_carols_wait_until_they_are_asked_for(title):
+    client, _ = band(title, "Hit")
+    assert [t.name for t in client.artist_songs("Band", 7)] == ["Hit"]
+    assert {t.name for t in client.artist_songs("Band", 7, seasonal=True)} == {title, "Hit"}
+
+
+def test_songs_keep_what_their_row_says_about_limits():
+    facts = dict(explicit_lyrics=True, duration=215, contributors=[{"name": "Band"}, {"name": "Guest"}])
+    (full,) = band("Hit (feat. Guest)", **facts)[0].artist_songs("Band", 7)
+    assert (full.explicit, full.seconds, full.credits) == (True, 215, ("Band", "Guest"))
+    assert (full.name, full.full_title) == ("Hit", "Hit (feat. Guest)")
+    (bare,) = band("Hit")[0].artist_songs("Band", 7)
+    assert (bare.explicit, bare.seconds, bare.credits) == (None, None, ())
 
 
 def test_catalog_keys_retain_legacy_names_and_disambiguate_empty_keys():
@@ -167,6 +245,22 @@ def test_theme_reuses_playlist_search_for_tracks():
     assert catalog.match_theme("late night") == "late night"
     assert catalog.tag_top_tracks("late night")
     assert searches == ["late night"]
+
+
+def test_holiday_charts_come_from_christmas_playlists():
+    searches = []
+
+    def answer(req):
+        if req.url.path == "/search/playlist":
+            searches.append(req.url.params["q"])
+            return httpx.Response(200, json={"data": [{"id": 1, "title": "Holiday in Ibiza", "nb_tracks": 9},
+                                                      {"id": 2, "title": "Christmas Hits", "nb_tracks": 9}]})
+        assert req.url.path == "/playlist/2/tracks"
+        return httpx.Response(200, json={"data": [_row("Silent Night", "Choir")]})
+
+    catalog = Deezer(transport=httpx.MockTransport(answer), min_interval=0)
+    assert [t.name for t in catalog.tag_top_tracks("holiday")] == ["Silent Night"]
+    assert searches == ["christmas"]
 
 
 def test_artist_exists_and_missing():

@@ -17,19 +17,39 @@ remi recommend --save
 Short version below; for a plain-language walkthrough with worked examples, see
 [How recommendations work](#how-recommendations-work).
 
-Retrieve, rank, sequence: the same overall shape as production recommenders.
+Remi ships with [song facts](docs/atlas.md): 111,000 songs with their genres, energy, mood, subjects and
+years, and lists of what an expert would play. A mix comes from those, so it needs no Spotify request.
+Live lookups fill in what they lack.
 
 | Stage | What happens | ML involved |
 |---|---|---|
-| Understand prompt | The web app combines reference songs with artists, moods, genres, energy, length and discovery | Catalog matching, optional LLM, local parsing and optional macOS sentence matching |
+| Understand the request | Artists, songs, genres, moods, situations, years, languages, voices, tempo, subjects, films, length, and what to leave out | Local word lists |
 | Taste profile | Top tracks/artists, recent plays, saved tracks, and optionally your full streaming export become weighted artist/track scores | Frequency + exponential recency decay |
-| Candidates | Seed artists + Deezer related artists, mood playlists ("late night vibes"), your taste neighborhood | Collaborative signals: related artists and playlist co-occurrence |
-| Ranking | Score = vibe similarity + seed similarity + taste affinity + tag hits + popularity ± familiarity (+ learned-embedding similarity with a trained model) | Sentence embeddings of tag profiles vs. the prompt; ALS / item2vec song vectors (M2) |
-| Sequencing | Per-artist caps, no back-to-back repeats, greedy ordering for smooth flow | Embedding similarity |
+| Score | Every song gets points for each part of the request. Songs that break a condition are out | Weights fitted on rated songs, song similarity learned from expert lists, artist neighbors learned from public playlists |
+| Pick | The best songs that also go with each other, within your Discovery setting | Similarity to the rest of the mix |
+| Order | A strong opener, then small steps in energy | |
+| Optional LLM | Picks and orders the final songs from a shortlist | Any OpenAI-compatible model |
+| Live lookups | For artists and styles without song facts: Deezer related artists and playlists, [ranked](#2-the-pipeline-retrieve-rank-sequence) and sequenced | Sentence embeddings, ALS and shared playlists |
 
 Why not Spotify's recommendations? Spotify closed `/recommendations`, `/audio-features`,
 `/audio-analysis` and related-artists to new apps in Nov 2024, so this project builds its own
 signals from Deezer's free public API and your listening history. Only Personal-tier endpoints are used.
+
+### What you can ask for
+
+| Ask for | Example |
+|---|---|
+| A mood or situation | `quiet songs for a rainy sunday`, `angry gym music`, `cooking dinner for friends` |
+| A sound and a time | `90s boom bap`, `upbeat 80s synthpop`, `bossa nova from the 60s` |
+| Artists or songs as a direction | `like Frank Ocean but happier`, `songs similar to Redbone by Childish Gambino` |
+| What to leave out | `workout rap, no Drake`, `piano without vocals`, `90s r&b, nothing explicit` |
+| A subject | `songs about moving to a new city` |
+| Voices, languages, tempo, length | `spanish songs by women`, `170 bpm for running`, `an hour of jazz` |
+| Films, shows, games, instruments | `songs from Guardians of the Galaxy`, `rock with saxophone` |
+| Several of these | `sad indie folk like Bon Iver, mostly deep cuts, 15 songs` |
+
+The **Heard** row shows what was understood. Then use **Change this mix** to refine it in words:
+`more upbeat`, `no Drake`, `add some 90s songs`. Songs that still fit stay.
 
 ### Compare mixes
 
@@ -62,15 +82,16 @@ retrieval pass; this tests ranking, not the quality of different catalogs.
 
 This section explains, in plain language, how Remi turns your listening history and a prompt
 like "Don Toliver and Drake vibes, late night" into a playlist. Small worked examples use made-up
-numbers so the math is easy to follow. The deployed ALS model uses 96 numbers per song.
+numbers so the math is easy to follow. The deployed ALS model uses 256 numbers per song.
+
+It covers the live lookups and the learned models. [Song facts](docs/atlas.md) explains how a request is
+answered without them.
 
 ### 1. Where the data comes from
 
 - **Spotify** provides your listening history (top tracks and artists, recent plays, saved songs, and
   optionally your full streaming export). That becomes your taste profile. Spotify is also where
-  generated playlists get saved. For artist prompts, the default parser checks your synced
-  artists first, then searches Spotify for tracks with an exact primary artist match when
-  signed in. We attach matching track links and album art after ranking. Spotify sync files do
+  generated playlists get saved. Making a mix sends nothing to Spotify. Spotify sync files do
   not go into training, evaluation, or the ALS user vector. See [Spotify's API policy](https://developer.spotify.com/documentation/web-api/reference/search).
 - **Deezer** provides additional track and artist metadata, popularity, related artists,
   album genres, and about 3,200 public playlists (`remi collect`) that the models learn from.
@@ -84,7 +105,7 @@ related artists to new apps.
 ### 2. The pipeline: retrieve, rank, sequence
 
 1. **Understand the prompt.** The prompt is turned into `{seed artists, moods, genres, energy, length,
-   discovery}`, using an LLM if one is configured, otherwise keywords plus artist lookup.
+   discovery}` with the local word lists. An LLM, if configured, reads what those don't cover.
    "Don Toliver and Drake vibes, late night" becomes seeds = Don Toliver, Drake; mood = late night;
    energy = low.
    In the web app, type `like "One Dance" by Drake but more mellow, with Don Toliver`
@@ -136,7 +157,7 @@ ALS (Alternating Least Squares for implicit feedback, Hu, Koren & Volinsky 2008)
 2,867 playlists x 32,208 songs that appear in at least 2 playlists). A cell is 1 if the song is in the
 playlist, otherwise 0.
 
-**Vectors.** Every playlist and song has 96 numbers. Think of them as hidden sliders for musical
+**Vectors.** Every playlist and song has 256 numbers. Think of them as hidden sliders for musical
 patterns, not literal measurements of mood or energy. Multiply corresponding numbers and add them
 up to score a song against a playlist. Training pushes scores toward 1 for songs in it and 0 otherwise.
 
@@ -153,7 +174,7 @@ The best guess is the average, 6.
 
 **Alternating.** Solving for songs and playlists at the same time is hard. But if you freeze the song
 vectors, the best playlist vectors have an exact formula, and vice versa. So ALS alternates: solve all
-playlists, then solve all songs, for 15 rounds.
+playlists, then solve all songs, for 10 rounds.
 
 **The one-slider formula.** With one slider, the best playlist value is
 
@@ -188,9 +209,14 @@ For the playlist above, the score is \(0.48 \times 1.04 = 0.50\), so the song is
 
 \[ x = \frac{\sum c \cdot y \cdot p}{\sum c \cdot y^2 + \lambda} \]
 
-With 96 sliders the NumPy trainer solves a system of linear equations. To evaluate a partially
+With 256 sliders the NumPy trainer solves a system of linear equations. To evaluate a partially
 hidden playlist, it freezes the song vectors and solves once for the visible songs. This is called
 fold-in. The live app does not fold your Spotify history into ALS.
+
+**Shared playlists.** ALS squeezes every song into 256 numbers, which blurs songs that only appear in a few
+playlists. So a second score counts directly how often a song shares a playlist with the ones you gave.
+Short playlists count more than long ones, and songs that are everywhere count less. The learned score is
+this count plus 0.6 times the ALS score. It beats either one alone (see [results](#offline-results)).
 
 item2vec (word2vec where playlists are sentences and songs are words) is a second engine
 (`--engine item2vec`), but ALS beats it on playlist continuation (see below), so ALS is the default.
@@ -260,7 +286,8 @@ titled "late night", "driving", and so on.
 In the Recommender, a trained model adds:
 
 - **Candidates** from the model's nearest neighbors of the request (source `emb`).
-- An **`emb` feature** comparing songs to the requested artists and moods/genres.
+- An **`emb` feature** comparing songs to the requested artists and moods/genres: shared playlists
+  blended with the model's vectors.
   With a model, `Weights.with_model()` sets `emb=1`, `pop=0`.
 - Softer "outside your taste" penalties for songs the model can place.
 
@@ -269,21 +296,32 @@ nothing is trained.
 
 ### Offline results
 
-Playlist-only NumPy ALS benchmark: 3,243 playlists, 2,901 for training, 171 for validation,
-171 for testing. We picked 96 over 64 factors by validation NDCG@10 + NDCG@50. No synced
-history was used. The training vocabulary had 32,208 songs. The full retrain had 35,925.
+A fixed tenth of the playlists, chosen by a hash of their id, never went into training. Factors, rounds and
+the blend were chosen on one half of it. The other half was scored once, at the end. No synced history was used.
 
-| Test | Factors | Recall@10 | NDCG@10 | Recall@50 | NDCG@50 |
-|---|---:|---:|---:|---:|---:|
-| Continuation | 64 | .132 | .292 | .353 | .319 |
-| Continuation | 96 | .142 | .309 | .370 | .337 |
-| Unseen artists | 64 | .162 | .198 | .336 | .241 |
-| Unseen artists | 96 | .167 | .203 | .348 | .254 |
+| Test: 300 playlists | Recall@10 | NDCG@10 | Recall@50 | NDCG@50 |
+|---|---:|---:|---:|---:|
+| **Continuation** | | | | |
+| Popularity | .004 | .012 | .016 | .014 |
+| Artist affinity | .093 | .211 | .190 | .192 |
+| ALS, 96 factors (the earlier model) | .076 | .202 | .230 | .213 |
+| ALS, 256 factors | .095 | .243 | .286 | .263 |
+| Shared playlists | .114 | .282 | .303 | .286 |
+| Shared playlists and ALS | **.115** | **.285** | **.312** | **.294** |
+| **Unseen artists** | | | | |
+| Popularity | .003 | .006 | .014 | .010 |
+| ALS, 96 factors (the earlier model) | .086 | .139 | .253 | .183 |
+| ALS, 256 factors | .105 | .169 | .303 | .223 |
+| Shared playlists | .111 | .188 | .296 | .226 |
+| Shared playlists and ALS | **.124** | **.193** | **.311** | **.235** |
 
-Only 6,113 of 14,888 distinct within-playlist test entries were in the training vocabulary.
-125 test playlists had at least 10 usable songs, and 114 had eligible discovery targets.
-These are ranking tests, not end-to-end prompt or listening tests. The old personal five-fold
-experiment and mixed-corpus results are not comparable to this benchmark.
+All models were trained on the same 8,236 public Deezer playlists with 116,699 songs. 248 of the 300 test
+playlists had enough songs the models know, and 13,079 of their 28,514 songs were in the training vocabulary.
+"Unseen artists" only counts songs by artists that aren't among the songs given.
+
+These are ranking tests, not end-to-end prompt or listening tests. How well whole mixes fit a request is
+measured in [playlist success](docs/playlist-success.md). The old personal five-fold experiment and
+mixed-corpus results are not comparable to this benchmark.
 
 ### Before / after
 
@@ -307,8 +345,10 @@ deeper cuts (Hours In Silence, Doing It Wrong, Too Many Nights) in place of Fine
    - Redirect URI: `http://127.0.0.1:8888/callback` (Spotify rejects `localhost`).
    - Copy the Client ID into `SPOTIFY_CLIENT_ID`. No client secret needed (PKCE).
    - Under **User Management**, add the Spotify email of each friend (max 5 users on the Personal tier).
-3. **Optional LLM:** set `LLM_API_KEY`, `LLM_MODEL` (and `LLM_BASE_URL` for non-OpenAI providers)
-   for better prompt parsing.
+3. **Optional LLM:** set `LLM_API_KEY`, `LLM_MODEL` (and `LLM_BASE_URL` for non-OpenAI providers) to let a
+   language model pick and order the final songs from Remi's shortlist. It gets the request and public song
+   titles, nothing about you. Use a mid-sized or larger model: in [our tests](docs/playlist-success.md) a
+   small one was no better than Remi alone. `LLM_EDIT=off` keeps it to reading unusual requests.
 4. Run:
    ```bash
    remi login
@@ -342,11 +382,15 @@ New shared accounts can sync after signing in or choose up to five artists
 for a first playlist. Artist selection uses Deezer and works during a Spotify
 cooldown without requiring listening history or an LLM.
 
+**Change this mix** edits an open mix in words: "more upbeat", "no SZA", "add some 90s songs". Pinned songs
+and songs that still fit stay, and you can undo it.
+
 Run `remi eval-prompts` for [offline prompt checks](docs/prompt-eval.md)
 covering artist selection, genre fit, mood and Discovery. These synthetic
 checks are separate from the held-out recommendation evaluation.
 
-Unpinned heuristic web mixes use [Balanced](docs/ridge-study.md) by default.
+Mixes start from [song facts](docs/atlas.md). Set `REMI_ATLAS=off` to use live lookups only.
+When songs are looked up, unpinned heuristic mixes use [Balanced](docs/ridge-study.md) by default.
 It adjusts the [fitted baseline](docs/ranking-study.md) using weights trained
 offline. Pinned mixes keep the baseline; item models and For You are unchanged.
 Set `REMI_RANKER=fitted` to restore the previous default or `REMI_RANKER=classic`
@@ -399,7 +443,10 @@ and CLI imports with `--export` trigger a full rebuild. Pass your export again w
 rebuilding if you want to keep imported listening history.
 
 For playlist matching, the app reuses unambiguous local Spotify IDs by exact title
-and primary artist before searching Spotify. The usage panel shows this installation's
+and primary artist before searching Spotify. It remembers every search result, looks up several songs by
+one artist at once, and turns down karaoke, covers and other wrong recordings. Before you save or play, it
+says how many requests that will take. If Spotify's limit stops it, the next try picks up where it left off.
+Opening a song in Spotify or copying the song list takes no request. The usage panel shows this installation's
 Web API attempts by endpoint for the UTC day since tracking began, not remaining quota
 or a reset time. The CLI and server share a local cooldown that survives restarts.
 
@@ -509,7 +556,8 @@ the in-app player is still for previews.
 - `frontend/`: Vite + React + TypeScript. Interactive API docs are at `/api/docs`.
 
 **Swapping the engine.** `src/remi_music/web/engine.py` is the only place the web app touches the
-recommender. To try a different model (e.g. the Milestone 2 embeddings), change `ENGINE` and
+recommender. `Ranking.playlist` answers from the song facts (`match.py`, `mix.py`), then fills gaps with
+`Ranking.look_up`, which uses the ranker described above. To try a different model (e.g. the Milestone 2 embeddings), change `ENGINE` and
 `build_recommender` there. `contributions()` splits each score into the per-feature bars shown in
 the "why" panel, so update it if the new engine's features differ.
 

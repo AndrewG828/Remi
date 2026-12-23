@@ -191,7 +191,14 @@ dialog.preview-full {
   background: #111c;
 }
 dialog.queue-options { width: min(360px, 100% - 24px); padding: 14px; }
-.queue-options > button {
+.queue-options > a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+}
+.queue-options > button, .queue-options > a {
   width: 100%;
   justify-content: flex-start;
   padding: 0 16px;
@@ -200,7 +207,7 @@ dialog.queue-options { width: min(360px, 100% - 24px); padding: 14px; }
 }
 @media (hover: hover) {
   .preview-bar button:enabled:hover,
-  .preview-full button:enabled:hover { background: #ffffff18; color: white; }
+  .preview-full button:enabled:hover, .queue-options > a:hover { background: #ffffff18; color: white; }
   .preview-controls button.preview-toggle:hover { background: #ddd; color: #09090b; }
 }
 
