@@ -64,7 +64,8 @@ _SECOND_THOUGHTS = ("wait", "actually", "scratch", "mind", "nvm", "strike", "tho
                     "mean", "let", "hour", "kidding", "jk")
 _DATED = re.compile(r"^(?:19|20)?\d0s\s+")
 _LIKE = re.compile(r"\b(?:like|similar)\b", re.I)
-_SINGLE = ("vocals", "take", "popularity", "arc", "minutes", "seconds", "tempo", "per_artist", "titled")
+_SINGLE = ("opening", "vocals", "take", "popularity", "arc", "minutes", "seconds", "tempo", "per_artist",
+           "titled")
 _LISTS = ("avoid_topics", "avoid_about", "avoid_languages", "avoid_eras", "avoid_takes", "avoid_styles",
           "avoid_sets", "avoid_songs", "like_sets", "sets", "about", "words")
 

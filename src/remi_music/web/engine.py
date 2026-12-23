@@ -14,7 +14,7 @@ import os
 import re
 import threading
 from collections import Counter, OrderedDict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Sequence, Set
 from dataclasses import replace
 from functools import cache
 from itertools import islice
@@ -248,6 +248,12 @@ class Ranking:
         """
         if intent.length <= 0:
             return []
+        if first := self._opening(intent, pinned, less_keys):
+            rest = replace(intent, length=intent.length - 1, facets=replace(intent.facets, opening=""))
+            stay = [t for t in stay if t.key != first.track.key]
+            return [first, *self.playlist(
+                catalog, embedder, taste, rest, seed_tracks, in_library, pool_key=pool_key, library=library,
+                pinned=(*pinned, first.track), exclude_keys=exclude_keys, less_keys=less_keys, stay=stay)]
         note = getattr(catalog, "note", lambda *_: None)
         note(0.2, "Matching songs to your request")
         matcher, request, listener, chosen = self.matcher(), None, None, []
@@ -294,6 +300,20 @@ class Ranking:
                 chosen.append(c)
                 used[artist] += 1
         return chosen
+
+    def _opening(self, intent: Intent, pinned: Sequence[Track], less_keys: Set[str]) -> Candidate | None:
+        """The song a mix was asked to start with, unless something else said about the mix rules it out."""
+        f, matcher = intent.facets, self.matcher()
+        song = next((t for t in intent.reference_tracks if t.key == f.opening), None)
+        if not song or not matcher or (row := matcher.atlas.find(song)) is None:
+            return None
+        song = matcher.atlas.track(row)
+        banned = song.feedback_key in less_keys or norm(song.artist) in map(norm, intent.exclude_artists)
+        if banned or song.key in {t.key for t in pinned} or f.clean and matcher.atlas.explicit[row]:
+            return None
+        c = Candidate(song, sources={"request"})
+        c.fits = ["the song you asked to start with"]
+        return c
 
     def look_up(self, catalog: Catalog, embedder: Embedder, taste: TasteProfile, intent: Intent,
                 seed_tracks: tuple[Track, ...] = (), in_library=None, *, keeps: Callable[[Track], bool],

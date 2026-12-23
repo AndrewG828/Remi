@@ -60,6 +60,9 @@ _BABY = re.compile(r"\b(?:had|have|having|made)\s+a\s+(?:baby|kid|child|love\s?c
 _DECADE_STYLE = re.compile(r"\b(?:19|20)?\d0'?s[\s-]+(?:style[d]?|inspired|influenced|sounding|leaning|flavou?red|tinged|type|esque)\b", re.I)
 _OCCASIONS = {"holiday", "children's"}
 _HOME = {"k-pop": "ko", "j-pop": "ja"}
+_ANY_POP = {"pop", "dance pop", "teen pop", "electropop", "synthpop"}
+_GROUPS = {"girl groups": "girl groups", "boy bands": "boy groups"}
+_STARTS = re.compile(r"\b(?:start|open|begin|kick)(?:s|ing)?\s+(?:(?:it|this|things|the \w+|us|me|off|out)\s+)*(?:from|with)\s+[\"“'‘]?$", re.I)
 _USUAL, _STEP, _WIDTH = 30, 2.5, 4.0
 _YEARS = 7
 _FITTING, _CHOICE = 400, 40
@@ -311,6 +314,8 @@ class Matcher:
             if m.title:
                 song = Track(m.title, m.name) if m.song is None else self.atlas.track(m.song)
                 i.reference_tracks.append(song)
+                if _STARTS.search(text[:m.start]):
+                    f.opening = f.opening or song.key
         if f.era and f.like and _DECADE_STYLE.search(text) and not any(self._heard_in(name, f.era) for name in f.like):
             f.era = None
             for ask in f.asks:
@@ -319,6 +324,7 @@ class Matcher:
         i.exclude_artists = [a for a in dict.fromkeys(i.exclude_artists) if a not in i.seed_artists or a in f.like
                              or a in {t.artist for t in i.reference_tracks}]
         i.moods = [c for c, w in sorted(f.cues.items(), key=lambda x: -x[1]) if w >= 0.5]
+        self._at_home(f, i.seed_artists)
         i.genres = list(dict.fromkeys(ask.style or ask.genres[0] for ask in f.asks))
         i.energy = followup.level(f.energy)
         if count := songs_asked(mask(text, mentions)):
@@ -327,6 +333,26 @@ class Matcher:
             i.length = max(5, min(round(f.minutes / 3.6), 100))
         i.discovery = _discovery(prompt)
         return i
+
+    def _at_home(self, f: Facets, names: Sequence[str]) -> None:
+        """Pop like a K-pop act is K-pop."""
+        acts = [self.atlas.artists[j] for name in names if (j := self.artist(name)) is not None]
+        if not acts or len(acts) < len(names) or not f.asks:
+            return
+        for home, language in _HOME.items():
+            if all(a.language == language and any(home in {g, *vocab.ancestors(g)} for g in a.genres) for a in acts):
+                break
+        else:
+            return
+        if not all((ask.style in _GROUPS or ask.genres[0] in _ANY_POP) for ask in f.asks):
+            return
+        for ask in f.asks:
+            group = f"{home} {_GROUPS.get(ask.style, '')}"
+            also = [g for g in ask.genres[:1] if g != "pop" and ask.style not in _GROUPS]
+            ask.style = group if group in schools() else home
+            ask.genres = list(schools()[ask.style].labels)
+            ask.also = list(dict.fromkeys([*also, *ask.also]))
+        f.genres = list(dict.fromkeys(g for ask in f.asks for g in ask.genres))
 
     def _years_of(self, artist: int | None, part: str) -> Span | None:
         """The first or last third of an artist's years, if they span enough of them. The latest are of two years, if there are any."""

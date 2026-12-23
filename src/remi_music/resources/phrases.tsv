@@ -8,6 +8,8 @@ a run	running			easy run|5k or 10k run
 abrasive	aggressive,gritty	7-9	
 abs	workout	7-9		pilates|gym workout
 academic weapon	study,confident	4-6	success
+aching	sad,heartbreak	2-5	
+addictive	danceable	6-8	
 admin work	work,focus			clearing the inbox
 adorable	playful,love	4-7	love,crush
 adrenaline	intense,hype	8-9	
@@ -28,6 +30,7 @@ all attitude	confident,rebellious	6-9	self-love,rebellion	don't care what people
 alone	lonely,calm	1-5	loneliness
 alone on valentine's	lonely,bittersweet	2-5	loneliness,breakup,unrequited love	single on valentine's day
 alone time	chill,cozy	2-4		time for myself
+aloof	moody,confident	3-6	
 amped	hype,energetic	7-9		need energy
 angelic	spiritual,dreamy,soft	1-4	
 angelic voice	dreamy,soft	1-4	
@@ -59,6 +62,7 @@ attitude	confident,rebellious	6-9	self-love,rebellion
 atv	energetic,rebellious	7-9		off roading
 aunt died	sad,soft	1-3	grief,family	grieving a loved one
 autumn	autumn	2-5	autumn	first day of autumn
+autumnal	autumn,mellow	2-5	autumn
 awards ceremony	epic,uplifting	5-8	success
 awkward	playful,mellow	3-6	
 awkward family dinner	smooth,calm	2-4		family dinner
@@ -188,8 +192,10 @@ bouncy	playful,danceable	6-9
 bowling	playful,happy	6-8		bowling night
 boxing	workout,aggressive	8-9	fighting,resilience	boxing training
 boyfriend is coming over	smooth,sensual,date night	3-5	sex,love	date night at home
+boyish	playful,happy	5-8	
 boys trip	road trip,hype	6-9	friendship	guys night|road trip with friends
 brat summer	club,rebellious,party	7-9	partying,rebellion,summer	girls night|clubbing
+bratty	rebellious,playful	6-8	
 break stuff	aggressive,gritty	8-9	anger	furious
 breakfast	morning,brunch	3-6		making breakfast
 breaking down	sad,intense	3-6	mental health	need a good cry
@@ -278,6 +284,7 @@ chess	focus,atmospheric	2-4		strategy game night
 chess in the park	afternoon,smooth	3-5	
 chess tournament	focus,intense	4-7	
 childlike	nostalgic,happy	4-7	
+chilly	winter,mellow	2-4	
 choreography	danceable,confident			dance practice
 chores	cleaning,happy	6-8		cleaning the house
 christmas baking	holiday,cooking	4-7		waiting for christmas|christmas eve with family
@@ -378,6 +385,7 @@ cuddling my dog	cozy,love	2-4	animals,comfort
 cuddling on the couch	cozy,love,romantic	2-4	love	cuddling
 curled up	cozy,soft	1-3		cozy night by the fire
 cute	playful,love	4-7	crush,love
+cutesy	playful,happy	5-8	
 cutting my own hair	rebellious,playful	5-7	rebellion,independence
 dad	family,nostalgic	4-7	fathers
 dad passed	sad,soft	1-3	grief,fathers	missing dad who died
@@ -421,6 +429,7 @@ desert	driving,atmospheric	3-6		desert road
 desert night	night drive,stargazing	2-5		desert road
 designing	focus,dreamy	3-5		design and creative brainstorm
 desolate	melancholy,atmospheric	1-5	
+detached	moody,atmospheric	3-6	
 determined	empowering,intense	6-9	resilience,success
 devastated	heartbreak,sad	2-5	breakup,grief	need a good cry
 devoted	love,romantic	2-6	
@@ -645,6 +654,7 @@ for the weekend	party,happy	5-8		friday feeling
 forest	calm,atmospheric,dreamy	1-4	nature	walk in the woods
 found family	cozy,hopeful	3-6	friendship,family,community	making new friends
 four on the floor	club,danceable	7-9	
+fragile	mellow,melancholy	1-4	
 frantic	intense,energetic	8-9	
 freaky	sensual,hype	5-7	sex	feeling sexy
 free	uplifting,hopeful	5-8	freedom
@@ -670,6 +680,7 @@ friends ditched me	sad,lonely	2-5	loneliness,friendship	friendship breakup
 friends dont like me	sad,lonely	2-5	loneliness,friendship	feeling like an outsider
 friends forgot	sad,lonely	2-5	loneliness,friendship	feeling invisible
 frisbee	summer,playful	5-7	
+frosty	winter,atmospheric	2-5	winter	first snow
 frustrated	aggressive,moody	5-8	anger	furious
 fuck my ex	moving on,rebellious	6-9	revenge,moving on,anger	angry at my ex
 fun	playful,happy	5-8	joy
@@ -721,6 +732,7 @@ girl is coming over	smooth,sensual,date night	3-5	sex,love
 girlboss	confident,empowering	6-8	independence,success	girl power
 girlfriend is coming over	smooth,sensual,date night	3-5	sex,love	date night at home|making love
 girls weekend	girls night,road trip	6-8	friendship,independence	girls night
+girly	playful,happy	5-8	
 give me chills	epic,intense	4-8		give me goosebumps
 glacial	atmospheric,dark	2-6	
 glamorous	smooth,confident	4-7	
@@ -1122,6 +1134,7 @@ mom life	happy,empowering,family	4-7	mothers
 mom passed	sad,soft	1-3	grief,mothers	missing mum who died
 monk mode	focus,study	2-5		deep focus work
 mood swings	moody,bittersweet		mental health
+moonlit	romantic,late night	2-5	
 mopping	cleaning,danceable	6-8		cleaning the house
 morning meditation	calm,sunday morning	1-3		meditation and breathing
 morning meeting	morning,work	3-5	
@@ -1149,6 +1162,7 @@ my ex	breakup,moody	3-6	breakup,moving on
 my run	running			easy run|5k or 10k run
 my runs	running			easy run|5k or 10k run
 mysterious	atmospheric,dark,moody	2-5	
+mystical	dreamy,atmospheric	2-5	
 napping	sleep,calm	1-2		afternoon nap
 naptime	sleep,calm	1-2		afternoon nap
 national park	travel,epic	4-7		hiking|connecting with nature
@@ -1382,6 +1396,7 @@ reckless	rebellious,energetic	7-9	rebellion,freedom
 recovery	hopeful,calm	2-5	resilience,comfort,hope
 refined	smooth,romantic	2-5	
 reflective	bittersweet,calm	2-5	life,time
+refreshing	summer,uplifting	5-7	
 regal	smooth,romantic	2-5	
 regencycore	romantic,dreamy	2-5	love	ball at the palace
 regretful	sad,heartbreak	1-5	
@@ -1418,6 +1433,7 @@ rough around the edges	gritty,rebellious	5-8	rebellion
 rough week	mellow,hopeful	2-5	comfort,resilience,hope	bad day
 rowdy	party,singalong,rebellious	7-9	partying,drinking
 rowing	focus,uplifting	5-8	
+royal	epic,smooth	3-6	
 rubik's cube	focus,playful	4-6		jigsaw puzzle evening
 rugby	aggressive,stadium	8-9	fighting	before the game
 rumbling	dark,intense	5-8	
@@ -1611,6 +1627,7 @@ springtime	morning,hopeful,happy	4-7	nature	spring is here
 springy	playful,happy	6-8	
 square dancing	line dance,playful		country life,dancing	line dancing at a country bar
 squats	lifting,confident			leg day
+starry	dreamy,late night	2-5	
 starting a business	hopeful,empowering,confident	5-8	success,graduation	starting my own business
 starting work	work,morning		
 startup life	confident,focus	5-7	success	starting my own business
@@ -1707,6 +1724,7 @@ tear jerker	sad,heartbreak	1-4	breakup,grief	need a good cry
 tearful	sad,heartbreak	1-5	
 tearjerkers	sad,ballad	1-4	grief,breakup	need a good cry
 tears	sad,heartbreak	1-4	breakup
+teary	sad	1-4	
 teenage	nostalgic,rebellious	5-8	growing up,rebellion	teenage years
 teething baby	calm,soft	1-3		putting the baby to sleep
 tender	love,calm	1-4	love
@@ -1784,6 +1802,7 @@ uncle died	sad,soft	1-3	grief,family	grieving a loved one
 underdog	epic,empowering	6-8	resilience,success,fighting	training montage
 underwater	dreamy,atmospheric	2-4		underwater world
 unhinged	rebellious,energetic	7-9	
+unhurried	chill,mellow	2-4	
 unloading the dishwasher	cleaning	5-7		cleaning the house
 unmotivated	empowering,uplifting,energetic	6-9	resilience,success	procrastinating
 unpacking	hopeful,cleaning	4-6		first night in a new apartment
@@ -1903,6 +1922,8 @@ winning streak	celebration,confident	7-9	success	winning the game
 winter	winter	2-5	winter	winter is here
 winter wonderland	holiday,winter	3-6	
 wintertime	winter,cozy	2-4	winter	winter is here
+wintery	winter,cozy	2-4	winter	winter is here
+wintry	winter,cozy	2-4	winter	winter is here
 wisdom teeth	calm,cozy	1-4	comfort	recovering at home
 wistful	bittersweet,nostalgic	2-4	memories
 witching hour	dark,atmospheric	3-5	horror,night	witchy night

@@ -103,6 +103,7 @@ class Facets:
     like: the artists to sound like, rather than play
     sets, like_sets: entries in collections.tsv, "from Shrek" and "like the Shrek soundtrack"
     company: the share of a mix for the artists asked for when others like them belong in it too, or 0
+    opening: the key of the song a mix should start with
     covers: the artists whose songs others should play
     titled: words the title should have
     shift: "but slower", as steps in energy, positivity and danceability from what `before` has
@@ -112,6 +113,7 @@ class Facets:
     asks: list[Ask] = field(default_factory=list)
     beside: float = 0.0
     company: float = 0.0
+    opening: str = ""
     cues: dict[str, float] = field(default_factory=dict)
     moments: dict[str, float] = field(default_factory=dict)
     energy: tuple[float, float] | None = None
@@ -150,7 +152,7 @@ class Facets:
     before: Before | None = None
 
     def __bool__(self) -> bool:
-        return self != Facets(words=self.words, like=self.like, company=self.company)
+        return self != Facets(words=self.words, like=self.like, company=self.company, opening=self.opening)
 
 
 @dataclass

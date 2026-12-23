@@ -41,6 +41,17 @@ _JAZZY = re.compile(r"\bjazzy\b", re.I)
 _POLISHED = re.compile(r"\bpolished\b|\b(?:(?:sounds?|feels?)\s+)expensive\b|\bexpensive[\s-]+(?:sounding|feeling)\b", re.I)
 _CINEMATIC = re.compile(r"\bcinematic\b", re.I)
 
+_GEN = re.compile(r"\b(?:first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th)[\s-]gen(?:eration)?(?P<who>[\s-]+(?:girl|boy)[\s-]*(?:groups?|bands?))?(?=[\s-]*(?:$|[,.!?])|[\s-]+(?:[\w-]+\s+){0,2}?"
+                  r"(?:style|girl|boy|idols?|groups?|hits|songs?|tracks?|playlist|mix|sound|vibes?|classics|bangers|dance|pop|era)\b)", re.I)
+_OTHER_GEN = re.compile(r"\bk[\s-]?(?:pop|rap|hip|r&b|rock|indie)|\bkorean?\b|\bj[\s-]?pop|\bgen(?:eration)?[\s-]+(?:\w+\s+)?(?:college|student|immigrant|american|[a-z]+ese|[a-z]+ian|kid|ipod)|"
+                        r"\b(?:rock|metal|emo|punk|rap|hip[\s-]?hop|country|grunge|techno|house|disco|jazz|blues|folk|latin|reggaeton|indie|soul)\b", re.I)
+
+
+def _generation(m: re.Match) -> str:
+    if _OTHER_GEN.search(m.string):
+        return m[0]
+    return f"k-pop{m['who']}, {m[0][:-len(m['who'])]}" if m["who"] else f"{m[0]} k-pop"
+
 
 def _known(text: str) -> bool:
     words = split(text)
@@ -95,6 +106,7 @@ _WAYS: tuple[tuple[tuple[str, ...], re.Pattern, str | Callable[[re.Match], str]]
     (("sleep", "drowsy", "off"), _AWAKE, _awake),
     (("hit", "single", "ones everyone"), _BEYOND_HITS, " deep cuts "),
     (("ly",), _SLOWLY, lambda m: {"quickly": "fast", "slowly": "slow", "softly": "soft", "quietly": "quiet", "loudly": "loud"}[m["how"].lower()]),
+    (("gen",), _GEN, _generation),
     ((" or ", " and ", " nor "), _TOO_BOTH, _too_both),
     (("same",), _SAME_LANE, r"\1that same \2"),
     (("retro", "vintage", "dated", "school", "throwback"), _DATED, r"\g<how> old"),

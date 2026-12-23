@@ -62,6 +62,8 @@ _MORE = re.compile(r"\b(?:and|or|&|\+) (?:(?:other|more) )?(?:similar|such|the l
 _MINE = re.compile(r"\b(?:the|a|an|my|our|your|his|her|their|this|find(?:ing)?|reach(?:ing)?)\s+$", re.I)
 _PLACE = re.compile(r"\b(?:in|through|across|around|near|into|leaving|visiting|throughout|"
                     r"(?<!listen )(?<!listening )(?<!similar )(?<!close )(?<!next )to)\s+$", re.I)
+_OWNED = re.compile(r"(?:['’]s?)?\s+(?:[\w&'’-]+\s+){0,4}?(?:side|era|songs?|stuff|hits|ballads|music|sound|tracks?|b[- ]?sides?|bangers|anthems|singles|albums?|"
+                    r"discography|classics|deep cuts|title tracks?|(?:[\w-]+[- ])?pop|r&b|rap|rock)\b", re.I)
 _CREDITED = re.compile(r"(?<!\bfeel )(?<!\bfeels )(?<!\bfeeling )(?<!\bfelt )(?<!\blook )(?<!\blooks )(?<!\bstop )(?<!\bdrop )(?<!\bswing )(?<!\bcome )"
                        r"\b(?:by|like|featuring|feat\.?)\s+(the\s+)?$", re.I)
 _SONGS_FROM = re.compile(r"\b(?:songs?|music|tracks?|hits|ballads|bangers|stuff|something|anything|nothing) from\s+$", re.I)
@@ -102,6 +104,7 @@ christmas""".split())
 _NO_NAMES = frozenset("please thanks features do does did".split())
 _BROAD = frozenset("day days night nights time times body party mood vibe vibes music song songs hits mix set you summer chill".split())
 _OPEN = frozenset("something anything everything more new old good best some any similar like my your one just".split())
+_NOT_OWNERS = frozenset("today tonight tomorrow yesterday rock pop".split())
 _NOT_FROM = frozenset("weekend europe future space game magic telephone train rose twice".split())
 _DIGITS = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9", "ten": "10",
            "twelve": "12", "twenty": "20", "thirty": "30", "fifty": "50"}
@@ -516,13 +519,31 @@ class Names:
             if mine and size == 1 and not (_SHOW.match(after) and tokens(name) in self.names):
                 return False
             return not (nickname and _PROPER.match(after) or (nickname or size == 1) and _within(prompt, f))
+        if not mine and not titled and self._owns(prompt, f):
+            return True
         if flat or titled or _LABEL.match(after) or _CAPITAL_BEFORE.search(before) or _CAPITAL_AFTER.match(after):
             return False
         capital = all(w[:1].isupper() or w[:1].isdigit() for w in re.findall(r"\w+", name) if w not in ("and", "the", "of"))
         first = not before or before.rstrip().endswith((".", "!", "?"))
         if first and size == 1 and name.lower() in _HAIL:
             return False
-        return bool(capital and (not first or size > 1 or name.isupper() or _AFTER.match(after)) and not (mine or _PLACE.search(before)))
+        shouted = self._shouted(prompt, f)
+        return bool(capital and (not first or size > 1 or shouted or name.isupper() or _AFTER.match(after)) and not mine
+                    and (shouted or not _PLACE.search(before)))
+
+    def _shouted(self, prompt: str, f: Found | Mention) -> bool:
+        name = re.sub(r"['’]s?$", "", prompt[f.start:f.end])
+        return f.artist is not None and len(name) > 3 and name.isupper() and name == self.atlas.artists[f.artist].name and not prompt.isupper()
+
+    def _owns(self, prompt: str, f: Found) -> bool:
+        name = re.sub(r"['’]s?$", "", prompt[f.start:f.end])
+        owns = name != prompt[f.start:f.end] or re.match(r"['’]", prompt[f.end:])
+        if not owns or not _OWNED.match(prompt, f.end):
+            return False
+        known = self.atlas.artists[f.artist].fans > _HEARD_OF
+        if name.islower():
+            return known and not self.ordinary(name)
+        return name[:1].isupper() and (known or " " in name or len(name) > 2 and name.isupper() and not prompt.isupper())
 
     def _confirm(self, prompt: str, words: list, where: list[int], found: list[Found], asked: Sequence[int]) -> list[Mention]:
         """Decide which everyday words are names after all, and read what each name is credited with."""
@@ -530,6 +551,8 @@ class Names:
                  and not (prompt[f.start:f.end].lower() in styles() and not _FROM_THEM.search(prompt, 0, f.start))
                  and (not re.fullmatch(r"\d\d?", prompt[f.start:f.end]) or _ENDS.match(prompt[f.end:]))
                  and not (prompt[f.start:f.end] in _NO_NAMES and not _CREDITED.search(prompt[:f.start]))]
+        found = [f for f in found if not re.fullmatch(rf"(?:{'|'.join(_NOT_OWNERS)})['’]?s?", prompt[f.start:f.end], re.I)
+                 or not re.search(r"['’]s?$", prompt[f.start:f.end]) and not re.match(r"['’]", prompt[f.end:])]
         for f in found:
             before, after = prompt[:f.start], prompt[f.end:]
             number = re.fullmatch(r"\d\d?", prompt[f.start:f.end])
@@ -978,6 +1001,8 @@ class Names:
 
     def _better_as_song(self, prompt: str, named: Mention, mentions: list[Mention]) -> bool:
         """"Songs like September" means the hit, not the much less known singer called September."""
+        if self._shouted(prompt, named):
+            return False
         key = tokens(prompt[named.start:named.end])
         theirs = self._theirs(key, [m for m in mentions if m is not named])
         song = self.titles.get(key) if theirs is None else theirs
