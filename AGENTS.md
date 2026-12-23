@@ -30,5 +30,4 @@ package changes, inspect the built wheel for required resources.
 
 ## Project docs
 
-`docs/PRODUCT.md` says what Remi does, `docs/DESIGN.md` how it is built. To prove a change on
-the real app, follow `.claude/skills/verify-remi/SKILL.md`.
+`docs/PRODUCT.md` says what Remi does, `docs/DESIGN.md` how it is built.
