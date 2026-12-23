@@ -40,6 +40,8 @@ _HEARSAY = 0.7
 _ESSENTIAL = 12.0
 _ALONGSIDE = 0.3
 _THEIRS = 5
+_LOOSE = 0.2
+_CLOSE = 0.5
 _SONG_SHARE = 0.65
 _NONE = len(vocab.GENRES)
 _VAGUE = frozenset({"love", "life", "time", "power", "change", "body", "fun", "night", "war", "light"})
@@ -538,6 +540,10 @@ class Matcher:
                 few = (limits & mine & (best >= bar)).sum() < min(_THEIRS, (limits & mine).sum())
                 real = np.ones(n, dtype=bool) if few else np.where(mine, best >= bar, real)
                 parts["genre"] = parts["genre"] * np.where(mine | (not few), 1.0, 0.5)
+            for j in r.like:
+                bar = float(np.median(best[a.artist_songs(j)[:20]]))
+                if bar >= _LOOSE:
+                    real |= (self.neighbors(j)[a.owner] >= _CLOSE) & (best >= bar)
             allowed &= real
         allowed &= limits
 

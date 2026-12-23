@@ -204,3 +204,25 @@ lowered the tuning set from 81% to 75% and were dropped.
 
 The 95% target is not met, with or without a model. K-pop is the weakest family
 in every version. These prompts are now retired.
+
+## Artist requests without a model
+
+Requests such as "Selena and other 90s Tejano artists" often got ten songs by
+the named artist. They now share the mix about evenly. Requests such as "like
+Orbital, big synthy electronic" could also drop the named artist and close
+neighbors when their songs only loosely matched the genre word. Those songs now
+qualify.
+
+The change was made on retired prompts, frozen and compared once on 80 new
+artist requests, ten per family. Remi ran without a model. Claude Sonnet 4.6
+graded each playlist once with the rubric above.
+
+| Version | Passed |
+|---|---:|
+| Previous main | 52 of 80 (65%) |
+| This change | 58 of 80 (72.5%) |
+
+Eighteen playlists changed: six went from failing to passing and none went the
+other way. K-pop stayed weakest at 3 of 10. Other kinds of request were not
+measured again, so there is no new overall score. Across the 800 retired
+prompts only artist requests changed. These 80 prompts are now retired.

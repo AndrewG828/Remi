@@ -51,13 +51,59 @@ def test_the_sound_of_an_artist_is_more_than_their_songs(prompt, like):
     ("Drake and friends", "Drake"), ("playlist based on MAMAMOO", "MAMAMOO"),
     ("bossa nova from João Gilberto and people like him", "João Gilberto"),
     ("Taylor Swift with a few similar artists mixed in", "Taylor Swift"),
+    ("Selena and other 90s Tejano artists", "Selena"), ("songs by or like DAY6", "DAY6"),
+    ("José José essentials plus other dramatic Latin ballad singers", "José José"),
+    ("Joey Bada$$ and that modern boom bap lane", "Joey Bada$$"),
+    ("a rock playlist around the riffy side of Royal Blood", "Royal Blood"),
+    ("a playlist around AKMU and similar Korean pop acts", "AKMU"),
 ])
 def test_an_artist_and_company_share_a_mix(prompt, name):
     heard = artists(prompt)
     assert 4 <= heard.count(name) <= 8 and len(set(heard)) > 2
 
 
-@pytest.mark.parametrize("prompt", ["no Drake and friends", "rap without Drake and friends"])
+@pytest.mark.parametrize("prompt", [
+    "Beyoncé and Rihanna and similar singers", "mix SZA and Summer Walker and other r&b women",
+])
+def test_every_artist_in_a_list_shares_the_mix(prompt):
+    found, heard = read(prompt), artists(prompt)
+    assert found.facets.like == [] and all(2 <= heard.count(name) <= 4 for name in found.seed_artists)
+    assert len(found.seed_artists) == 2 and len(set(heard)) > 4
+
+
+@pytest.mark.parametrize("prompt", [
+    "Drake and more hype for my boys", "Taylor Swift but no other pop artists",
+    "only Johnny Cash songs and no other artists",
+])
+def test_an_artist_without_company_plays_alone(prompt):
+    found = read(prompt)
+    assert found.seed_artists and not found.facets.company and not found.facets.like
+
+
+@pytest.mark.parametrize("prompt", [
+    "more country in the lane of Dierks Bentley", "more of that polished Zedd sound",
+    "rock like Queen and other bands of that time",
+])
+def test_a_lane_or_a_sound_is_a_comparison(prompt):
+    found = read(prompt)
+    assert found.facets.like == found.seed_artists != []
+
+
+@pytest.mark.parametrize(("prompt", "name"), [
+    ("big synthy electronic similar to Orbital", "Orbital"),
+    ("gritty electro house like Gesaffelstein", "Gesaffelstein"),
+    ("upbeat pop like George Michael", "George Michael"),
+    ("polished dance-pop like Rina Sawayama", "Rina Sawayama"),
+])
+def test_a_comparison_outlasts_a_genre_its_artist_only_loosely_fits(prompt, name):
+    heard = artists(prompt)
+    assert 1 <= heard.count(name) <= 4 and len(set(heard)) > 5
+
+
+@pytest.mark.parametrize("prompt", [
+    "no Drake and friends", "rap without Drake and friends", "no Drake and other mumble rappers",
+    "no Drake or Future and similar rappers",
+])
 def test_company_left_out_is_not_asked_for(prompt):
     found = read(prompt)
     assert "Drake" in found.exclude_artists and not found.facets.company

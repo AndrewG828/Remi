@@ -53,7 +53,7 @@ def test_a_favorite_after_somebody_refused(prompt, plays, not_):
     ("my girlfriend loves Taylor Swift and I love Coldplay", ["Taylor Swift", "Coldplay"], []),
     ("my mom loves Queen, play Queen", ["Queen"], []),
     ("everybody loves Queen, play only Queen", ["Queen"], []),
-    ("Queen and other rock bands", [], ["Queen"]), ("Queen and Coldplay", ["Queen", "Coldplay"], []),
+    ("Queen and other rock bands", ["Queen"], []), ("Queen and Coldplay", ["Queen", "Coldplay"], []),
     ("artists that sound like Coldplay but aren't Coldplay", [], ["Coldplay"]),
 ])
 def test_an_artist_asked_for_outright_is_played(prompt, plays, like):
