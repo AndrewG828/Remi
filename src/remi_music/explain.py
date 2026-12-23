@@ -15,15 +15,14 @@ from .models import Ask, Intent, Track, norm
 _LANGUAGE = {code: name.capitalize() for name, code in reversed(LANGUAGES.items())}
 _SMALL = frozenset("a an and at by for from in of on or the to with".split())
 _VOCALS = {"i": "Instrumental", "v": "Sung", "f": "Women singing", "m": "Men singing"}
-_TAKE = {"duet": "Duets", "cover": "Covers", "live": "Live recordings", "remix": "Remixes"}
+_TAKE = {"duet": "Duets", "collab": "Songs with guests", "cover": "Covers", "live": "Live recordings",
+         "remix": "Remixes", "drums": "Drums"}
 _FROM = {"producer": "Produced by", "sound": "With", "list": "List"}
-# How genres are written. The song facts keep them in lower case.
 _SPELLED = {w.lower(): w for w in (
     "EDM IDM UK MPB OPM French German Italian Turkish Arabic Thai Indonesian Nordic Greek Balkan Latin "
     "Mexican Brazilian African Afro Caribbean Celtic Christian Indian Bollywood Punjabi Disney Tejano "
     "Americana").split()}
 _SPELLED |= {"rnb": "R&B", "k-rnb": "K-R&B"}
-# What a song for each of these is good for.
 _GOOD_FOR = {
     "late night": "late nights", "night": "the night", "morning": "mornings",
     "sunday morning": "Sunday mornings", "afternoon": "the afternoon", "sunset": "sunsets",
@@ -63,7 +62,7 @@ def heard(i: Intent) -> list[dict[str, str]]:
     names = [_sound(a, a.era or f.era) for a in f.asks]
     for a, name in zip(f.asks, names, strict=True):
         said = " + ".join([name, *map(genre, a.also)])
-        dated = a.era and not _dates(name, a.era)  # not "90s country, 1990s"
+        dated = a.era and not _dates(name, a.era)
         add("genre", "Genre", f"{said}, {years(a.era)}" if dated else said)
     if f.era and not any(_dates(name, f.era) for name in names):
         add("genre", "Years", years(f.era))
@@ -102,6 +101,8 @@ def heard(i: Intent) -> list[dict[str, str]]:
     if f.seconds:
         low, high = f.seconds
         add("meta", "Each song", f"over {low // 60} min" if low else f"under {high // 60} min")
+    if f.per_artist:
+        add("meta", "Per artist", f"{f.per_artist} song{'s' * (f.per_artist > 1)}")
     if f.tempo:
         low, high = f.tempo
         about = f"around {low + 5}" if high - low == 10 else f"{low}–{high}"
@@ -168,7 +169,7 @@ def fits(matcher: Matcher, r: Request, track: Track) -> list[str]:
     for name in (*f.sets, *f.like_sets):
         if i in matcher.listed(name):
             kind = songsets.kind(name)
-            out.append(f"from {title(name)}" if kind in songsets.ORIGINS or kind == "event" else
+            out.append(f"from {title(name)}" if kind in songsets.WORKS or kind == "event" else
                        f"produced by {title(name)}" if kind == "producer" else title(name).lower())
     if f.asks:
         wanted = [x for ask in f.asks for x in ask.genres]
@@ -189,6 +190,7 @@ def fits(matcher: Matcher, r: Request, track: Track) -> list[str]:
         asked = {x for t, w in f.topics.items() if w >= 0.8 for x in _subjects(matcher, t)}
         words = {w.rstrip("s") for w in f.about}
         about = [s for s in a.about[i] if s in asked or words & {w.rstrip("s") for w in s.split()}]
+        about += [t for t, w in f.topics.items() if w >= 1 and matcher.known_for(t)[i]]
         out += [f"about {s}" for s in about[:1]]
     if f.languages and str(a.language[i]) in _LANGUAGE:
         out.append(f"in {_LANGUAGE[str(a.language[i])]}")

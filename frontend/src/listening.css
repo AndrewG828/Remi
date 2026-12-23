@@ -24,7 +24,6 @@
 
 .listening-empty .view__tools { justify-content: center; }
 
-/* A printed sleeve with a partly exposed, grooved LP. */
 .listening-empty .record-art {
   position: relative;
   width: clamp(132px, min(50vw, 25svh), 204px);

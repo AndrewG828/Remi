@@ -8,22 +8,24 @@ before it, and only what it mentions.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Set
 from dataclasses import fields, replace
 
 from . import vocab
+from .blends import INSTRUMENT
 from .degrees import move
 from .models import Ask, Before, Facets, Intent, norm
 from .names import clean_title
 from .wording import holds, moments, schools
-from .years import Span
+from .years import MUSIC, Span
 
 ARROW = "→"
 
-# "More country" adds a sound. "Country instead" and plain "country" replace the one before.
 _ADD = re.compile(r"\b(?:more|adds?|adding|also|plus|some|includ(?:e|ing)|(?:mix|throw) in|sprinkle|with|and|"
                   r"few|(?:bit|touch) of)\b", re.I)
-# "Add some 90s too" widens the years. "Something more modern" and "newer" replace them.
+_NEXT_TO = re.compile(r"\b(?:adds?|adding|plus|includ(?:e|ing)|(?:mix|throw|toss|put) in|sprinkle|"
+                      r"(?:with|and|also) some)\b", re.I)
+_ADDED = 0.6
 _THEN = re.compile(r"^\W*(?:(?:and|ok|okay)\s+)?(?:then|later|after(?:wards|\s+that)|finally)\b", re.I)
 _LATER = re.compile(r"\b(?:more (?:recent|modern|current|contemporary|up to date)|newer|older|instead|not)\b",
                     re.I)
@@ -31,6 +33,9 @@ _VOICES = re.compile(r"(?<!\bno )\b(?:vocals?|singing|voices?|lyrics|words|singe
                      r"(?:\w+\s+)?(?:fine|ok(?:ay)?|allowed|good|great|welcome|cool)\b|"
                      r"\b(?:with|add|allow|include|bring back)\s+(?:the |some |more )?"
                      r"(?:vocals?|singing|voices?|lyrics|words|singers?)\b", re.I)
+_TINGE = re.compile(r"\bbut make it\b|\b(?:influences?|influenced|elements|undertones|edge|twist|tinge|"
+                    r"flavou?r|feel|vibes?|touch(?:es)? of|hint of)\b|"
+                    rf"\bwith\b.*\b{INSTRUMENT}\b", re.I)
 _LESS = re.compile(r"\b(?:less|fewer|not (?:so|as) (?:much|many)|too (?:much|many)|"
                    r"tone down|cut (?:back|down)(?: on)?)\s+", re.I)
 _REMOVE = re.compile(r"\b(?:remove|drop|lose|ditch|cut|get rid of|(?:take|leave|kick) (?:out|off)|delete|"
@@ -41,13 +46,12 @@ _LENGTH = re.compile(r"^\W*(?:make it |a (?:bit|little) |much |way )*(?P<way>lon
                      r"(?! (?:by|from|like|about|with|that|in))", re.I)
 _COUNT = re.compile(r"\b(\d{1,3})\s*(?:songs?|tracks?|tunes?)\b|"
                     r"^\W*(?:(?:make (?:it|that)|just|only) )*(\d{1,3})(?: instead| please)*\W*$", re.I)
-# Second thoughts within a request: "70s rock, no wait, 80s" and "20 songs, actually make it 30".
 _RATHER = re.compile(r"""
     [\s,.;:!?-]*(?<![\w'])
     (?: (?P<no>(?:(?:oh|no)\s+)?wait|actually)(?=[\s,]+no\s+\w)
       | no\s+wait | (?:wait,?|actually)\s+no(?=\s*[,.;:!-]) | scratch\s+that
       | (?<=[,.;:!?-]\s)(?:never\s?mind(?:\s+that)?|nvm)
-      | strike\s+that
+      | strike\s+that | (?<=[,.;:!?-]\s)(?:just\s+kidding|jk|kidding)
       | on\s+second\s+thought | or\s+rather
       | (?:no|wait|nah|sorry|oops|actually|well)[\s,]+(?:(?:no|wait|sorry|actually|well)[\s,]+)*
         (?:make\s+(?:it|that)|i\s+mean(?:t)?|let'?s\s+(?:do|go\s+with))
@@ -56,21 +60,46 @@ _RATHER = re.compile(r"""
       | (?<=hour,)\s*no,?(?=\s+(?:\d+|two|three|four)\s+hours?\b)
     )(?![\w'])
     [\s,.;:!-]*(?:(?:actually|make\s+(?:it|that)|let'?s\s+do)\s+)*""", re.I | re.X)
-# One of these is in anything _RATHER matches.
-_SECOND_THOUGHTS = tuple("wait actually scratch mind nvm strike thought rather make mean let hour".split())
+_SECOND_THOUGHTS = ("wait", "actually", "scratch", "mind", "nvm", "strike", "thought", "rather", "make",
+                    "mean", "let", "hour", "kidding", "jk")
 _DATED = re.compile(r"^(?:19|20)?\d0s\s+")
 _LIKE = re.compile(r"\b(?:like|similar)\b", re.I)
-# These settings hold one value, so a new one takes the old one's place.
-_SINGLE = ("vocals", "take", "popularity", "arc", "minutes", "seconds", "tempo", "titled")
+_SINGLE = ("vocals", "take", "popularity", "arc", "minutes", "seconds", "tempo", "per_artist", "titled")
 _LISTS = ("avoid_topics", "avoid_about", "avoid_languages", "avoid_eras", "avoid_takes", "avoid_styles",
           "avoid_sets", "avoid_songs", "like_sets", "sets", "about", "words")
 
 
+_POLITE = (r"(?:(?:please|can you|could you|just|now|ok(?:ay)?|hmm|make|play|give|show|get|use|pick|add|want|"
+           r"need|with|me|it|them|some|a|an|bit|little|lot|much|way|even)\s+)*")
+_AGED = re.compile(
+    rf"\W*{_POLITE}(?:only\s+|more\s+|something\s+|even\s+)*"
+    r"(?:(?P<old>older|earlier|less (?:recent|modern|new))|newer|later|less old|"
+    r"more (?:recent|modern|current|contemporary))"
+    rf"(?:\s+(?:{MUSIC}|stuff|ones?|years))?(?:\s+please)?\W*", re.I)
+_ANEW = re.compile(
+    rf"\W*{_POLITE}(?:surprise me|shuffle(?: (?:it|them|again))?|(?:try|go|do it|roll) again|"
+    r"(?:another|a new|a different) (?:one|mix|version|playlist|set|list|try)|"
+    r"(?:something|anything) (?:completely |totally |entirely |very |else |all )*(?:different|else|new)|"
+    rf"(?:(?:completely|totally|all) )?(?:different|other|new) (?:{MUSIC}|ones|artists|singers)|"
+    rf"more (?:like (?:this|these|that|them)|of (?:this|these|that|them|the same)|{MUSIC})|"
+    rf"(?:keep|swap|change) (?:going|them|it|the {MUSIC})(?: all)?)"
+    r"(?:\s+(?:please|instead|this time))?\W*", re.I)
+
+
+def aged(text: str) -> int:
+    """-1 for a change to "older songs", 1 for "something more recent" and 0 for any other."""
+    m = _AGED.fullmatch(text)
+    return 0 if not m else -1 if m["old"] else 1
+
+
+def anew(text: str) -> bool:
+    """Whether a change only wants other songs for the same request: "surprise me", "more like this"."""
+    return bool(_ANEW.fullmatch(text))
+
+
 def split(prompt: str) -> tuple[str, list[str]]:
     """The original request, and the changes made to it since."""
-    # "Never mind the lyrics" changes nothing.
     if holds(prompt, _SECOND_THOUGHTS) and _RATHER.split(prompt, 1)[0].strip(" ,.;"):
-        # "Wait, no rap" refuses rap. "No wait, rap" wants only that.
         prompt = _RATHER.sub(lambda m: f" {ARROW} " if m["no"] else f" {ARROW} only ", prompt)
     first, *changes = (part.strip(" ,.;") for part in prompt.split(ARROW))
     changes = [c for c in changes if c]
@@ -108,7 +137,7 @@ def change(i: Intent, text: str, read: Callable[[str], Intent]) -> Intent:
     f.avoid_songs = [song for song in f.avoid_songs if norm(song[0]) not in wanted]
     if f.vocals == "i" and not new.facets.vocals and _VOICES.search(text):
         f.vocals = None
-    kept = f.acoustic and "acoustic" not in new.facets.avoid_takes  # but "jazz instead of acoustic"
+    kept = f.acoustic and "acoustic" not in new.facets.avoid_takes
     f.acoustic, f.clean = kept or new.facets.acoustic, f.clean or new.facets.clean
     if new.facets.languages:
         before = (f.languages or ["en"]) if _ADD.search(text) and not _ONLY.search(text) else []
@@ -162,7 +191,7 @@ def _names(out: Intent, i: Intent, new: Intent, text: str) -> None:
     f = out.facets
     gone, wanted = {norm(a) for a in new.exclude_artists}, {norm(a) for a in new.seed_artists}
     asked = [a for a in i.seed_artists if norm(a) in gone]
-    if _LESS.search(text) and asked:  # "less Drake" when Drake was asked for: some, not none
+    if _LESS.search(text) and asked:
         f.like = _union(f.like, asked)
         gone -= {norm(a) for a in asked}
     out.exclude_artists = [a for a in _union(i.exclude_artists, new.exclude_artists)
@@ -170,11 +199,16 @@ def _names(out: Intent, i: Intent, new: Intent, text: str) -> None:
     kept = [] if new.seed_artists and _ONLY.search(text) else i.seed_artists
     out.seed_artists = [a for a in _union(kept, new.seed_artists) if norm(a) not in gone]
     songs = [*i.reference_tracks, *new.reference_tracks]
-    out.reference_tracks = [t for t in songs if norm(t.artist) not in gone]
-    # A name added to a mix that wasn't of particular artists is a direction, not the whole mix.
+    out.reference_tracks = songs
     alone = not set(i.seed_artists) - set(f.like) and not f.covers
-    if _LIKE.search(text) or alone and not _ONLY.search(text):
+    added = _NEXT_TO.search(text) and "instead" not in text.lower()
+    if alone and added and new.seed_artists and not _LIKE.search(text) and f:
+        f.beside = _ADDED
+    elif _LIKE.search(text) or alone and not _ONLY.search(text):
         f.like = _union(f.like, new.seed_artists)
+    elif added and (new.facets.asks or new.facets.sets) and not (
+            alone or new.seed_artists or f.asks or f.sets):
+        f.beside = 2 - _ADDED
     f.like = [a for a in f.like if norm(a) not in gone and a in out.seed_artists]
 
 
@@ -183,7 +217,7 @@ def _covers(out: Intent, new: Intent, text: str) -> None:
     f, covers, named = out.facets, new.facets.covers, {*new.seed_artists}
     if covers:
         f.covers = _union(f.covers, covers) if _ADD.search(text) and "instead" not in text.lower() else covers
-    elif new.facets.take == "cover" and not f.covers:  # "Beatles → covers only"
+    elif new.facets.take == "cover" and not f.covers:
         f.covers, out.seed_artists = [a for a in out.seed_artists if a not in f.like], list(f.like)
     elif f.covers and (new.facets.take or "cover" in new.facets.avoid_takes or named & {*f.covers}):
         if not named:
@@ -194,17 +228,22 @@ def _covers(out: Intent, new: Intent, text: str) -> None:
 def _sounds(f: Facets, new: Facets, text: str) -> None:
     if new.asks:
         asks = [replace(a, era=a.era or (new.era if len(new.asks) == 1 else None)) for a in new.asks]
-        if _ADD.search(text) and "instead" not in text.lower() and not _ONLY.search(text):
-            if f.era and any(a.era for a in asks):  # "80s synthpop → add some 90s house"
+        instead = "instead" in text.lower() or _ONLY.search(text)
+        tinged = _TINGE.search(text) and not any(a.also for a in asks)
+        if f.asks and not instead and (tinged or f.asks[0].genres == ["holiday"]):
+            more = [*new.genres, *(g for a in asks for g in a.also)]
+            f.asks = [replace(a, also=[g for g in _union(a.also, more) if g not in a.genres]) for a in f.asks]
+        elif _ADD.search(text) and not instead:
+            if f.era and any(a.era for a in asks):
                 f.asks, f.era = [replace(a, era=a.era or f.era) for a in f.asks], None
             had = {(*a.genres, a.style, *a.also) for a in f.asks}
             f.asks = [*f.asks, *(a for a in asks if (*a.genres, a.style, *a.also) not in had)]
         else:
             f.asks = asks
             f.era = new.era or f.era
-        f.avoid_genres = [g for g in f.avoid_genres if g not in new.genres]
+        wanted = {g for a in new.asks for g in (*a.genres, *a.also)}
+        f.avoid_genres = [g for g in f.avoid_genres if g not in wanted]
     elif new.era and f.asks and new.popularity == 1 and _THEN.search(text):
-        # "soul for a dinner → then some 90s hits"
         years = f.era
         f.asks, f.era = [*(replace(a, era=a.era or years) for a in f.asks), Ask(["pop"], new.era)], None
     elif new.era:
@@ -212,9 +251,15 @@ def _sounds(f: Facets, new: Facets, text: str) -> None:
         f.era = (min(old[0], new.era[0]), max(old[1], new.era[1])) if old else new.era
         f.asks = [_undated(a) for a in f.asks]
     f.avoid_genres = _union(f.avoid_genres, new.avoid_genres)
-    f.asks = [replace(a, also=[g for g in a.also if g not in new.avoid_genres]) for a in f.asks
-              if not set(a.genres) <= set(new.avoid_genres)]
+    refused = {*new.avoid_genres, *(["holiday"] if "holiday" in new.avoid_cues else [])}
+    f.asks = [without(a, refused) for a in f.asks if not {*a.genres, *a.also} <= refused]
     f.genres = _union([], [g for a in f.asks for g in a.genres])
+
+
+def without(a: Ask, refused: Set[str]) -> Ask:
+    """A sound without the genres refused. If that is the main one, what was mixed into it stays."""
+    genres, also = ([g for g in x if g not in refused] for x in (a.genres, a.also))
+    return replace(a, genres=genres, also=also) if genres else Ask(also, a.era)
 
 
 def _years(f: Facets) -> Span | None:
@@ -235,7 +280,7 @@ def _undated(a: Ask) -> Ask:
 
 def _feeling(f: Facets, new: Facets, step: tuple[float, float, float] | None) -> None:
     against = {name for name in f.cues if any(vocab.opposite(name, other) for other in new.cues)}
-    if step:  # a step away from what was asked for, which still counts
+    if step:
         f.before = f.before or Before(dict(f.cues), f.energy, f.shift)
         f.cues = {k: w * (0.5 if k in against else 1.0) for k, w in f.cues.items()}
         old = f.shift or (0.0, 0.0, 0.0)

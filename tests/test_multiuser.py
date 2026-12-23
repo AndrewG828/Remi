@@ -92,7 +92,7 @@ def test_shared_login_bound_to_browser_and_one_time(settings):
     assert a.get("/callback", params=params).headers["location"] == "/"
     b.cookies.update(old)
     assert "expired" in b.get("/callback", params=params).headers["location"]
-    assert a.post("/api/sync").status_code == 401  # no page tag
+    assert a.post("/api/sync").status_code == 401
     assert a.post("/api/logout", headers={"X-Music-Session": "stale"}).status_code == 401
     assert a.get("/api/status").json()["logged_in"]
 

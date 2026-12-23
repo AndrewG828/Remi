@@ -23,18 +23,15 @@ from .itemmodel import ItemModel
 
 @dataclass
 class Item2VecConfig:
-    # Defaults from scripts/exp_item2vec.py (validation playlists): a window as wide as
-    # the playlist (order is mostly meaningless), more epochs, stronger downsampling
-    # of mega hits and more negatives each helped a little; dim 64 vs 128 was a wash.
     dim: int = 128
     window: int = 50
     negative: int = 15
     epochs: int = 30
     min_count: int = 2
-    sample: float = 1e-4  # downsample very frequent songs (mega hits)
+    sample: float = 1e-4
     lr: float = 0.025
     seed: int = 7
-    backend: str = "auto"  # "auto" | "gensim" | "numpy"
+    backend: str = "auto"
 
 
 def vocabulary(playlists: Sequence[Playlist], min_count: int) -> tuple[list[str], dict, np.ndarray]:
@@ -149,14 +146,14 @@ def _train_numpy(sentences: list[list[int]], counts: np.ndarray, cfg: Item2VecCo
         for b in range(0, len(center), batch):
             c, o = center[b:b + batch], ctx[b:b + batch]
             negs = np.searchsorted(noise_cdf, rng.random((len(c), cfg.negative)))
-            targets = np.concatenate([o[:, None], negs], axis=1)  # (B, 1+k)
+            targets = np.concatenate([o[:, None], negs], axis=1)
             labels = np.zeros(targets.shape, np.float32)
             labels[:, 0] = 1.0
-            u = w_in[c]  # (B, d)
-            v = w_out[targets]  # (B, 1+k, d)
+            u = w_in[c]
+            v = w_out[targets]
             score = np.einsum("bd,bkd->bk", u, v)
             sig = 1.0 / (1.0 + np.exp(-np.clip(score, -10, 10)))
-            g = (labels - sig) * lr  # gradient ascent on log-likelihood
+            g = (labels - sig) * lr
             loss -= float(np.log(np.where(labels > 0, sig, 1 - sig) + 1e-7).sum())
             # Summed minibatch updates for a song that appears many times in one batch
             # act like one huge step (and diverge on small vocabularies). Scale each

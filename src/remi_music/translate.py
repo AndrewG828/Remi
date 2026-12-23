@@ -1,7 +1,7 @@
 """Put the everyday words of a request in another language into English: "sin reggaetón", "80er", "ohne Gesang".
 
-Names are taken out first, and a request counts as Spanish only if it has more Spanish words than English ones. So
-"sin", "para" and "die" stay what they are in English.
+Names are taken out first, and a request counts as Spanish only with two Spanish words, and no fewer than English
+ones. So "sin", "para" and "die" stay what they are in English.
 """
 
 from __future__ import annotations
@@ -11,13 +11,14 @@ import unicodedata
 from functools import lru_cache
 from typing import NamedTuple
 
-from .wording import rows
+from .wording import SKIP, STOP, explained, rows
 
 _ENGLISH = frozenset("the and for with my some songs song music please want need give play something of to is are i we like "
                      "from that this but not without make it on at when".split())
 _WORD = re.compile(r"[^\W\d_]+")
-_LETTERS = ("ko", "ja")  # languages that their letters give away
-_PARTICLES = re.compile(r"[のをがはにでともへや、。]")  # what holds a Japanese sentence together
+_DIGIT = re.compile(r"\d")
+_LETTERS = ("ko", "ja")
+_PARTICLES = re.compile(r"[のをがはにでともへや、。]")
 
 _TENS = {"cincuenta": 50, "sesenta": 60, "setenta": 70, "ochenta": 80, "noventa": 90, "cinquenta": 50, "sessenta": 60, "oitenta": 80,
          "cinquante": 50, "soixante": 60, "quatre-vingt": 80, "quatre-vingts": 80, "settanta": 70, "ottanta": 80, "novanta": 90}
@@ -34,9 +35,15 @@ _HOURS = re.compile(rf"(?<![a-zà-ÿ])(\d+|{'|'.join(sorted(_ONES, key=len, reve
 
 
 class Language(NamedTuple):
-    hints: frozenset[str] | re.Pattern  # the words, or the letters, that show it
+    """The words or letters that hint at a language, and what its words are in English.
+
+    `telling` has the hints, and the words of the table that English doesn't have.
+    """
+
+    hints: frozenset[str] | re.Pattern
     words: re.Pattern
     english: dict[str, str]
+    telling: frozenset[str] = frozenset()
 
 
 def _plain(text: str) -> str:
@@ -63,8 +70,20 @@ def _languages() -> dict[str, Language]:
             out[code] = Language(re.compile(f"[{hints}]".encode().decode("unicode_escape")), re.compile(ordered), table)
         else:
             words = re.compile(rf"(?<![\w'’])(?:{ordered})(?:(?<=')|(?![\w'’]))", re.I)
-            out[code] = Language(frozenset(map(_plain, hints.split("|"))), words, table)
+            said = {w for phrase in table for w in _WORD.findall(phrase) if w not in STOP and w not in SKIP}
+            hinted = frozenset(map(_plain, hints.split("|")))
+            out[code] = Language(hinted, words, table, hinted | {w for w in said if not explained(w)} - {"no"})
     return out
+
+
+@lru_cache(maxsize=1)
+def _foreign() -> frozenset[str]:
+    return frozenset(w for known in _languages().values() for w in known.telling)
+
+
+def foreign(word: str) -> bool:
+    """Whether a word is listed for one of the languages: "laufen" is no misspelled name."""
+    return word in _foreign()
 
 
 def language(text: str) -> str | None:
@@ -72,11 +91,12 @@ def language(text: str) -> str | None:
     if not text.isascii() and (code := next((c for c in _LETTERS if _languages()[c].hints.search(text)), None)):
         return code
     said = set(_WORD.findall(_plain(text)))
-    count = {code: len(said & known.hints) for code, known in _languages().items() if code not in _LETTERS}
+    english = len(said & _ENGLISH)
+    count = {code: len(said & (known.hints if english else known.telling))
+             for code, known in _languages().items() if code not in _LETTERS}
     most = max(count.values())
-    if most < 2 or most < len(said & _ENGLISH):
+    if most < 2 or most < english:
         return None
-    # "Para" and "dos" are Spanish and Portuguese. The other words decide.
     return max((code for code in count if count[code] == most), key=lambda x: len(_languages()[x].words.findall(text)))
 
 
@@ -88,7 +108,7 @@ def filler(word: str, code: str | None) -> bool:
 def translate(text: str, code: str | None) -> str:
     """The years, hours and everyday words of a request in this language put into English."""
     if code is None:
-        return text
+        return _DECADES.sub(_decades, text) if _DIGIT.search(text) else text
     known = _languages()[code]
     text = _HOURS.sub(_length, _DECADES.sub(_decades, text))
     space = " " if code in _LETTERS else ""

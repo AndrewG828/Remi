@@ -40,11 +40,11 @@ def small_model() -> ItemModel:
 
 
 @pytest.mark.parametrize("playlists, played, weights, better, worse", [
-    ([[0, 1], [2, 3]], [0], None, 1, 2),  # shares a playlist at all
-    ([[0, 1], [0, 1], [0, 2], [2, 3]], [0], None, 1, 2),  # shares more of them
-    ([[0, 1], [0, 2, 3, 4, 5, 6, 7]], [0], None, 1, 2),  # a short playlist is a closer link
-    ([[0, 1], [0, 2], [2, 3], [2, 4], [2, 5]], [0], None, 1, 2),  # not just there because it's everywhere
-    ([[0, 2], [1, 3]], [0, 1], [1.0, 0.2], 2, 3)])  # goes with the song you play most
+    ([[0, 1], [2, 3]], [0], None, 1, 2),
+    ([[0, 1], [0, 1], [0, 2], [2, 3]], [0], None, 1, 2),
+    ([[0, 1], [0, 2, 3, 4, 5, 6, 7]], [0], None, 1, 2),
+    ([[0, 1], [0, 2], [2, 3], [2, 4], [2, 5]], [0], None, 1, 2),
+    ([[0, 2], [1, 3]], [0, 1], [1.0, 0.2], 2, 3)])
 def test_songs_score_by_the_company_they_keep(playlists, played, weights, better, worse):
     scores = Baskets.build(playlists, 8).scores(played, weights)
     assert len(scores) == 8 and scores[better] > scores[worse] >= 0
@@ -54,7 +54,7 @@ def test_scores_survive_empty_input_and_do_not_depend_on_units():
     for playlists, played in (([], [0]), ([[]], [1]), ([[0, 1]], [])):
         assert Baskets.build(playlists, 3).scores(played).tolist() == [0, 0, 0]
     once, loop = Baskets.build([[0, 1], [0, 2]], 3), Baskets.build([[0, 1, 1, 1], [0, 2]], 3)
-    assert loop.scores([0]).tolist() == once.scores([0]).tolist()  # a song on repeat is still one song
+    assert loop.scores([0]).tolist() == once.scores([0]).tolist()
     for nothing in (np.zeros(0), np.zeros(5), -np.ones(3)):
         assert top_scaled(nothing).tolist() == [0] * len(nothing)
     raw = np.array([4.0, 2.0, 1.0, -3.0])
@@ -67,9 +67,8 @@ def test_blend_adds_the_factor_model_to_shared_playlists():
     m, played = small_model(), [(DAWN, 1.0)]
     playlists, both = m.blend(played, factors=0), m.blend(played, factors=10)
     assert playlists[MATE] > playlists[TWIN] and both[TWIN] > both[MATE] > 0
-    # Only relative weights count: a long history isn't a different taste.
     np.testing.assert_allclose(m.blend([(DAWN, 40.0), (FAR, 20.0)]), m.blend([(DAWN, 1.0), (FAR, 0.5)]))
-    m.info["blend"] = 0.0  # the share chosen by `remi eval`
+    m.info["blend"] = 0.0
     np.testing.assert_allclose(m.blend(played), playlists)
     assert m.blend([]) is None
     m.baskets = None
@@ -84,7 +83,7 @@ def test_history_counts_through_known_songs_and_their_artists():
     for name, artist, weight in [("Song", "Duo", 4), ("Unreleased", "Band", 1), ("Demo", "Nobody", 2)]:
         taste.add(Track(name, artist), weight)
     rows = m.taste_rows(taste)
-    assert rows[0] == (4, 4)  # a song you play keeps its weight
+    assert rows[0] == (4, 4)
     assert {i for i, _ in rows[1:]} == {0, 1, 2} and all(0 < w < 4 for _, w in rows[1:])
     assert m.taste_rows(taste, max_songs=1) == rows[:1] and m.taste_rows(TasteProfile()) == []
     wanted = [Track("HIT", "band"), Track("Unreleased", "Band"), Track("Demo", "Nobody")]
@@ -96,7 +95,7 @@ def test_saved_playlists_load_again_and_older_models_work_without_them(tmp_path)
     m, played = small_model(), [(DAWN, 1.0)]
     np.testing.assert_allclose(ItemModel.load(m.save(tmp_path / "new")).blend(played), m.blend(played))
     old = m.save(tmp_path / "old")
-    with np.load(old / "vectors.npz") as saved:  # as written before playlists were kept
+    with np.load(old / "vectors.npz") as saved:
         arrays = {k: saved[k] for k in saved.files if not k.startswith("basket")}
     np.savez_compressed(old / "vectors.npz", vectors=m.vectors, **arrays)
     older = ItemModel.load(old)
@@ -121,7 +120,6 @@ def test_recommender_follows_playlists_when_the_model_has_them(stored, partner, 
     intent = Intent(seed_artists=["Band"], length=1, discovery=1)
     pool = rec.prepare(intent)
     assert [c.track.name for c in rec.select(pool, intent, mix=True)] == [partner]
-    # History synced from Spotify never feeds the model, with or without playlists.
     assert any("emb_taste" in c.features for c in pool.candidates) is not synced
 
 
@@ -135,7 +133,7 @@ def test_blend_is_tuned_on_validation_playlists_only():
     for choice in ("blend", "anchor_p", "default_engine", "best_hybrid", "val_blend"):
         assert result[choice] == other[choice]
     scores, tried = result["continuation"], result["val_blend"]
-    assert scores["blend"] != other["continuation"]["blend"]  # only the report saw the difference
+    assert scores["blend"] != other["continuation"]["blend"]
     chosen = tried[f"blend[als={result['blend']:g}]"]
     better = [m for m in tried.values() if m != chosen and all(m[c] >= chosen[c] for c in METRIC_COLS)]
     assert len(tried) > 1 and not better
@@ -171,7 +169,7 @@ def test_artist_songs_are_their_own_studio_recordings(options, expected):
         song("Encore", 100, album={"title": "Live in Paris"})])
     songs = client.artist_songs("Band", **options)
     assert {t.name for t in songs} == expected
-    assert songs[0].deezer_id == 800  # the studio take, though the live one is more popular
+    assert songs[0].deezer_id == 800
 
 
 def test_albums_are_read_only_for_a_short_chart():
@@ -190,7 +188,7 @@ def test_catalog_ids_tell_artists_with_the_same_name_apart():
     near = [{"id": 9, "name": "Band"}, {"id": 5, "name": "Friend"}, {"id": 6, "name": "Third"}]
     client, asked = deezer(top=[song("Ours", 900), song("Theirs", 800, artist=9)], related=near)
     assert [t.name for t in client.artist_songs("Band", 9)] == ["Theirs"]
-    assert not any("search" in path for path in asked)  # the id was enough
+    assert not any("search" in path for path in asked)
     assert client.related("Band", limit=2) == [("Band", 9), ("Friend", 5)]
     assert client.artist_songs("Nobody") == client.related("Nobody") == []
 
@@ -212,7 +210,7 @@ def test_old_parser_covers_the_rest_without_spotify(monkeypatch, prompt, matcher
     parser = HeuristicIntentParser(catalog.artist_exists)
     intent, _ = language.understand(prompt, matcher(), catalog, parser, TasteProfile())
     assert intent.seed_artists == seeds and intent.raw_prompt == prompt
-    assert parse.call_count == 1 and parse.call_args.args[-1] is None  # where a Spotify client would go
+    assert parse.call_count == 1 and parse.call_args.args[-1] is None
 
 
 def test_unknown_names_cost_few_lookups_and_an_outage_costs_only_the_name():
@@ -223,9 +221,19 @@ def test_unknown_names_cost_few_lookups_and_an_outage_costs_only_the_name():
     catalog.artist_exists.side_effect = httpx.ConnectError("offline")
     assert "sad" in language.read("sad songs like Qwo Zub", matcher, catalog, taste).moods
     catalog.reset_mock()
-    taste.add_artist("Qwo Zub", 1)  # an artist you already play needs no lookup
+    taste.add_artist("Qwo Zub", 1)
     assert language.read("songs like qwo zub", matcher, catalog, taste).seed_artists == ["Qwo Zub"]
     assert not catalog.mock_calls
+
+
+def test_an_odd_word_is_only_an_artist_whom_others_are_like():
+    matcher, catalog = sample_matcher(), Mock(spec=["artist_exists", "similar_artists"])
+    catalog.artist_exists.side_effect = str.title
+    catalog.similar_artists.return_value = []
+    assert language.read("mashups for the gym", matcher, catalog, TasteProfile()).seed_artists == []
+    assert language.read("songs by mashups", matcher, catalog, TasteProfile()).seed_artists == ["Mashups"]
+    catalog.similar_artists.return_value = [("Somebody", 1.0)]
+    assert language.read("jigitz for the gym", matcher, catalog, TasteProfile()).seed_artists == ["Jigitz"]
 
 
 def create(prompt, length, *found, matcher=sample_matcher, catalog=None, **options):
@@ -248,7 +256,7 @@ def test_live_lookups_only_fill_what_the_song_facts_cannot(monkeypatch):
     for length in (0, 1, 10):
         mix, asked = create("sad songs", length, catalog=catalog)
         assert len(mix) == length and not asked and not catalog.mock_calls
-    facts, _ = create("trap songs", 40)  # more than the sample has
+    facts, _ = create("trap songs", 40)
     mix, ((gap, options),) = create("trap songs", 40, facts[0], NEW, exclude_keys=("just::refreshed",))
     assert 0 < len(facts) < 40 and gap.length == 40 - len(facts)
     assert {"just::refreshed", *(t.key for t in facts)} <= set(options["exclude_keys"])
@@ -270,7 +278,7 @@ def test_filled_mix_has_no_repeats_or_excluded_artists(tmp_path, monkeypatch):
 def test_lookups_answer_when_the_song_facts_are_off_or_no_help(monkeypatch, setting, prompt):
     monkeypatch.setenv("REMI_ATLAS", setting)
     load = Mock(side_effect=sample_matcher)
-    for matcher in (load, None):  # None: a build without the song table
+    for matcher in (load, None):
         mix, ((gap, _),) = create(prompt, 10, NEW, matcher=matcher)
         assert mix == [NEW] and gap.length == 10
     assert load.called is (setting == "on")

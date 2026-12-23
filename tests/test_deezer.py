@@ -98,7 +98,7 @@ def test_another_take_does_not_stand_in_for_the_song(marker):
     assert [(t.name, t.deezer_id) for t in songs] == [("Hit", 2)]
 
 
-def test_a_concert_recording_counts_when_there_is_no_studio_take():  # as with many Latin hits
+def test_a_concert_recording_counts_when_there_is_no_studio_take():
     songs = band("Only (Ao Vivo)", "Both (En Vivo)", "Both", "Other (Live)")[0].artist_songs("Band", 7)
     assert {t.name: t.deezer_id for t in songs} == {"Only": 1, "Both": 3}
 
@@ -108,7 +108,7 @@ def test_a_concert_recording_counts_when_there_is_no_studio_take():  # as with m
     ("Red (Taylor's Version)", True), ("Live", False), ("Live at Wembley", False), ("Alive (Live)", False),
     ("Night - Live in Paris", False), ("MTV en Vivo", True), ("A Very Merry Christmas", False)])
 def test_songs_on_live_and_holiday_albums_are_left_out(album, kept):
-    client, asked = band("Hit", album=album, albums=[album, "Studio"])  # one hit, so albums are read too
+    client, asked = band("Hit", album=album, albums=[album, "Studio"])
     assert bool(client.artist_songs("Band", 7)) is kept
     assert ("/album/1/tracks" in asked) is kept and "/album/2/tracks" in asked
 
@@ -210,7 +210,7 @@ def test_artist_tags_from_album_genres():
 
 def test_mood_playlists_rank_by_agreement():
     tracks = dz().tag_top_tracks("late night")
-    assert tracks[0].name == "Fireworks"  # in 2 playlists beats 1
+    assert tracks[0].name == "Fireworks"
 
 
 def test_theme_requires_whole_phrase_and_nonempty_playlist():
@@ -247,7 +247,7 @@ def test_theme_reuses_playlist_search_for_tracks():
     assert searches == ["late night"]
 
 
-def test_holiday_charts_come_from_christmas_playlists():  # "holiday" ones are often for the beach
+def test_holiday_charts_come_from_christmas_playlists():
     searches = []
 
     def answer(req):

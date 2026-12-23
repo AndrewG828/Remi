@@ -43,7 +43,7 @@ from .item2vec import Item2VecConfig, train_item2vec
 from .itemmodel import BLEND, ItemModel, artist_of, top_scaled
 from .models import norm
 
-M1_TASTE, M1_POP = 0.6, 0.15  # the M1 Weights.taste / Weights.pop
+M1_TASTE, M1_POP = 0.6, 0.15
 ENGINES_ORDER = ["popularity", "m1_taste_pop", "als", "als_knn", "item2vec", "item2vec_knn", "neighbors",
                  "blend", "hybrid"]
 ENGINE_LABELS = {
@@ -61,8 +61,8 @@ class EvalConfig:
     test_frac: float = 0.1
     max_test: int = 600
     hide_frac: float = 0.5
-    user_folds: int = 5  # user-level: k folds, each hiding 1/k of your songs
-    top_artists: int = 10  # "new artists" view excludes these
+    user_folds: int = 5
+    top_artists: int = 10
     ks: tuple[int, ...] = (10, 50)
     seed: int = 7
 
@@ -122,7 +122,7 @@ class Query:
     idx: list[int]
     w: list[float]
     artist_w: dict[str, float]
-    anchors: dict[str, tuple[np.ndarray, np.ndarray]] = field(default_factory=dict)  # engine -> (A, w)
+    anchors: dict[str, tuple[np.ndarray, np.ndarray]] = field(default_factory=dict)
 
 
 class Scorer:
@@ -134,9 +134,9 @@ class Scorer:
             raise ValueError("models must share a vocabulary")
         self.i2v, self.als = i2v, als
         self.models = {"item2vec": i2v, "als": als.item_model}
-        self.p = dict(p or {"item2vec": 3.0, "als": 3.0})  # multi-anchor exponent per engine
+        self.p = dict(p or {"item2vec": 3.0, "als": 3.0})
         self.hybrid_engine = hybrid_engine
-        self.share = share  # of ALS in the blend
+        self.share = share
         self.pop = _mm(np.log1p(i2v.counts.astype(float)))
         self.artist = [artist_of(k) for k in i2v.keys]
         self.by_artist: dict[str, list[int]] = defaultdict(list)
@@ -180,7 +180,6 @@ class Scorer:
         for p in p_grid:
             for e in self.models:
                 out[f"{e}_knn[p={p:g}]"] = self.knn(e, q, p)
-        # A model saved without playlists has only the factor half of the blend.
         engine = {"item2vec": "item2vec_knn", "blend": "als" if baskets is None else "blend"}
         emb = _mm(out[engine.get(self.hybrid_engine, self.hybrid_engine)])
         for h in hybrids:

@@ -23,9 +23,9 @@ from .mix import Taste, build, same_work, separate, title_limits
 from .models import Candidate, Track, norm
 from .names import tokens
 
-_LOOKUPS = 8  # catalog searches for titles the song facts don't have
-_REST = 5 * 60  # seconds without calls after the model fails twice in a row
-_LONGEST = 50  # songs. Longer mixes stay local.
+_LOOKUPS = 8
+_REST = 5 * 60
+_LONGEST = 50
 
 INSTRUCTIONS = """You edit playlists. You get a listener's request and a numbered shortlist of songs.
 Choose the songs that belong and put them in playing order. Reply with JSON only:
@@ -56,7 +56,9 @@ Choose the songs that belong and put them in playing order. Reply with JSON only
 
 @dataclass
 class Choice:
-    picks: list[int]  # positions in the shortlist
+    """What the model picked: positions in the shortlist, and songs to add."""
+
+    picks: list[int]
     add: list[Track]
 
 
@@ -145,10 +147,12 @@ def edit(editor: Editor, matcher: Matcher, r: Request, request: str, mix: list[C
         return mix
     added = _verified(choice.add, matcher, r, catalog, taste, {*exclude, *(c.track.key for c in known)})
     chosen: list[Candidate] = []
-    songs: list[int | Track] = []  # the same ones, as rows of the atlas where it has them
+    songs: list[int | Track] = []
     used: Counter[str] = Counter()
-    named = {matcher.artist_keys[j] for j in [*r.artists, *r.like]} | {norm(g.name) for g in r.guests}
-    cap = max(2, math.ceil(n / 8))
+    most = r.facets.per_artist
+    named = {matcher.artist_keys[j] for j in (r.artists if most else [*r.artists, *r.like])}
+    named |= {norm(g.name) for g in r.guests if not (most and g.like)}
+    cap = most or max(2, math.ceil(n / 8))
     seen = {c.track.key for c in known}
 
     def take(c: Candidate, at: Callable[[int | Track], int]) -> None:
@@ -166,7 +170,7 @@ def edit(editor: Editor, matcher: Matcher, r: Request, request: str, mix: list[C
 
     for c in [*(listed[k] for k in choice.picks), *added]:
         take(c, lambda song: len(songs))
-    for c in mix:  # the local mix fills what's left
+    for c in mix:
         take(c, lambda song: _smoothest(matcher, songs, song))
     if len(chosen) < want:
         return mix
@@ -201,7 +205,7 @@ def describe(matcher: Matcher, t: Track, *, now: bool = False) -> str:
 def _verified(songs: Sequence[Track], matcher: Matcher, r: Request, catalog, taste: Taste,
               avoid: set[str]) -> list[Candidate]:
     """Added titles that exist and respect the request's limits, looked up in the catalog if need be."""
-    atlas, limits, keeps, found = matcher.atlas, matcher.limits(r), title_limits(matcher, r), []
+    atlas, limits, keeps, found = matcher.atlas, matcher.within(r), title_limits(matcher, r), []
     parts = None
     lookups = 0
     for t in songs:

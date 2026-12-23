@@ -53,7 +53,6 @@ export function ForYou({
   onGoTaste: () => void;
 }) {
   const { job, error } = state;
-  // StrictMode can repeat the initial effect before App renders the queued state.
   const loading = useRef(false);
   const hasHistory = (status?.profile.artists ?? 0) > 0;
   const current = state.tracks ?? [];

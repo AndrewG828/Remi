@@ -50,7 +50,6 @@ def build_index(owner: str, profile: TasteProfile | None, library: Library | Non
                           image_url=row.get("image_url"), deezer_id=row.get("deezer_id"))
             key = track.key
             existing = tracks.setdefault(key, track)
-            # Track.key collapses versions; never attach a remix preview to the original.
             if existing is not track and exact_key(existing.name, existing.artist) == exact_key(
                     track.name, track.artist):
                 tracks[key] = replace(existing, image_url=existing.image_url or track.image_url,
@@ -103,7 +102,7 @@ def _score(terms: list[tuple[str, dict[str, int]]], words: list[str]) -> int:
                 hit = cache[word] = _partial_score(term, word)
             if hit > best:
                 best = hit
-                if best == 3:  # No exact match, so a prefix wins.
+                if best == 3:
                     break
         if not best:
             return 0
@@ -113,7 +112,6 @@ def _score(terms: list[tuple[str, dict[str, int]]], words: list[str]) -> int:
 
 def lookup(index: dict, query: str) -> dict:
     phrase = fold(query)
-    # Reuse word scores across tracks, artists and playlists only for this lookup.
     terms = [(term, {}) for term in phrase.split()]
     padded = f" {phrase} "
     results = empty()
@@ -122,7 +120,6 @@ def lookup(index: dict, query: str) -> dict:
         for title, words, value in entries:
             score = _score(terms, words)
             if score:
-                # Preserve the exact-title advantage when the query also names the artist.
                 rank = (title == phrase, title.startswith(phrase), score, f" {title} " in padded)
                 matches.append((rank, value))
         results[group] = [value for _, value in nlargest(LIMIT, matches, key=itemgetter(0))]

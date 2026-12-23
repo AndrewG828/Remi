@@ -51,7 +51,7 @@ def mix(prompt, catalog, length=25, discovery=1.0, history=(), matcher=sample_ma
     taste = taste or TasteProfile()
     for t in history:
         taste.add(t, 1.0)
-    intent = sample_matcher().read(prompt, {"Wizkid": "Wizkid"}.get)
+    intent = sample_matcher().read(prompt, lambda name, doubtful: name if name == "Wizkid" else None)
     intent = replace(intent, length=length, discovery=discovery)
     ranking = Ranking(Path("unused"), matcher)
     return ranking.playlist(catalog, HashingEmbedder(), taste, intent, **options)
@@ -64,7 +64,7 @@ def looked_up(rows):
 LIMITS = [
     ("hip-hop, no explicit", [found("Fine"), found("Clean", "Future")],
      [found("Rude", explicit=True), found("Unmarked", explicit=None), Track("Mask Off", "Future")]),
-    ("trap for my kids", [found("Fine")], [found("Rude", explicit=True)]),  # the table has none of these
+    ("trap for my kids", [found("Fine")], [found("Rude", explicit=True)]),
     ("hip-hop for church", [found("Fine", "Future")], [found("Rude", "Future", explicit=True)]),
     ("trap songs under 4 minutes", [found("Short")],
      [found("Long", seconds=400), found("Unmeasured", seconds=None), Track("Nights", "Frank Ocean")]),
@@ -73,13 +73,12 @@ LIMITS = [
     ("songs in Korean", [found("Ours", "IU")], [found("Theirs", "Adele"), found("Whose")]),
     ("k-pop, no English", [found("Ours", "IU")], [found("Theirs", "Adele"), Track("Dynamite", "BTS")]),
     ("instrumental piano", [found("Ballade", "Frédéric Chopin"), found("Typical")], [found("Sung", "Adele")]),
-    ("instrumental reggae", [], [found("Whose")]),  # the table has no reggae to tell what's typical
+    ("instrumental reggae", [], [found("Whose")]),
     ("country songs by women", [found("Hers", "Kacey Musgraves")], [found("His", "Johnny Cash")]),
-    # No lookup says when a song came out, so only the parts without years can be filled.
     ("trap songs from the 2020s", [], [found("Whenever"), found("New", "Future"), Track("2.0", "BTS")]),
     ("2010s trap and 2020s jazz", [], [found("Whenever"), Track("2.0", "BTS")]),
     ("trap and 2020s jazz", [found("New", "Future")], [found("Later work", "Miles Davis")]),
-    ("sad songs from the 1950s", [], [found("Later work", "Miles Davis")]),  # known for his early ones
+    ("sad songs from the 1950s", [], [found("Later work", "Miles Davis")]),
     ("trap songs, no Drake", [found("Mine"), found("Drakensberg")],
      [found("One (feat. Drake)"), found("Two ft. Drake"), found("Three - with Drake"),
       found("Ours", "Drake & Co"), found("Quiet guest", credits=("Someone", "Drake")),
@@ -87,29 +86,26 @@ LIMITS = [
       Track("Life Is Good (feat. Drake)", "Future")]),
     ("trap songs, no BTS", [found("BTS Fever")], [found("Duet (feat. BTS)"), Track("2.0", "BTS")]),
     ("trap songs, no tiesto", [found("Mine")], [found("Duet (with TIËSTO)")]),
-    ("pop rap, no Wizkid", [found("Mine")], [Track("One Dance", "Drake")]),  # only the table names the guest
+    ("pop rap, no Wizkid", [found("Mine")], [Track("One Dance", "Drake")]),
     ("trap songs, no remixes", [found("Mine")], [found("Hit", full_title="Hit (Someone Remix)")]),
     ("remixes of trap songs", [found("Hit", full_title="Hit (feat. X) [Someone Remix]")], [found("Mine")]),
     ("trap duets", [found("Two", full_title="Two (with Someone)")], [found("One")]),
-    # Whatever else they sing, and a playlist about holidays may be for the beach.
     ("christmas songs", [found("Silent Night", "Adele"), found("Last Christmas")], [found("Holiday")]),
-    # Nothing is ruled out here, but it still has to be trap, not a carol and not a song the mix passed over.
     ("trap songs", [found("Anything"), found("New", "Future")],
      [Track("2.0", "BTS"), Track("Easy On Me", "Adele"), found("New ballad", "Adele"),
       Track("O Holy Night", "Mariah Carey"), found("Trap Christmas")]),
-    # One of the four songs by BTS is trap, and one of the six by Drake is house.
     ("trap songs", [], [found("More", "BTS")]),
     ("house songs", [found("New", "Fred again..")], [found("More", "Drake")]),
 ]
 
 
-@pytest.mark.parametrize("owner", ["", "me"])  # without and with a cached pool
+@pytest.mark.parametrize("owner", ["", "me"])
 @pytest.mark.parametrize("prompt, kept, dropped", LIMITS)
 def test_looked_up_songs_keep_to_the_limits_of_the_request(prompt, kept, dropped, owner):
     facts = mix(prompt, Charts())
     rows = mix(prompt, Charts(*dropped, *kept), pool_key=owner)
     assert [c.track for c in rows[:len(facts)]] == [c.track for c in facts]
-    known = {c.track.name for c in facts}  # the table's own answers don't need looking up
+    known = {c.track.name for c in facts}
     assert sorted(looked_up(rows)) == sorted(t.name for t in kept if t.name not in known)
 
 
@@ -148,21 +144,21 @@ def test_more_songs_by_artists_in_the_mix_keep_to_the_limits_too():
 def test_an_outage_leaves_the_songs_already_found(owner):
     facts, rest = (mix("instrumental piano", catalog, 10, pool_key=owner) for catalog in (Charts(), Down()))
     assert 0 < len(facts) < 10 and [c.track for c in rest] == [c.track for c in facts]
-    with pytest.raises(httpx.ConnectError):  # nothing to fall back on
+    with pytest.raises(httpx.ConnectError):
         mix("reggae", Down(), 10, pool_key=owner)
 
 
 def test_an_outage_halfway_leaves_the_first_lookups():
     songs = [found(f"Song {i}", f"Band {i}") for i in range(60)]
 
-    def failing():  # the second round takes more songs from the same chart, and looks up who made them
+    def failing():
         catalog = Charts(*songs)
         catalog.artist_tags = Mock(side_effect=[[]] * 40 + [httpx.ConnectError("offline")])
         return catalog
 
     first = looked_up(mix("reggae", failing(), 50, pool_key="me"))
     assert sorted(first) == sorted(t.name for t in songs[:40])
-    with pytest.raises(httpx.ConnectError):  # nothing to fall back on
+    with pytest.raises(httpx.ConnectError):
         mix("reggae", failing(), 50, pool_key="me", pinned=tuple(songs[:40]))
 
 
@@ -194,14 +190,14 @@ def test_songs_that_are_ruled_out_cost_no_lookups_and_hide_no_others():
 
 def test_favorite_artists_only_fill_a_gap_with_what_was_asked_for():
     class Lists(Charts):
-        def artist_top_tracks(self, artist, limit=15):  # their best known songs are explicit
+        def artist_top_tracks(self, artist, limit=15):
             return [found(f"{artist} {i}", artist, explicit=i < 10) for i in range(limit)]
 
     catalog, taste = Mock(wraps=Lists()), TasteProfile(spotify_derived=True)
     for artist in ("Adele", "Future"):
         taste.add_artist(artist, 1.0)
     rows = mix("trap songs, no explicit", catalog, 8, taste=taste, pool_key="me")
-    assert sorted(looked_up(rows)) == [f"Future {i}" for i in range(10, 17)]  # next to "2.0" by BTS
+    assert sorted(looked_up(rows)) == [f"Future {i}" for i in range(10, 17)]
     assert [c.args[0] for c in catalog.artist_tags.call_args_list] == ["Future"]
 
 
@@ -215,7 +211,7 @@ def test_unknown_artists_have_to_be_on_the_playlists_of_the_genre_asked_for(sync
     ours = [Track("Older tune", "Newcomer"), Track("Older schlager", "Stranger")]
     options = {"discovery": 0.5, "history": ours, "taste": taste}
     assert {*looked_up(mix("trap for a party", ByTag(), **options))} == {"Trap tune", "Older tune"}
-    assert "Schlager" in looked_up(mix("party songs", ByTag(), 200))  # any kind of music will do
+    assert "Schlager" in looked_up(mix("party songs", ByTag(), 200))
 
 
 def test_artists_close_to_one_the_request_names_do_not():
@@ -253,14 +249,14 @@ def test_a_gap_holds_no_places_for_familiar_songs_that_are_not_there(history):
     hits = [found(f"Hit {i}", "Famous", listeners=900_000) for i in range(12)]
     others = [found(f"Song {i}", f"Stranger {i}") for i in range(12)]
     rows = mix("trap songs", Charts(*hits, *others), 12, 0.5, history)
-    assert len(rows) == 12 and sum(c.track.artist == "Famous" for c in rows) <= 2  # or variety goes first
+    assert len(rows) == 12 and sum(c.track.artist == "Famous" for c in rows) <= 2
 
 
 def test_songs_already_in_the_mix_take_no_place_in_the_gap():
     facts = [c.track for c in mix("trap songs", Charts())]
     new = [found(f"New {i}", f"Stranger {i}") for i in range(12)]
     for discovery in (0.2, 0.75):
-        rows = mix("trap songs", Charts(*new, *facts), 12, discovery, facts)  # they know what the table has
+        rows = mix("trap songs", Charts(*new, *facts), 12, discovery, facts)
         assert len(rows) == 12 and len({c.track.key for c in rows}) == 12
 
 

@@ -19,8 +19,8 @@ def artist(key, name, fans=9000, language="en", genres="pop", related="", aka=""
 
 
 def song(key, title, year=2020, genres="pop 9", sound="555", feel="", about="love", marks="3", guests="",
-         album=9, pop=50, tempo=""):
+         album=9, pop=50, tempo="", suits=""):
     """`feel` lists what the song is rated 9 for. Everything else is a 4."""
     digits = "".join("9" if name in feel.split(",") else "4" for name in vocab.FEELINGS)
-    row = (key, title, year, pop, genres, sound, digits, about, marks, 200, album, guests, "", tempo)
+    row = (key, title, year, pop, genres, sound, digits, about, marks, 200, album, guests, suits, tempo)
     return "\t".join(map(str, row))

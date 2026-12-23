@@ -46,7 +46,7 @@ def test_sounds_settings_and_energy(prompt, genres, cues, energy):
     facets = intent.facets
     assert genres <= kinds(facets.genres) and cues <= set(facets.cues)
     assert bool(facets.asks) == bool(genres)
-    assert ("low" if sum(facets.energy) / 2 < 5 else "high") == energy  # which half of the 1-9 scale
+    assert ("low" if sum(facets.energy) / 2 < 5 else "high") == energy
     assert intent.energy in (energy, None)
 
 
@@ -121,6 +121,7 @@ def test_words_that_only_look_like_a_mood(prompt, cue):
     ("80s vibes for a road trip", [1980, 1989], [1979, 1990]),
     ("20s and 30s jazz", [1925, 1935], [2022]), ("2010s and 2020s pop", [2010, 2022], [1925]),
     ("modern songs with an 80s sound", [2020], [1985]),
+    ("modern songs that sound like they're from the 80s", [2020], [1985]),
     ("90s hip hop and r&b", [1990, 1999], [1989, 2000]),
     ("hip hop and r&b from the 90s", [1990, 1999], [1989, 2000]),
     ("rock and more upbeat oldies from the past decade", [2020], [1965]),
@@ -135,7 +136,7 @@ def test_years_stay_with_their_sound():
     disco, house = read("70s disco and modern house").facets.asks
     assert disco.era == (1970, 1979) and house.era[0] > 2000
     for prompt in ("music for people in their 40s", "songs from my 20s"):
-        assert read(prompt).facets.era is None  # an age, not a decade
+        assert read(prompt).facets.era is None
 
 
 @pytest.mark.parametrize(("prompt", "wanted", "refused"), [
@@ -170,7 +171,9 @@ def test_languages(prompt, wanted, refused):
     ("vocals", None, ["male and female vocals", "songs sung by men and women", "songs with a female choir",
                       "rap with a female singer on the hook", "pop with an instrumental break",
                       "songs with a long instrumental intro"]),
-    ("take", "duet", ["male and female vocals", "indie with boy girl vocals", "songs sung by men and women"]),
+    ("take", "duet", ["male and female vocals", "indie with boy girl vocals", "songs sung by men and women",
+                      "duets with a man and a woman", "songs where two people sing to each other"]),
+    ("take", "collab", ["rap collabs", "collaborations with pop stars"]),
     ("vocals", "v", ["not instrumental", "jazz, no instrumentals"]),
     ("acoustic", False, ["rock but not acoustic"]),
     ("avoid_takes", ["acoustic"], ["rock but not acoustic"]),
@@ -201,12 +204,18 @@ def test_languages(prompt, wanted, refused):
     ("minutes", 90, ["music for an hour and a half", "90 minutes of jazz", "1 hour 30 minutes",
                      "a mix longer than 90 minutes"]),
     ("seconds", (0, 180), ["songs under 3 minutes", "songs shorter than 3 minutes for a 30 minute run",
-                           "no longer than 3 minutes"]),
+                           "no longer than 3 minutes", "short songs", "short and sweet love songs",
+                           "short punchy songs"]),
     ("seconds", (0, 240), ["no songs longer than 4 minutes", "nothing over 4 minutes"]),
     ("seconds", None, ["a 45 minute run", "more than 30 minutes of jazz"]),
 ])
 def test_voices_lyrics_fame_shape_and_length(field, value, prompts):
     assert {p: getattr(read(p).facets, field) for p in prompts} == dict.fromkeys(prompts, value)
+
+
+def test_what_short_songs_are_like_counts_too():
+    assert read("short punchy songs").facets.energy == read("punchy songs").facets.energy
+    assert [a.genres for a in read("short, fast punk songs").facets.asks] == [["punk"]]
 
 
 @pytest.mark.parametrize(("prompt", "fewest", "most"), [
@@ -215,20 +224,23 @@ def test_voices_lyrics_fame_shape_and_length(field, value, prompts):
     ("24 hour gym songs", 25, 100), ("songs for a 12 year old", 25, 25),
     ("three chord songs", 25, 25), ("four leaf clover songs", 25, 25), ("12 bar blues tracks", 25, 25),
     ("seven deadly sins songs", 25, 25), ("five sad songs", 5, 5), ("ten upbeat 80s songs", 10, 10),
-    ("200 songs", 50, 100), ("2 songs", 2, 10),  # kept to a sensible size
+    ("200 songs", 50, 100), ("2 songs", 2, 10),
 ])
 def test_number_of_songs(prompt, fewest, most):
     assert fewest <= read(prompt).length <= most
 
 
 @pytest.mark.parametrize(("prompt", "subjects", "refused"), [
-    ("songs about moving away", {"leaving"}, set()), ("country songs about my dad", {"fathers"}, set()),
+    ("songs about moving away", {"leaving home"}, set()), ("country songs about my dad", {"fathers"}, set()),
     ("something about summer", {"summer"}, set()), ("no songs about love", set(), {"love"}),
     ("songs about love but not about heartbreak", {"love"}, {"breakup"}),
     ("songs about being broke", {"being broke"}, set()),
+    ("songs about leaving a small town", {"getting out of this town"}, set()),
+    ("songs about starting over", {"new day"}, set()),
+    ("songs about getting older", {"getting old"}, set()),
     ("songs about friends with benefits", {"friends with benefits"}, set()),
-    ("songs about war", {"protest", "war"}, set()),  # one side of a broad subject, so the word is kept
-    ("songs about zebras", {"zebras"}, set()),  # not listed, so the word is kept
+    ("songs about war", {"war"}, set()), ("songs about injustice", {"protest", "injustice"}, set()),
+    ("songs about zebras", {"zebras"}, set()),
     ("transition songs from 90 to 128 bpm", set(), set()),
     ("songs about transitioning", {"trans kids"}, set()),
     ("songs about not giving up", {"resilience"}, set()), ("no love songs", set(), {"love"}),
@@ -336,7 +348,7 @@ def test_everyday_words_and_longer_names_are_not_the_artist(prompt):
 
 @pytest.mark.parametrize(("prompt", "songs"), [
     ("songs like Under Pressure", {"Under Pressure": "Queen"}),
-    ("songs like Come Together", {"Come Together": "The Beatles"}),  # "(Remastered 2009)" in the table
+    ("songs like Come Together", {"Come Together": "The Beatles"}),
     ("songs like Take Me Home, Country Roads", {"Take Me Home, Country Roads": "John Denver"}),
     ("songs like Pink + White", {"Pink + White": "Frank Ocean"}),
     ("songs like September", {"September": "Earth, Wind & Fire"}),
@@ -346,7 +358,7 @@ def test_everyday_words_and_longer_names_are_not_the_artist(prompt):
     ("Adele's Easy On Me", {"Easy On Me": "Adele"}),
     ("bohemian rhapsody by queen", {"Bohemian Rhapsody": "Queen"}),
     ("like Nights by Frank Ocean", {"Nights": "Frank Ocean"}),
-    ("Rolling in the Deep by Adele", {"Rolling in the Deep": "Adele"}),  # not in the table
+    ("Rolling in the Deep by Adele", {"Rolling in the Deep": "Adele"}),
     ("songs like Skyfall and Hurt", {"Skyfall": "Adele", "Hurt": "Johnny Cash"}),
 ])
 def test_song_titles(prompt, songs):
@@ -354,7 +366,6 @@ def test_song_titles(prompt, songs):
     tracks = intent.reference_tracks
     assert [t.artist for t in tracks] == intent.seed_artists == list(songs.values())
     assert all(t.name.startswith(title) for t, title in zip(tracks, songs, strict=True))
-    # Words in a title aren't requests, and the song is compared rather than its artist.
     assert not intent.facets.genres and not intent.facets.cues and not intent.facets.like
 
 
@@ -365,7 +376,7 @@ def test_song_titles(prompt, songs):
 ])
 def test_a_change_moves_away_from_the_music_compared_to(start, change, quality, direction):
     facets = read(f"{start} but {change}").facets
-    assert facets.shift[quality] * direction > 0  # energy, positivity, danceability
+    assert facets.shift[quality] * direction > 0
     assert facets.energy is None and read(f"something {change}").facets.shift is None
 
 
@@ -383,9 +394,9 @@ def test_a_request_without_content_asks_for_nothing(prompt):
     pytest.param("sad songs like Drake, " * 230, id="one long list"),
 ])
 def test_odd_input_is_read_without_failing(prompt):
-    intent = read(prompt, lambda name: None)
+    intent = read(prompt, lambda name, doubtful: None)
     assert intent.raw_prompt == prompt and 5 <= intent.length <= 100
-    assert read(prompt, lambda name: None) == intent
+    assert read(prompt, lambda name, doubtful: None) == intent
 
 
 def test_unknown_names_are_offered_best_evidence_first():
@@ -393,8 +404,26 @@ def test_unknown_names_are_offered_best_evidence_first():
     prompt = 'Drake, Glass Animals, songs like "Magdalena Bay" and Wet Leg, a bit by Orville Peck'
     names = [g.name for g in guesses(prompt, matcher.names.scan(prompt), matcher.words, explained)]
     assert names == ["Orville Peck", "Magdalena Bay", "Glass Animals", "Wet Leg"]
-    assert read(prompt, asked.append).seed_artists == ["Drake"]  # the catalog knew none of them
+    intent = read(prompt, lambda name, doubtful: asked.append(name))
+    assert intent.seed_artists == ["Drake"]
     assert asked == names[:4]
+
+
+@pytest.mark.parametrize(("prompt", "name"), [
+    ("jigitz for a night out with friends", "jigitz"), ("Jigitz vibes", "Jigitz"), ("jigitz", "jigitz"),
+    ("lana lubany", "lana lubany"),
+])
+def test_odd_opening_words_may_be_an_artist(prompt, name):
+    asked = {}
+    intent = read(prompt, lambda name, doubtful: asked.setdefault(name, doubtful) and name)
+    assert asked == {name: True} and intent.seed_artists == [name]
+
+
+@pytest.mark.parametrize("prompt", [
+    "dinner for two", "excercise for two", "sad vibes", "pop but newer", "no remixes", "fresh soul",
+])
+def test_known_words_are_never_looked_up(prompt):
+    read(prompt, lambda name, doubtful: pytest.fail(f"looked up {name}"))
 
 
 @pytest.mark.parametrize(("prompt", "era", "refused"), [
@@ -487,6 +516,11 @@ def test_lengths_of_the_mix_and_of_its_songs(prompt, minutes, seconds, songs):
     ("from high energy to calm", "fade"),
     ("the last few songs should be slow", "fade"), ("don't start slow", None),
     ("start to finish bangers", None), ("no slow songs we need to dance", None),
+    ("wake up playlist, gentle at first then more energy", "build"),
+    ("calm at first, then energetic", "build"),
+    ("gentle to begin with and more upbeat at the end", "build"),
+    ("upbeat at first but mellow at the end", "fade"),
+    ("love at first sight songs", None), ("party songs to start the night", None),
 ])
 def test_order_over_time(prompt, arc):
     assert read(prompt).facets.arc == arc
@@ -494,7 +528,7 @@ def test_order_over_time(prompt, arc):
 
 @pytest.mark.parametrize(("prompt", "languages", "vocals"), [
     ("italian love songs", ["it"], None), ("french dinner music", ["fr"], None),
-    ("spanish slow songs", ["es"], None),
+    ("spanish slow songs", ["es"], None), ("spanish duets", ["es"], None),
     ("italian music without lyrics", [], "i"), ("german techno tracks", [], None),
     ("studying for a french exam", [], None), ("half english half spanish", ["en", "es"], None),
 ])
@@ -609,13 +643,13 @@ def test_what_songs_are_for_is_not_a_title(prompt):
     ("songs from 2008 and 1967", [], False),
 ])
 def test_unknown_names_are_offered_one_by_one_and_mean_nothing_else(prompt, names, like):
-    intent = read(prompt, lambda name: name)
+    intent = read(prompt, lambda name, doubtful: name)
     assert intent.seed_artists == names and intent.facets.like == names * like
     assert not intent.genres and not {"sleep", "summer"} & {*intent.facets.cues}
 
 
 def test_unknown_names_are_compared_or_left_out_like_known_ones():
-    intent = read("something like Orville Peck but no Wet Leg", str.upper)
+    intent = read("something like Orville Peck but no Wet Leg", lambda name, doubtful: name.upper())
     assert intent.seed_artists == intent.facets.like == ["ORVILLE PECK"]
     assert intent.exclude_artists == ["WET LEG"]
 
@@ -646,10 +680,12 @@ def test_the_same_old_songs_have_no_years(prompt):
 
 @pytest.mark.parametrize("text", [
     "\n", "sad songs" + " " * 1990 + "please", "no yellow, ", "i love ", "-", ", ", "!",
+    "my kids love frozen and ", "too much rap and ", "my kids are too loud and ", "with ",
+    "never liked rap ", "songs from cars and ",
 ])
 def test_repeated_text_is_read_quickly(text):
     prompt = (text * 2000)[:2000]
-    read("sad songs")  # so that the tables are loaded
+    read("sad songs")
     start = perf_counter()
     read(prompt)
     assert perf_counter() - start < 1
@@ -667,3 +703,26 @@ def test_repeated_text_is_read_quickly(text):
 def test_years_glued_to_other_words(prompt, genres, era):
     f = read(prompt).facets
     assert genres <= {ask.genres[0] for ask in f.asks} and f.era == era
+
+
+@pytest.mark.parametrize(("prompt", "era"), [
+    ("music died in 1990", (1900, 1990)), ("grandpa thinks music stopped in 1975", (1900, 1975)),
+    ("my dad hates disco and he wants music from before 1975", (1900, 1974)),
+    ("I don't like country but play songs after 2010", (2011, 2027)),
+    ("the party died so play hits from after 2015", (2016, 2027)),
+    ("nobody makes good songs like they did before 1980", (1900, 1979)),
+    ("she refuses to hear anything made after 1970", (1900, 1970)),
+    ("90er hits", (1990, 1999)), ("hits des années 2000", (2000, 2009)),
+])
+def test_what_is_disliked_does_not_turn_the_years_around(prompt, era):
+    said = read(prompt).facets.era
+    assert said and said[0] == era[0] and (said[1] == era[1] or era[1] == 2027)
+
+
+@pytest.mark.parametrize(("prompt", "minutes", "seconds"), [
+    ("90s pop for my eighth birthday", None, None), ("8h of jazz", 480, None), ("8 hours of jazz", 480, None),
+    ("long tracks, metal", None, (360, 3600)), ("I don't want extended tracks, metal", None, (0, 330)),
+])
+def test_long_and_not_long(prompt, minutes, seconds):
+    f = read(prompt).facets
+    assert (f.minutes, f.seconds) == (minutes, seconds)

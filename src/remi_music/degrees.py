@@ -8,7 +8,6 @@ from collections.abc import Callable
 from .models import Facets
 from .wording import GAP, phrases
 
-# How far "sadder" or "more upbeat" moves from the music it's compared to: energy, positivity, danceability.
 _DEGREES = {
     "sad": (-.7, -2.5, -.5), "melancholic": (-.7, -2, -.3), "emotional": (-.5, -1, -.3), "moody": (-.7, -1.7, 0), "dark": (0, -2.2, -.2),
     "angry": (1.5, -2, 0), "happy": (.7, 2.5, .5), "bright": (.7, 2, .5), "uplifting": (.5, 2, .3), "dreamy": (-1, 0, -.5), "warm": (-.7, 1, 0),
@@ -48,7 +47,7 @@ _SAID = {"energy": "energetic", "energized": "energetic", "peppy": "upbeat", "da
          "groove": "groovy", "gloomy": "sad", "depressing": "sad", "downbeat": "sad", "cheerful": "happy", "positive": "happy",
          "joyful": "happy", "sleepy": "slow", "boring": "slow", "noisy": "loud", "harsh": "aggressive", "tense": "intense",
          "relaxing": "relaxed", "laidback": "relaxed", "lowkey": "chill", "hyped": "hype", "melancholy": "melancholic"}
-TOO_WHAT = "|".join(sorted({*_DEGREES, *_SAID}, key=len, reverse=True))  # what music can be too much of
+TOO_WHAT = "|".join(sorted({*_DEGREES, *_SAID}, key=len, reverse=True))
 _PACE = ((re.compile(r"\b(?:slow|calm|tone|bring|take|turn|mellow)\s+(?:it|things|the energy)\s+down\b|\btone down\b", re.I), (-1.8, 0, -.7)),
          (re.compile(r"\b(?:speed|turn|amp|crank|pick|liven|bring|pump|hype)\s+(?:it|things|the (?:pace|energy|tempo))\s+up\b|"
                      r"\bpick up the (?:pace|tempo|energy)\b", re.I), (1.8, .5, .7)))

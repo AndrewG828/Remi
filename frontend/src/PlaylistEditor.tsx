@@ -32,7 +32,6 @@ import "./mix.css";
 import { usePlayer } from "./player";
 import { Cover, ErrorNote, Progress } from "./ui";
 
-// `less` is what a part is called where it counts against a song.
 export const FEATURES: { key: string; label: string; color: string; less?: string }[] = [
   { key: "set", label: "From what you named", color: "var(--f-seed)" },
   { key: "genre", label: "Genre", color: "var(--f-tag)" },
@@ -55,7 +54,6 @@ export const FEATURES: { key: string; label: string; color: string; less?: strin
   { key: "certainty", label: "Remi only knows its artist", color: "var(--text-faint)" },
   { key: "version", label: "Alternate version", color: "var(--text-faint)" },
   { key: "language", label: "Unexpected language", color: "var(--text-faint)" },
-  // Mixes ranked from live lookups, and saved mixes from before.
   { key: "vibe", label: "Vibe match", color: "var(--f-vibe)" },
   { key: "reference", label: "Matches your songs", color: "var(--f-seed)" },
   { key: "seed", label: "Close to your seeds", color: "var(--f-seed)" },
@@ -176,7 +174,6 @@ function PlayButton({
   );
 }
 
-/** Playlist name: wraps instead of clipping, grows with its content, Enter commits. */
 function TitleInput({
   value,
   onChange,
@@ -218,10 +215,8 @@ function TitleInput({
 }
 
 interface Props {
-  /** The mix was changed in words, or the change was undone. */
   onChanged?: (now: { prompt: string; intent?: Intent }) => void;
   intent?: Intent;
-  /** Why Spotify requests are on hold, if they are. */
   paused?: string | null;
   hideRefresh?: boolean;
   discovery?: number;
@@ -357,7 +352,6 @@ export function PlaylistEditor({
   const pinned = tracks.filter(t => t.pinned).length;
   const latest = useRef(input);
   latest.current = input;
-  /** Swap the unpinned songs, or change the mix as described and keep what still fits. */
   async function refresh(change?: string) {
     setRefreshing({ progress: 0, message: change ? "Changing your mix" : "Finding replacements", change: !!change });
     setRefreshError("");
@@ -374,13 +368,13 @@ export function PlaylistEditor({
       setUndo({ tracks, prompt, intent });
       setTracks(result.tracks);
       setOpen(null);
-      if (change && result.prompt) {
+      if (change) {
         const had = new Set(tracks.map(t => t.key));
         const kept = result.tracks.filter(t => had.has(t.key)).length;
         setChanged(kept < Math.max(tracks.length, result.tracks.length) ? `${result.tracks.length - kept} new, ${kept} kept.`
           : "Every song here already fits. New ones will too.");
-        onChanged?.({ prompt: result.prompt, intent: result.intent });
       }
+      if (result.prompt) onChanged?.({ prompt: result.prompt, intent: result.intent });
       return true;
     } catch (e) {
       setRefreshError((e as Error).message);

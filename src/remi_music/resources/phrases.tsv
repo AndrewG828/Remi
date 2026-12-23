@@ -4,6 +4,7 @@
 50th anniversary	love,nostalgic	3-6	marriage,love,time	growing old together|anniversary
 5am	morning,calm	2-4		up before everyone else
 9 to 5	work		work	office background music
+a run	running			easy run|5k or 10k run
 abrasive	aggressive,gritty	7-9	
 abs	workout	7-9		pilates|gym workout
 academic weapon	study,confident	4-6	success
@@ -501,6 +502,7 @@ evening	night,smooth	3-5
 evening in	cozy,relax	2-4		winding down in the evening
 evening routine	relax,calm	2-4		winding down in the evening
 evening walk	sunset,chill	2-4		everyday walk
+everyone can sing	singalong		
 ex getting married	heartbreak,bittersweet	2-5	breakup,regret,unrequited love	ex has someone new
 ex is getting married	heartbreak,bittersweet	2-5	regret,breakup	ex has someone new
 exam	focus,calm	2-4		morning of the exam|quiet studying
@@ -832,6 +834,7 @@ hustle	hype,confident	6-8	success,money	gig worker hustle
 hyped for the game	stadium,hype	7-9	fighting	before the game
 hyped up	hype,energetic			need energy
 hypnotic	atmospheric,danceable	3-7	
+i can sing	singalong		
 ice cream	happy,summer,playful	5-7		summer is here
 icy	dark,atmospheric	3-6	
 identity crisis	moody,atmospheric	3-5	life,mental health	feeling lost
@@ -894,7 +897,7 @@ just friends	bittersweet,lonely	3-5	unrequited love	in love with my best friend
 just graduated	celebration,confident	6-9	graduation,success,celebration	graduation
 karaoke duet	singalong,love	5-7	love	karaoke night
 kayaking	chill,uplifting	4-6		paddling on calm water
-keep me awake	energetic,uplifting	6-9	
+keep me awake	energetic,uplifting	6-9		staying awake at night
 kettlebell	lifting,workout			gym workout
 kickback	chill,smooth	4-6		small get-together
 kid at heart	playful,nostalgic	5-7	growing up	feeling like a kid again
@@ -909,6 +912,8 @@ kissing in the rain	romantic,epic,rainy	3-5	love,rain	first kiss
 knitting by the fire	cozy,winter	1-3		knitting and crochet|cozy night by the fire
 know my worth	empowering,confident	5-8	self-love,independence,moving on	confidence boost
 labor day	cookout,summer	5-8		barbecue
+lack of motivation	empowering,uplifting,energetic	6-9	resilience,success	procrastinating
+lacking motivation	empowering,uplifting,energetic	6-9	resilience,success	procrastinating
 lacrosse	hype,energetic	7-9		before the game
 laid back	chill,smooth	3-5	
 lake	summer,calm	3-7	summer,nature	day at the lake
@@ -972,6 +977,7 @@ lost	melancholy,hopeful	2-5	life,mental health,hope	feeling lost
 lost a friend	sad,bittersweet	2-4	grief,friendship,memories
 lost a loved one	sad,soft	1-3	grief,comfort,faith	grieving a loved one
 lost my keys	energetic,funny	5-8	
+lost my motivation	empowering,uplifting,energetic	6-9	resilience,success	procrastinating
 lost the game	moody,chill	3-5	resilience	losing the game
 loud	energetic,intense	7-9	
 loud guitars	energetic,rebellious	7-9	
@@ -1014,6 +1020,10 @@ march madness	stadium,hype		fighting	watching the game with fans
 mario kart	playful,energetic			racing game
 martial arts	intense,confident	7-9	fighting	martial arts practice
 massive chorus	singalong,stadium	6-9	
+match my cadence	running			easy run|5k or 10k run
+match my pace	running			easy run|5k or 10k run
+match my steps	running			easy run|5k or 10k run
+match my stride	running			easy run|5k or 10k run
 math problems	focus,study	3-5		quiet studying|doing homework
 mcat	study,focus	3-5		quiet studying
 meal prepping	cooking,cleaning	5-7		cooking dinner
@@ -1064,6 +1074,7 @@ morning meditation	calm,sunday morning	1-3		meditation and breathing
 morning meeting	morning,work	3-5	
 morning pages	sunday morning,calm	1-3		scrapbooking and journaling|up before everyone else
 morning prayer	spiritual,sunday morning	2-4	faith	bible study
+morning run	running,morning,uplifting	6-8	resilience	easy run|early morning workout
 morning walk	morning,hopeful	3-5		everyday walk
 mosh pit	aggressive,intense	8-9	
 mothers day	family,love	3-6	mothers,gratitude	song for my mom
@@ -1082,12 +1093,17 @@ mowing the grass	summer,driving	6-8		yard work
 music box	soft,dreamy	1-3	
 my birthday	celebration,confident		celebration,self-love	birthday party
 my ex	breakup,moody	3-6	breakup,moving on
+my run	running			easy run|5k or 10k run
+my runs	running			easy run|5k or 10k run
 mysterious	atmospheric,dark,moody	2-5	
 napping	sleep,calm	1-2		afternoon nap
 naptime	sleep,calm	1-2		afternoon nap
 national park	travel,epic	4-7		hiking|connecting with nature
 nature photography	calm,atmospheric	2-4		connecting with nature
 need a break	relax,chill	2-4	escape
+need motivation	empowering,uplifting,energetic	6-9	resilience,success	procrastinating
+need some motivation	empowering,uplifting,energetic	6-9	resilience,success	procrastinating
+need to get motivated	empowering,uplifting,energetic	6-9	resilience,success	procrastinating
 neon	night drive,danceable	4-7	
 neon lights	night drive,club	4-7	night,the city	big city at night|night drive
 nervous	calm,hopeful	2-5		anxious and worried
@@ -1116,6 +1132,7 @@ nighttime	night,late night		night	late at night
 nine to five	work		work
 no contact	moving on,empowering	3-6	moving on,breakup	getting over someone
 no friends	lonely,melancholy	2-4	loneliness	loneliness
+no motivation	empowering,uplifting,energetic	6-9	resilience,success	procrastinating
 no regrets	rebellious,uplifting	6-8	freedom,life
 no stress	relax,calm	2-4	
 noisy	gritty,rebellious	6-9	
@@ -1161,6 +1178,7 @@ ordering in	chill,cozy	3-5		friday night on the sofa
 organizing	cleaning,focus	4-6		getting things done
 organizing my closet	cleaning,happy	4-7		spring cleaning
 otherworldly	atmospheric,dreamy	2-5	
+our run	running			easy run|5k or 10k run
 out of bed	morning,uplifting,energetic	5-8	morning	can't get out of bed
 outer space	atmospheric,stargazing,dreamy	2-5	space	floating in space
 over it	moving on,rebellious	5-8	moving on
@@ -1326,7 +1344,12 @@ rowing	focus,uplifting	5-8
 rubik's cube	focus,playful	4-6		jigsaw puzzle evening
 rugby	aggressive,stadium	8-9	fighting	before the game
 rumbling	dark,intense	5-8	
+run	running		
+run at dawn	running,morning,uplifting	6-8	resilience	easy run|early morning workout
+run before breakfast	running,morning,uplifting	6-8	resilience	easy run|early morning workout
 running	running			easy run|5k or 10k run
+running before work	running,morning,uplifting	6-8	resilience	easy run|early morning workout
+runs	running		
 rustic	campfire,nostalgic	2-5	
 sacred	spiritual,calm	1-5	faith
 sad birthday	sad,bittersweet	2-4	time,loneliness,growing up	birthday alone
@@ -1496,11 +1519,11 @@ startup life	confident,focus	5-7	success	starting my own business
 stationery	cozy,calm	2-4		scrapbooking and journaling
 stay at home dad	happy,family,playful	4-7	fathers,family,new baby
 stay at home mom	happy,empowering,family	4-7	mothers,family
-stay awake	energetic,uplifting	6-9		afternoon slump
+stay awake	energetic,uplifting	6-9		staying awake at night
 stay awake driving	energetic,singalong	7-9		staying awake at the wheel
 stay focused	focus			deep focus work
 staycation	relax,chill	2-4		lazy sunday
-staying awake	energetic,uplifting	6-9		afternoon slump
+staying awake	energetic,uplifting	6-9		staying awake at night
 staying home	cozy,chill	2-4		friday night on the sofa
 staying in bed	cozy,sunday morning	1-3		lazy sunday|waking up slowly
 staying sober	hopeful,empowering	4-6	drugs,resilience,hope	early sobriety
@@ -1549,6 +1572,7 @@ sunday dinner	family,dinner,cozy	3-5		family dinner
 sunny	summer,happy	5-8	summer,joy	perfect sunny day
 sunny afternoon	afternoon,summer	4-7	summer	perfect sunny day|lying in the grass
 sunrise hike	morning,hopeful	4-6	morning	watching the sunrise|hiking
+sunrise run	running,morning,uplifting	6-8	resilience	easy run|early morning workout
 sunset hike	sunset,uplifting	4-6		hiking|watching the sunset
 sunshine	happy,summer,uplifting	5-8	summer,joy	perfect sunny day
 super bowl party	tailgate,party	6-9		watching the game with fans|tailgate party
@@ -1604,6 +1628,7 @@ tired	calm,relax	1-4
 tired mom	relax,calm,empowering	2-5	mothers,comfort	exhausted parent
 tired mum	relax,calm,empowering	2-5	mothers,comfort	exhausted parent
 tired of everything	melancholy,mellow	2-4	mental health,escape	burnout
+to sing	singalong		
 toddler	playful,family	4-7	
 toddler tantrum	calm,funny	3-5	
 toe tapping	playful,happy	5-7	
@@ -1645,6 +1670,7 @@ underdog	epic,empowering	6-8	resilience,success,fighting	training montage
 underwater	dreamy,atmospheric	2-4		underwater world
 unhinged	rebellious,energetic	7-9	
 unloading the dishwasher	cleaning	5-7		cleaning the house
+unmotivated	empowering,uplifting,energetic	6-9	resilience,success	procrastinating
 unpacking	hopeful,cleaning	4-6		first night in a new apartment
 unstoppable	empowering,hype	7-9	resilience,success,self-love	confidence boost|training montage
 untouchable	confident,hype	6-9	self-love,success
@@ -1667,6 +1693,7 @@ vengeful	dark,aggressive	6-9	revenge
 vespa	playful,romantic	5-7		driving through italy in summer
 vibing	chill,smooth	3-5	
 victorious	celebration,epic	6-9	success,fighting	winning the game
+victory	celebration,confident	7-9	success,celebration	winning the game
 victory lap	celebration,confident	7-9	success,celebration	winning the game
 video games	gaming,playful		
 villain	dark,confident,epic	5-9	horror,revenge	villain era
@@ -1699,10 +1726,11 @@ walking through the city	commute,confident	4-7	the city	walking through the city
 waltzing	romantic,dreamy	3-5		ball at the palace
 wandering around	travel,dreamy	3-5		everyday walk
 want to move	danceable,party	6-9	
+want to sing	singalong		
 wants to be friends	bittersweet,lonely	3-5	unrequited love	turned down by a crush
+warehouse job	work,energetic	5-8	work	warehouse and factory shift
 warehouse night	club,intense,dark	7-9		rave
 warehouse set	club,intense,dark	7-9		rave
-warehouse job	work,energetic	5-8	work	warehouse and factory shift
 warehouse shift	work,energetic	6-8		warehouse and factory shift
 warm	cozy,nostalgic,smooth	2-6	
 warm hug	cozy,soft	2-4	comfort	need comfort
@@ -1715,6 +1743,7 @@ watercolour	soft,dreamy	1-3		painting and drawing
 watering the plants	calm,morning	2-4		talking to my plants
 waves	beach,calm	2-5		listening to the waves
 waving goodbye	bittersweet,sad	2-4	leaving
+we can sing	singalong		
 weaving	calm,cozy	2-4		knitting and crochet
 web design	focus,dreamy	3-5		design and creative brainstorm|late night coding
 wedding	wedding,love	3-8	marriage,love
@@ -1777,6 +1806,7 @@ writing sad scenes	sad,melancholy	1-3		writing a story|need a good cry
 yearning	bittersweet,romantic,heartbreak	2-5	unrequited love,long distance,love
 yeehaw	line dance,party	6-9	cowboys,country life	line dancing at a country bar
 yom kippur	spiritual,calm	1-3	faith,regret
+you can sing	singalong		
 young at heart	happy,nostalgic	4-7	
 zelda	atmospheric,epic	3-6		exploring an open world game
 ziplining	energetic,playful	7-9		skydiving

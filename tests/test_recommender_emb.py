@@ -99,13 +99,13 @@ def test_mood_only_prompt_demotes_party_hits_with_model():
     names = [c.track.name for c in out]
     assert {"Marvins Room", "Wicked Games"} & set(names[:4])
     top5 = {c.track.name for c in sorted(out, key=lambda c: -c.score)[:5]}
-    assert not top5 & {n for n, _ in PARTY}  # M1 alone ranks Starboy #2 here
+    assert not top5 & {n for n, _ in PARTY}
     ranks = {c.track.name: i for i, c in enumerate(sorted(out, key=lambda c: -c.score))}
     night = [ranks[n] for n, _ in NIGHT if n in ranks]
     party = [ranks[n] for n, _ in PARTY if n in ranks]
     assert night and (not party or min(night) < min(party))
     assert sum(night) / len(night) < (sum(party) / len(party) if party else 99)
-    assert any("emb" in c.sources for c in out)  # learned neighbors joined the pool
+    assert any("emb" in c.sources for c in out)
     assert all("emb" in c.features for c in out)
 
 

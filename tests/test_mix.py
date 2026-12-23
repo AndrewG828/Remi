@@ -13,16 +13,16 @@ import pytest
 from remi_music.atlas import Atlas
 from remi_music.match import Matcher, Request
 from remi_music.mix import Taste, _stages, build, in_place, pool
-from remi_music.models import Ask, Facets, Track
+from remi_music.models import Ask, Facets, Track, norm
 
 from .sample import artist, sample_matcher, song
 
 MATCHER = sample_matcher()
 TABLE = MATCHER.atlas
-OPEN = ["sad songs", "workout music", "love songs", "songs for a road trip", ""]  # plenty of music fits these
-GRUNGE_90S = {"Heart-Shaped Box", "Rape Me", "Dumb"}  # all there is in the sample
-UNKNOWN = {"Vela Quist": "Vela Quist"}.get  # an artist only the catalog has
-HALF = Taste(known=lambda t: zlib.crc32(t.key.encode()) % 2 == 0)  # knows half of all songs, always the same
+OPEN = ["sad songs", "workout music", "love songs", "songs for a road trip", ""]
+GRUNGE_90S = {"Heart-Shaped Box", "Rape Me", "Dumb"}
+UNKNOWN = {"Vela Quist": "Vela Quist"}.get
+HALF = Taste(known=lambda t: zlib.crc32(t.key.encode()) % 2 == 0)
 
 
 class Catalog:
@@ -69,7 +69,6 @@ def tiny(**songs):
     return Matcher(Atlas(rows))
 
 
-# ---- limits --------------------------------------------------------------------
 @pytest.mark.parametrize(("prompt", "fits", "wanted"), [
     ("songs from the 90s", lambda i: 1990 <= TABLE.years[i] <= 1999, {"Enter Sandman", *GRUNGE_90S}),
     ("Spanish songs", lambda i: TABLE.language[i] == "es", {"DtMF", "NUEVAYoL"}),
@@ -124,13 +123,12 @@ def test_a_singer_left_out_is_not_heard_with_their_group():
     table = Matcher(Atlas([
         artist(1, "Genesis", aka="+Phil Collins"), song(1, "Mama"), song(2, "Land of Confusion"),
         artist(2, "Phil Collins"), song(3, "Sussudio"), artist(3, "Ann"), song(4, "Hello")]))
-    assert table.artist("Phil Collins") == 1  # a singer's name is still their own
+    assert table.artist("Phil Collins") == 1
     assert names(mix("pop but no Phil Collins", matcher=table)) == {"Hello"}
     assert names(mix("pop but no Genesis", matcher=table)) == {"Hello", "Sussudio"}
     assert names(mix("Genesis but no Phil Collins", matcher=table)) == {"Mama", "Land of Confusion", "Hello"}
 
 
-# ---- requests and scores -------------------------------------------------------
 @pytest.mark.parametrize(("prompt", "play", "like", "songs", "banned"), [
     ("songs like Clairo", [], ["Clairo"], [], set()),
     ("songs like Skyfall by Adele", [], [], ["Skyfall"], set()),
@@ -167,7 +165,6 @@ def test_the_parts_of_a_score_explain_all_of_it(prompt):
         assert c.features and sum(c.features.values()) == pytest.approx(c.score, abs=1e-3)
 
 
-# ---- songs that go together ----------------------------------------------------
 def club(*others):
     """Twelve gentle folk songs by as many artists, and others: (title, year, genres, sound, feel, pop)."""
     rows = [row for k in range(1, 13) for row in (
@@ -184,10 +181,10 @@ LOUD = ("Loud", 1979, "folk 9,metal 8", "965", "angry", 99)
 def test_an_odd_song_loses_its_place_to_one_like_the_rest():
     table = club(LOUD)
     alone = pool(table, table.request(table.read("folk")), Taste()).total
-    assert np.argmax(alone) == 12  # the best on its own
+    assert np.argmax(alone) == 12
     songs = mix("folk", 8, matcher=table)
     assert "Loud" not in names(songs) and all(c.features["together"] > 0 for c in songs)
-    assert "Loud" in names(mix("folk", 13, matcher=table))  # it still fits when nothing else is left
+    assert "Loud" in names(mix("folk", 13, matcher=table))
 
 
 def test_both_halves_of_a_blend_keep_their_own_sound():
@@ -203,7 +200,7 @@ def test_pinned_songs_set_the_tone():
     pinned = [table.atlas.track(i) for i in range(12, 16)]
     before, after = (mix("folk", 6, matcher=table, pinned=pins) for pins in ((), pinned))
     count = [sum(n.startswith("Old") for n in names(songs)) for songs in (before, after)]
-    assert count[1] > count[0] or count[1] == 4  # only four are left
+    assert count[1] > count[0] or count[1] == 4
 
 
 def test_songs_the_table_lacks_are_as_welcome_as_their_artists_others():
@@ -217,7 +214,6 @@ def test_a_shortlist_is_not_narrowed_down():
     assert not any("together" in c.features for c in mix("folk", 13, matcher=club(LOUD), loose=5))
 
 
-# ---- named artists and variety -------------------------------------------------
 @pytest.mark.parametrize(("prompt", "asked"), [
     ("Drake for a run", {"Drake"}), ("some adele and sza", {"Adele", "SZA"}),
     ("Metallica and Nirvana to work out to", {"Metallica", "Nirvana"}),
@@ -227,7 +223,7 @@ def test_named_artists_open_the_mix_and_share_it(prompt, asked):
     by = artists(mix(prompt, 6))
     assert Counter(by) == dict.fromkeys(asked, 6 // len(asked))
     assert len(asked) == 1 or all(a != b for a, b in pairwise(by))
-    longer = artists(mix(prompt, 25))  # more songs than they have
+    longer = artists(mix(prompt, 25))
     assert len(longer) == 25 and longer[0] in asked and asked < set(longer)
 
 
@@ -251,7 +247,7 @@ def test_an_open_request_gets_its_length_from_many_artists(prompt, n):
 
 def test_both_halves_of_a_blend_get_their_share():
     assert Counter(artists(mix("jazz and metal", 6))) == {"Miles Davis": 3, "Metallica": 3}
-    loud = {"Metallica", "Nirvana", "Queen", "The Beatles"}  # far more of the sample is close to Clairo
+    loud = {"Metallica", "Nirvana", "Queen", "The Beatles"}
     assert 4 <= sum(artist in loud for artist in artists(mix("songs like Clairo and Metallica"))) <= 6
 
 
@@ -264,7 +260,21 @@ def test_the_same_song_is_only_there_once():
             assert sorted(titles) == ["new", *extra, "our duet"]
 
 
-# ---- the listener --------------------------------------------------------------
+@pytest.mark.parametrize("title", ["LK (Carol Carolina Bela)", "LK [Edit]", "LK"])
+def test_a_song_is_the_same_under_a_part_of_the_name(title):
+    table = tiny(**{"DJ Ann & Bob": ["LK"], "DJ Ann": [title], "Cleo": ["LK (Blue)", "Other"]})
+    songs = names(mix("90s grunge", matcher=table))
+    assert sum(name in ("LK", title) for name in songs) == 1 and {"LK (Blue)", "Other"} <= {*songs}
+
+
+def test_two_songs_at_most_share_a_title():
+    rows = []
+    for k in range(20):
+        rows += [artist(k, f"Artist {k}"), song(k, "Photograph" if k % 4 else f"Song {k}", 1980 + 2 * k)]
+    titles = Counter(c.track.name for c in mix("pop", 10, matcher=Matcher(Atlas(rows))))
+    assert titles.total() == 7 and titles["Photograph"] == 2
+
+
 @pytest.mark.parametrize("n", [5, 10, 25])
 @pytest.mark.parametrize("discovery", [0, 0.25, 0.5, 0.8, 1])
 def test_discovery_sets_how_many_songs_are_new(discovery, n):
@@ -274,7 +284,7 @@ def test_discovery_sets_how_many_songs_are_new(discovery, n):
 
 @pytest.mark.parametrize("rare", [True, False])
 def test_only_a_mix_of_both_fills_a_shortage_from_the_other_side(rare):
-    few = {"Dynamite", "Skyfall"}  # all the listener knows, or all they don't
+    few = {"Dynamite", "Skyfall"}
     taste = Taste(known=lambda t: (t.name in few) == rare)
     assert names(mix("songs", 10, 0 if rare else 1, taste)) == few
     for discovery in (0.3, 0.5, 0.7):
@@ -295,7 +305,7 @@ def test_refreshed_songs_return_only_when_nothing_else_is_left():
     assert len(second) == 10 and not names(first) & names(second)
     assert names(mix("90s grunge", 2, exclude=["nirvana::dumb"])) == GRUNGE_90S - {"Dumb"}
     assert names(mix("90s grunge", 3, exclude=["nirvana::dumb"])) == GRUNGE_90S
-    less = Taste(less=frozenset({Track("Dumb", "Nirvana").feedback_key}))  # these don't return at all
+    less = Taste(less=frozenset({Track("Dumb", "Nirvana").feedback_key}))
     assert names(mix("90s grunge", 3, taste=less, exclude=["nirvana::dumb"])) == GRUNGE_90S - {"Dumb"}
 
 
@@ -306,7 +316,6 @@ def test_library_songs_the_table_lacks_are_used_when_their_artist_is_known():
     assert artists(songs).count("Adele") == 6 and "New" in names(songs) and "Stray" not in names(songs)
 
 
-# ---- the catalog ---------------------------------------------------------------
 @pytest.mark.parametrize("prompt", [*OPEN, "rock", "happy rock songs", "songs in Korean", "no lyrics"])
 def test_moods_and_genres_need_no_catalog(prompt):
     catalog = Catalog()
@@ -318,7 +327,7 @@ def test_moods_and_genres_need_no_catalog(prompt):
 ])
 def test_a_named_artist_with_too_few_songs_is_looked_up_once(prompt, clean, seasonal):
     catalog = Catalog({"Adele": [Track(f"Looked Up {k}", "Adele", listeners=900_000) for k in range(12)]})
-    assert mix(prompt, 2, catalog=catalog) and not catalog.calls  # the table has enough
+    assert mix(prompt, 2, catalog=catalog) and not catalog.calls
     assert artists(mix(prompt, 12, catalog=catalog)) == ["Adele"] * 12
     assert catalog.calls == [("songs", "Adele", 75798, clean, seasonal)]
 
@@ -326,7 +335,7 @@ def test_a_named_artist_with_too_few_songs_is_looked_up_once(prompt, clean, seas
 def test_like_a_small_artist_asks_for_up_to_twelve_related_ones():
     close = [f"Friend {k}" for k in range(20)]
     catalog = Catalog({name: [Track("Theirs", name, listeners=900_000)] for name in close}, close)
-    assert mix("songs like Clairo", 2, catalog=catalog) and not catalog.calls  # the table knows enough
+    assert mix("songs like Clairo", 2, catalog=catalog) and not catalog.calls
     assert set(close) & set(artists(mix("songs like Clairo", 25, catalog=catalog)))
     assert Counter(call[0] for call in catalog.calls) == {"related": 1, "songs": 12}
     assert {call[1:3] for call in catalog.calls[1:]} == {(x, 900 + k) for k, x in enumerate(close[:12])}
@@ -349,7 +358,6 @@ def test_a_failing_catalog_does_not_change_the_mix(prompt):
         assert [c.track for c in mix(prompt, 25, find=UNKNOWN, catalog=catalog)] == plain and catalog.calls
 
 
-# ---- running order and odd requests --------------------------------------------
 @pytest.mark.parametrize(("prompt", "sign"), [("start slow and build up", 1), ("start hype, wind down", -1)])
 def test_energy_rises_or_falls_when_asked(prompt, sign):
     energy = [sign * int(TABLE.sound[TABLE.find(c.track)][0]) for c in mix(prompt, 24)]
@@ -361,7 +369,7 @@ def test_energy_rises_or_falls_when_asked(prompt, sign):
     ({}, "build", "calm", "energetic"),
     ({}, "fade", "energetic", "calm"),
     ({"sleep": 1.0, "hype": 0.9}, "fade", "hype", "sleep"),
-    ({"workout": 1.0}, "build", "workout", "workout"),  # a warm-up, not a lullaby
+    ({"workout": 1.0}, "build", "workout", "workout"),
     ({"sleep": 1.0, "nostalgic": 0.3}, "fade", "sleep", "sleep"),
 ])
 def test_each_part_of_an_arc_has_its_own_mood_and_energy(cues, arc, first, last):
@@ -392,7 +400,7 @@ def test_odd_requests_still_get_a_mix(prompt):
 
 
 @pytest.mark.parametrize(("ask", "order"), [
-    (Ask(["country"], also=["trap"]), ["Both", "Tinge", "Country"]),  # "country with a trap beat"
+    (Ask(["country"], also=["trap"]), ["Both", "Tinge", "Country"]),
     (Ask(["trap"], also=["country"]), ["Both", "Tinge", "Trap"]),
     (Ask(["country"]), ["Country", "Tinge", "Both"]),
 ])
@@ -427,7 +435,23 @@ def test_an_artist_mix_is_more_than_the_latest_album():
     assert len(build(only, Request(facets, artists=[0]), 10)) == 10
 
 
-# ---- a step away from the mix before -------------------------------------------
+def test_a_leader_and_the_band_named_after_them_are_one_act():
+    rows = [artist(1, "Tom Petty", fans=100_000),
+            *(song(f"1{k}", f"Solo {k}", album=k, pop=90) for k in range(6)),
+            artist(2, "Tom Petty and the Heartbreakers", fans=200_000, aka="=Tom Petty"),
+            *(song(f"2{k}", f"Band {k}", album=k) for k in range(30)),
+            *(row for k in range(3, 40) for row in (artist(k, f"Other {k}"), song(k * 100, f"Else {k}")))]
+    matcher = Matcher(Atlas(rows))
+    both = names(build(matcher, matcher.request(matcher.read("songs by Tom Petty")), 10))
+    assert len(both) == 10 and {name.split()[0] for name in both} == {"Solo", "Band"}
+    band = matcher.request(matcher.read("songs by Tom Petty and the Heartbreakers"))
+    assert {name.split()[0] for name in names(build(matcher, band, 10))} == {"Band"}
+    alike = matcher.request(matcher.read("songs like Tom Petty")).like
+    assert [matcher.atlas.artists[j].id for j in alike] == [2]
+    left = names(build(matcher, matcher.request(matcher.read("pop without Tom Petty")), 20))
+    assert left and all(name.startswith("Else") for name in left)
+
+
 @pytest.fixture(scope="module")
 def shelf():
     """304 pop songs of every energy, mood and popularity. The ones for parties are loud and happy."""
@@ -446,6 +470,17 @@ def average(matcher, prompt):
     return np.array([*a.sound[rows, :2].mean(axis=0), 10 * a.pop[rows].mean()])
 
 
+@pytest.mark.parametrize(("prompt", "most"), [
+    ("hip hop, one song per artist", 1), ("sad songs, no artist twice", 1),
+    ("pop, max 2 songs per artist", 2), ("songs like Drake, every song by a different artist", 1),
+])
+def test_the_number_of_songs_by_one_artist_can_be_limited(prompt, most):
+    matcher = sample_matcher()
+    mix = build(matcher, matcher.request(matcher.read(prompt)), 20)
+    assert len(mix) >= 5
+    assert max(Counter(norm(c.track.artist) for c in mix).values()) == most
+
+
 @pytest.mark.parametrize(("prompt", "change", "column", "least"), [
     ("pop", "more upbeat", 1, 1), ("gentle pop", "happier", 1, 1), ("gentle pop", "more energetic", 0, 1),
     ("party pop", "calmer", 0, -1), ("pop", "sadder", 1, -1),
@@ -454,6 +489,18 @@ def average(matcher, prompt):
 def test_a_change_moves_the_whole_mix(shelf, prompt, change, column, least):
     moved = average(shelf, f"{prompt} → {change}")[column] - average(shelf, prompt)[column]
     assert moved * np.sign(least) >= abs(least)
+
+
+def test_hits_are_as_big_as_they_get():
+    """Most songs about trains are little known here, so one that is a bit better known isn't a hit yet."""
+    rows = []
+    for k in range(1, 151):
+        pop = 90 if k > 100 else 40 if k > 50 else 10
+        rows += [artist(k, f"Artist {k}", fans=pop * 50_000), song(k, f"Song {k}", about="trains", pop=pop)]
+    trains = Matcher(Atlas(rows))
+    worth = trains.score(trains.request(trains.read("songs about trains → bigger hits")))[0]["popularity"]
+    obscure, better, hit = (worth[trains.atlas.find(Track(f"Song {k}", f"Artist {k}"))] for k in (1, 51, 101))
+    assert hit > better + 1 and better >= obscure
 
 
 def test_changes_are_measured_from_the_request_before_them(shelf):

@@ -17,9 +17,7 @@ _SHORTHAND = [(re.compile(pattern, re.I), full) for pattern, full in (
     (r"\bbf\b", "boyfriend"), (r"\bgf\b", "girlfriend"), (r"\b(?:bff|bestie)s?\b", "best friend"),
     (r"\bthru\b", "through"), (r"\b(\d+) ?hrs?\b", r"\1 hour"),
 )]
-# Any of these may hold a digit, a slash or one of the short words above. Most requests don't.
 _SHORT = re.compile(r"\d|/|\b(?:w|wknd|v[ -]?day|hw|bf|gf|bffs?|besties?|thru)\b", re.I)
-# Words worth correcting. Correcting towards every listed word turns "stairs" into stars.
 _CORRECTED = """alternative acoustic aggressive anniversary background bachelorette birthday breakfast celebration
 christmas classical commute concentrate concentration confidence confident country depressing electronic energetic
 exercise favorite gardening graduation halloween heartbreak heartbroken homework housework instrumental meditation
@@ -28,7 +26,6 @@ romantic saturday sleeping studying summer sunday thanksgiving throwback throwba
 vacation valentines wedding weekend workout""".split()
 
 
-# Real words that are one letter from one of those.
 _REAL = frozenset("simmer steeping mediation exorcise compute vocation".split())
 
 
@@ -37,7 +34,7 @@ def full(text: str) -> str:
     if _SHORT.search(text):
         for pattern, words in _SHORTHAND:
             text = pattern.sub(words, text)
-    return re.sub(r"\b[a-z]{4,}\b", lambda m: _mended(m[0]), text)
+    return re.sub(r"\b[a-z]{4,}\b", lambda m: mended(m[0]), text)
 
 
 def one_off(a: str, b: str) -> bool:
@@ -54,11 +51,11 @@ def _known() -> frozenset[str]:
 
 
 @lru_cache(maxsize=20_000)
-def _mended(word: str) -> str:
+def mended(word: str) -> str:
     """The listed word that a word nobody listed was meant to be, or the word itself."""
     if _listed(word) or word in _REAL:
         return word
-    if re.search(r"(.)\1\1|yy$", word):  # "saaaad", "partyyyy", "chillllll"
+    if re.search(r"(.)\1\1|yy$", word):
         spelled = (re.sub(pattern, to, word) for pattern, to in ((r"(.)\1{2,}", r"\1\1"), (r"(.)\1{2,}", r"\1"), (r"(.)\1+", r"\1")))
         return next(filter(_listed, spelled), word)
     if re.search(r"[^aeo]in$", word) and roots(word + "g") & _known() - STOP and word != "within":

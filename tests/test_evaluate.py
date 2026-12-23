@@ -28,7 +28,7 @@ def test_metrics_perfect_and_miss():
     assert m["recall@2"] == 1.0 and abs(m["ndcg@2"] - 1.0) < 1e-9
     m = metrics(s, hidden={3}, exclude=[0], ks=(2,))
     assert m["recall@2"] == 0.0 and m["ndcg@2"] == 0.0
-    m = metrics(s, hidden={4}, exclude=[0, 1], ks=(1,))  # excluded songs don't take slots
+    m = metrics(s, hidden={4}, exclude=[0, 1], ks=(1,))
     assert m["recall@1"] == 1.0
 
 
@@ -83,7 +83,7 @@ def test_a_model_saved_without_playlists_ranks_by_its_factors():
 
 
 def test_tuning_keeps_the_defaults_when_no_playlist_can_be_scored():
-    res = run_eval(corpus(60, size=8), None, EvalConfig(test_frac=0.25), *SMALL)  # it takes 10 known songs
+    res = run_eval(corpus(60, size=8), None, EvalConfig(test_frac=0.25), *SMALL)
     assert res["val_p"] == res["val_blend"] == {}
     assert res["anchor_p"] == {"item2vec": 3.0, "als": 3.0} and res["blend"] == 0.6
     assert res["default_engine"] == "blend" and HybridWeights(**res["best_hybrid"]) == HybridWeights()

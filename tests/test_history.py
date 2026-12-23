@@ -22,7 +22,7 @@ def test_build_profile_ranks_top_artist_first():
     recent = [(Track("Passionfruit", "Drake"), "2026-12-20T03:00:00Z")]
     p = build_from_spotify(top, {"short_term": ["Drake"]}, recent, [Track("Starboy", "The Weeknd")], NOW)
     assert p.top_artists(1) == ["Drake"]
-    assert p.knows(Track("Marvin's Room", "Drake"))  # normalization ignores punctuation
+    assert p.knows(Track("Marvin's Room", "Drake"))
     assert p.normalized_artists()[norm("Drake")] == 1.0
 
 

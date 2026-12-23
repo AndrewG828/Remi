@@ -88,7 +88,6 @@ def test_one_artist_is_searched_once_for_several_songs():
     wanted = [(s["name"], "Drake") for s in songs[:12]] + [("Lost", "Drake"), ("Song a", "Drake")]
     found = list(client(search).find_tracks(wanted))
     assert found == [s["uri"] for s in songs[:12]] + [None, songs[0]["uri"]]
-    # Ten answers from the first request. Two stragglers and one missing song are left for a second page.
     assert search.queries == ['artist:"Drake"', 'artist:"Drake"', 'track:"Lost" artist:"Drake"']
 
 

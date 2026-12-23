@@ -2,8 +2,6 @@
 
 import pytest
 
-from remi_music import asides
-
 from .sample import sample_matcher
 
 
@@ -42,6 +40,7 @@ def test_children_who_are_not_there(prompt):
     ("Good evening, I need instrumental music for my practice", {"night", "smooth"}),
     ("We'd love a mix of techno and house", {"love", "wedding"}),
     ("My boss is coming over for dinner, soul please", {"confident", "empowering"}),
+    ("driving to Austin with two dogs and a very anxious cat, country", {"calm", "soft"}),
     ("The soup is hot, please play something soft", {"summer"}),
     ("We're so tired of listening to the radio, give us something loud", {"sleep", "calm", "relax"}),
 ])
@@ -89,9 +88,34 @@ def test_knowing_that_it_sounds_silly_is_not_knowing_the_songs():
 
 def test_a_dated_sound_without_years_in_the_words():
     prompt = "My grandpa couldn't stand modern jazz, he turns 90 on Sunday, so play old swing please."
-    assert sample_matcher().read(prompt)  # used to raise an IndexError
+    assert sample_matcher().read(prompt)
 
 
-def test_long_requests_are_read_quickly_enough():
-    text = "my kids are too loud and " * 80
-    assert asides.leave_out(text)
+@pytest.mark.parametrize(("prompt", "cue", "stays"), [
+    ("these are too sad, cheer me up", "sad", False), ("they're all too sad", "sad", False),
+    ("it's too sad", "sad", False),
+    ("I'm too sad to go out", "sad", True), ("don't worry about the calm parts, rock", "calm", False),
+    ("don't worry about swearing, rock", "calm", False), ("I'm so worried, help me relax", "calm", True),
+])
+def test_this_mix_is_too_sad(prompt, cue, stays):
+    assert (cue in read(prompt).cues) == stays
+
+
+@pytest.mark.parametrize(("prompt", "genres", "refused"), [
+    ("your last mix had too much rap, more rock", {"rock"}, {"hip-hop"}),
+    ("too much rap last time", set(), {"hip-hop"}),
+    ("it's not too much trouble, I'd like jazz", {"jazz"}, set()),
+    ("too much coffee, jazz please", {"jazz"}, set()),
+    ("tried techno, hated it. house instead", {"house"}, {"techno"}),
+    ("i tried jazz but it was boring, give me funk", {"funk"}, {"jazz"}),
+])
+def test_too_much_of_a_sound(prompt, genres, refused):
+    f = read(prompt)
+    assert genres <= {*f.genres} and refused <= {*f.avoid_genres} and not refused & {*f.genres}
+
+
+@pytest.mark.parametrize("prompt", [
+    "pop, no songs that are too sad", "I don't want anything that is too sad", "nothing that is too sad, pop",
+])
+def test_songs_that_are_too_sad_are_refused(prompt):
+    assert "sad" in read(prompt).avoid_cues

@@ -1,4 +1,3 @@
-/* Remi: graphite surfaces with a single glass plane for controls. */
 .library { margin: 16px 0 24px; padding: 16px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 12px; }
 .library summary { cursor: pointer; font-weight: 650; color: var(--accent); }
 .library summary span { display: inline-block; margin-left: 8px; font: 13px var(--font-body); color: var(--text-muted); }
@@ -128,7 +127,6 @@ h3 {
   }
 }
 
-/* ---- shell ------------------------------------------------------------ */
 .shell {
   display: grid;
   grid-template-columns: var(--side-w) 1fr;
@@ -276,7 +274,6 @@ h3 {
   flex-wrap: wrap;
 }
 
-/* ---- buttons ---------------------------------------------------------- */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -373,8 +370,6 @@ h3 {
   color: var(--text);
 }
 
-/* ---- compose ---------------------------------------------------------- */
-/* ---- intent chips ----------------------------------------------------- */
 .intent {
   display: flex;
   flex-wrap: wrap;
@@ -446,7 +441,6 @@ h3 {
   }
 }
 
-/* ---- progress & states ------------------------------------------------ */
 .sync-banner,
 .sync-notice {
   max-width: 1080px;
@@ -681,7 +675,6 @@ h3 {
   }
 }
 
-/* ---- covers ----------------------------------------------------------- */
 .cover {
   display: block;
   width: 100%;
@@ -700,7 +693,6 @@ h3 {
   color: var(--text-faint);
 }
 
-/* ---- editor header ---------------------------------------------------- */
 .editor {
   display: flex;
   flex-direction: column;
@@ -899,7 +891,6 @@ h3 {
   color: var(--text-muted);
 }
 
-/* ---- track list ------------------------------------------------------- */
 .tracks {
   list-style: none;
   margin: 0;
@@ -1074,16 +1065,13 @@ h3 {
 .track:hover .track__move:disabled {
   opacity: 0.35;
 }
-/* Touch-only reorder controls, shown inside an expanded row. */
 .track__touch-actions {
   display: none;
   gap: 8px;
   margin: -2px 8px 12px 136px;
 }
 
-/* ---- why panel -------------------------------------------------------- */
 .why {
-  /* line up with the track title column: 6px pad + 16 + 24 + 48 + 3 x 14px gaps */
   margin: 0 8px 10px 136px;
   padding: 14px 16px;
   border-radius: var(--r-md);
@@ -1157,7 +1145,6 @@ h3 {
   color: var(--text-muted);
 }
 
-/* ---- grid view -------------------------------------------------------- */
 .grid {
   list-style: none;
   margin: 0;
@@ -1249,7 +1236,6 @@ h3 {
   color: var(--accent);
 }
 
-/* ---- taste ------------------------------------------------------------ */
 .section-head {
   display: flex;
   align-items: baseline;
@@ -1417,7 +1403,6 @@ h3 {
   background: var(--f-known);
 }
 
-/* ---- mobile header (account entry when the sidebar becomes a tab bar) -- */
 .session {
   min-height: 100vh;
   min-height: 100svh;
@@ -1471,7 +1456,6 @@ h3 {
   display: none;
 }
 
-/* ---- touch: no hover, so surface controls that otherwise appear on hover */
 @media (hover: none) {
   .play-overlay {
     opacity: 1;
@@ -1494,7 +1478,6 @@ h3 {
   }
 }
 
-/* ---- responsive ------------------------------------------------------- */
 @media (max-width: 1100px) {
   .track__main {
     grid-template-columns: 16px 24px 48px minmax(0, 1fr) 80px auto;
@@ -1561,7 +1544,6 @@ h3 {
     display: flex;
     padding: 0;
   }
-  /* the mobile header already offers Connect Spotify */
   .hide-narrow {
     display: none;
   }

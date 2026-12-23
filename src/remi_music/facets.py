@@ -10,7 +10,7 @@ import re
 from collections.abc import Sequence, Set
 
 from . import asides, vocab
-from .blends import INSTRUMENT, PLAYED, blend, festive, originals, shared
+from .blends import INSTRUMENT, PLAYED, blend, festive, originals, shared, tinged
 from .degrees import degrees, superlatives
 from .intent import normalize_request
 from .lengths import COUNTS, measure
@@ -36,12 +36,12 @@ from .wording import (
     slashes,
     split,
     styles,
+    subject_names,
     topic_names,
     topics,
 )
-from .years import DECADES, MUSIC, TWO_DECADES, Span, despite, ever, limits, named, period
+from .years import DECADES, MUSIC, TWO_DECADES, Span, despite, ever, flavor, limits, named, period
 
-# ---- words that only look like genres ------------------------------------------
 _NOT_GENRE = re.compile(rf"""
     \b(?:my|our|your|their|his|her|the|a|an|this|that|new|old|first|dream|beach|lake|tree|doll|bounce|bouncy|opera|whole|empty|full|coffee|haunted|open|parents|moms?|
         dads?|grandmas?|friends?|\w+['’]s|at\ \w+s)\ house\b(?!\ (?:{MUSIC}|nights?|djs?|raves?|vibes?|feel|sound|groove)\b)
@@ -59,7 +59,7 @@ _NOT_GENRE = re.compile(rf"""
   | \bmetal\ (?:detect\w*|work\w*|shop)\b | \bpop\ (?:quiz|up|ups|culture|over|out)\b
   | \bpop\ (?:by|corn)\b | \bsoda\ pop\b | \bjazz\ (?:up|hands)\b | \bthirst\ traps?\b | \b(?:friend|named|boyfriend|brother|son)\ christian\b
   | \bsoul\ (?:search\w*|mates?|food|cycle|crushing)\b | \b(?:my|your|his|her)\ soul\b
-  | \b(?:feeling|got|have|having|with|monday|winter|sunday|baby|school|work|vacation)\ (?:the\ )?blues\b(?!\ {MUSIC})
+  | \b(?:feeling|got|have|having|with|monday|winter|sunday|baby|school|work|vacation)\ (?:the\ )?blues\b(?!\ (?:{MUSIC}|{INSTRUMENT}))
   | \b(?:in|out\ of)\ (?:a|this|my)\ (?:funk|trance)\b | \b(?:fire|running|football|basketball|soccer)\ drills?\b
   | \b(?:chips\ and|making|homemade|fresh)\ salsa\b | \blatin\ (?:class|exam|homework)\b
   | \bporch\ swing\b | \bswing\ (?:by|set)\b | \bsoap\ operas?\b | \bindie\ (?:games?|films?|movies?|bookstore)\b
@@ -77,19 +77,17 @@ _NOT_GENRE = re.compile(rf"""
   | \b(?:drama|movie|film|kdrama)\ (?:night|marathon)\b | \bdance\ (?:floor|class|practice|studio|battle|party|recital)\b
 """, re.I | re.X)
 _MISTAKEN = tuple("""house rock minimal garage country world musical holiday metal pop jazz trap christian soul blues funk trance drill salsa swing opera indie surf
-lounge break alternative industrial hardcore bounc
+lounge break alternative industrial hard bounc
 class exam food
-restaurant homework bbq barbecue dinner night marathon dance""".split())  # one of these is in anything _NOT_GENRE matches
+restaurant homework bbq barbecue dinner night marathon dance""".split())
 _WITH_SOUND = re.compile(rf"\b(?:with|and|lots of|plenty of|big|heavy on)\s+(?:(?!with\b|and\b)[\w&-]+\s+){{0,3}}?{INSTRUMENT}\b(?:\s+(?:and|or)\s+(?:\w+\s+)?{INSTRUMENT}\b)?|"
                          rf"\b(?:soul|jazz|funk|disco|gospel|r&b|classical|latin)\s+samples?\b", re.I)
 _VERB = re.compile(r"\bi hate (?:how much|that) i (?:love|like)\b|\b(?:that|which|it) screams?(?=\s+\w)|\b(?:i|we|you|they|she|he|who|that)\s+(?:(?:really|just|still|also|always|would|might|absolutely|honestly|all|both)\s+)*"
                    r"(?:love|loved|loves|like|liked|enjoy|want|need|miss(?= (?:the )?(?:sound|days)))\b|"
                    r"\bif (?:i|you) (?:love|like|liked)\b|\b(?:crazy|obsessed|mad) (?:about|with)\b|\bin the mood\b|\bin love with (?=this|that)", re.I)
-# "My daughter loves pop" is about pop.
 _LIKES = re.compile(r"\b((?!(?:lost|past|first|true|summer|two|he|she)\b)[^\W\d_]+)\s+(?:(?:really|absolutely|also)\s+)?(?:loves|would\s+(?:really\s+)?(?:love|like))\b(?!\s+(?:me|you|him|her|us)\b)|"
                     r"\b(kids|children|toddlers|students|friends|parents|guests|everyone|people|twins|sons|daughters)\s+(?:all\s+|really\s+)?love\b(?!\s+(?:me|you|him|her|us|songs?)\b)", re.I)
 
-# ---- language --------------------------------------------------------------------
 LANGUAGES = {
     "english": "en", "spanish": "es", "french": "fr", "german": "de", "italian": "it", "portuguese": "pt", "korean": "ko",
     "japanese": "ja", "chinese": "zh", "mandarin": "zh", "cantonese": "zh", "hindi": "hi", "punjabi": "pa", "tamil": "ta",
@@ -103,19 +101,16 @@ LANGUAGES = {
 }
 _LANG = "|".join(sorted(LANGUAGES, key=len, reverse=True))
 _LANGS = rf"(?:{_LANG})(?:\s*(?:,|/|&|\+|\b(?:and|or|plus)\b)+\s*(?:{_LANG}))*"
-# "Turkish coffee music" and "Polish my nails" aren't about a language. "Italian dinner music" may be.
 _NOT_SPOKEN = (rf"(?!\s+(?:harlem|food|guitars?|restaurant|dinner|wine)\b(?! {MUSIC}))(?!\s+(?:my|your|class|exam|test|homework|lit|literature|essay|life|coffee|tea|press|"
                r"breakfast|toast|yogurt|takeout|bbq|barbecue|oven|kiss|massage|bath|sauna|manicure|nails|shepherd|bulldogs?)\b)")
 _IN_LANGUAGE = re.compile(
     rf"\bin\s+{_LANGS}\b{_NOT_SPOKEN}|\b(?:only|all|half|fully|entirely|just|(?:mix|blend|mixture|combo)\s+of)\s+{_LANGS}\b{_NOT_SPOKEN}|"
     rf"\b{_LANGS}[\s-](?:language|speaking|sung|lyrics|vocals|songs?|music|tracks?|only|singers?|artists?)\b|"
     r"\b(?:canciones|chansons|canzoni|músicas|şarkılar|español|espanol|français|francais|italiano|deutsche?|português|portugues|türkçe)\b", re.I)
-# "Italian love songs", but not "German techno tracks".
 _LANGUAGE_SONGS = re.compile(rf"\b{_LANGS}\b{_NOT_SPOKEN}(?:[\s-]+(?!(?:and|or|but|for|with|style|the|to|in|from)\b)[\w&'-]+){{0,2}}?[\s-]+"
                              r"(?:songs?|music|tracks?|playlists?|mix|hits|bangers|ballads|classics|anthems)\b", re.I)
 _ANY_LANGUAGE = re.compile(rf"\b(?:{_LANG})\b", re.I)
 _SOME = r"(?:a\s+few|some|a\s+couple\s+of|two\s+or\s+three|a\s+little)"
-# "Not only French" and "a few Italian songs into my soul mix" let other languages in.
 _SOME_LANGUAGE = re.compile(rf"\bnot\s+(?:only|just|all)\s+(?:in\s+)?(?:{_LANG})\b|\b(?:isn'?t|aren'?t)\s+(?:only|just|all)\s+(?:in\s+)?(?:{_LANG})\b|"
                             rf"\b(?:sprinkle|mix|mixing|throw|sneak|slip|add|put|work)\b(?:\s+in)?\s+{_SOME}\s+(?:\w+\s+)?(?:{_LANG})\b[^.;!?]*?\b(?:into|in|among)\s+(?:a|the|my|our)\b", re.I)
 _WORDLESS_OR = r"(?:instrumentals?|(?:without|no)\s+(?:any\s+)?(?:words|lyrics|vocals|singing))"
@@ -124,16 +119,13 @@ _EITHER = re.compile(rf"\b{_WORDLESS_OR}\s*,?\s+or\s+(?:(?:something|songs?|musi
 _NOT_ONLY = re.compile(r"\bnot\s+(?:just|only)\s+(?P<what>[^,.;:!?\n]{2,30}?)(?P<songs>\s+(?:songs?|music|stuff))?"
                        r"(?=\s*(?:$|[,.;:!?\n]|\b(?:but|please|and|for)\b))", re.I)
 _NOT_LANGUAGE = re.compile(rf"\bnon[\s-]?({_LANG})\b", re.I)
-_WORDLESS = frozenset(("electronic", "classical", "jazz", "soundtrack"))  # "German techno" isn't about the language
-# Styles sung in one language.
+_WORDLESS = frozenset(("electronic", "classical", "jazz", "soundtrack"))
 _STYLE_LANGUAGE = {"french pop": "fr", "french rap": "fr", "german rap": "de", "german pop": "de", "italian pop": "it",
                    "bollywood": "hi", "punjabi": "pa", "turkish pop": "tr", "arabic pop": "ar", "greek pop": "el"}
 _SUNG_STYLES = {*_STYLE_LANGUAGE, "j-pop", "k-pop", "mandopop", "cantopop"}
-# When nothing else is understood, a request's own alphabet says which songs it means.
 _ALPHABETS = (("\u3040-\u30ff", "ja"), ("\uac00-\ud7af", "ko"), ("\u4e00-\u9fff", "zh"), ("\u0900-\u097f", "hi"), ("\u0600-\u06ff", "ar"),
               ("\u0400-\u04ff", "ru"), ("\u0370-\u03ff", "el"), ("\u0590-\u05ff", "he"), ("\u0e00-\u0e7f", "th"))
 
-# ---- voices, kinds of recording, fame and clean lyrics ------------------------------
 _NO_PART = (r"(?!\s+(?:intros?|outros?|breaks?|breakdowns?|sections?|parts?|passages?|interludes?|solos?|bridges?|bits?|openings?|endings?|"
             r"build[\s-]?ups?)\b)")
 _INSTRUMENTAL = re.compile(rf"\b(?:minimal|barely any|hardly any|very few|sparse) (?:lyrics|vocals?|words|singing)\b|\binstrumentals?\b{_NO_PART}(?: (?:only|music|versions?))?|\bwordless\b|\b(?:lyric|vocal|word)s?[\s-](?:less|free)\b", re.I)
@@ -151,20 +143,22 @@ _FEMALE = re.compile(rf"\b(?:female|women|woman|girl|lady|ladies|female[\s-]fron
 _MALE = re.compile(rf"\b(?:male|men|boy|guy)[\s-]+(?:{_SINGERS}|only)\b|\bboybands?\b|\b(?:by|only|just|all) (?:men|guys|males?)\b|\bmen'?s choir\b|"
                    r"\b(?:m[ae]n|guys?|dudes?|boys?) (?:sings?|singing|only|with (?:a |his )?guitar)\b|\b(?:sung|performed) by (?:a |some )?(?:m[ae]n|guys?|males?|boys?)\b|"
                    rf"\b(?:all[\s-])?male[\s-]+(?:\w[\w&-]*\s+){{1,2}}?{_SINGERS}\b", re.I)
-# Men and women on one song, and those who only join in: "rap with a female singer on the hook".
 _HE, _SHE = r"(?:an? )?(?:male|m[ae]n|guys?|boys?)", r"(?:an? )?(?:female|wom[ae]n|girls?|ladies|lady)"
 _AND_OR = r" ?(?:(?:and|&|/|\+) ?|-)?"
 _TOGETHER = (rf"\b(?:(?:{_HE}{_AND_OR}{_SHE}|{_SHE}(?: and | ?[&/+] ?){_HE}) (?:vocal\w*|voices?|sing\w*|duo)|"
              rf"(?:sung|singing) by (?:{_HE} and {_SHE}|{_SHE} and {_HE}))\b")
 _GUEST = re.compile(rf"\b(?:with|and) (?:some )?(?:{_HE}|{_SHE}) (?:back(?:ing|ground|up) (?:vocal\w*|voices?|singers?)|choirs?|"
                     r"(?:vocal\w*|voices?|sing\w*) (?:on|in|for|doing|singing) the (?:hooks?|chorus(?:es)?|back(?:ground)?))\b", re.I)
-_TAKES = {"duet": re.compile(rf"\b(?:duets?|collabs?|collaborations?)\b|{_TOGETHER}", re.I),
+_BOTH = rf"(?:{_HE}{_AND_OR}{_SHE}|{_SHE}{_AND_OR}{_HE})"
+_DUETS = (rf"\b(?:{_BOTH}\s+)?duets?\b(?:\s+(?:with|between|by|of|sung by)\s+(?:both\s+)?{_BOTH}\b)?|"
+          r"\b(?:where|with|by|for)\s+two\s+(?:people|singers?|voices|vocalists)\b(?:\s+sing\w*)?(?:\s+(?:together|to each other))?")
+_TAKES = {"duet": re.compile(rf"{_DUETS}|{_TOGETHER}", re.I),
+          "collab": re.compile(r"\b(?:collabs?|collaborations?)\b", re.I),
           "cover": re.compile(r"\b(?:covers?(?= (?:of|songs?|versions?|playlist|mix|only)\b)|(?<!album )(?<!record )(?<!under )(?<!the )(?<!that )(?<!which )covers|cover (?:songs?|versions?))\b", re.I),
           "live": re.compile(r"(?<!long )(?<!to )(?<!i )(?<!we )\blive(?= (?:only|jazz|rock|blues|bluegrass|metal|punk|country|soul|funk|"
                              r"(?:\w+ )?(?:versions?|recordings?|albums?|performances?|takes?|cuts?|songs?|tracks?|music|sets?|shows?|concerts?))\b)|"
                              r"\b(?:recorded|played|only|all) live\b", re.I),
           "remix": re.compile(r"\bremix(?:es|ed)?\b", re.I)}
-# "Studio versions only" and "the originals" say which recordings to leave out.
 _ORIGINALS = {"live": re.compile(r"\bstudio (?:versions?|recordings?|albums?)\b", re.I), "duet": re.compile(r"\bsolo (?:songs|tracks|music)\b", re.I),
               "cover": re.compile(r"\boriginal (?:versions?|recordings?)\b|\b(?:the|only) originals\b", re.I)}
 _GUESTS = re.compile(r"\bfeatures?\b", re.I)
@@ -179,7 +173,7 @@ _CLEAN = re.compile(
 _CLEANING = re.compile(r"\b(?:to|i|we|you|me|us|they|spring|deep|let'?s|gonna|gotta|help(?:s|ing)?|while)\s+clean\b|"
                        r"\bclean\s+(?:the|my|our|your|his|her|their|this|up|out|house|rooms?|kitchen|apartment|bathroom|car|girl|guitars?|vocals|slate|break|"
                        r"sheets|tones?|and)\b", re.I)
-_HOT = re.compile(r"\b(?:hottest|hot 100|hot(?= (?:new|right now)\b))", re.I)  # not the weather
+_HOT = re.compile(r"\b(?:hottest|hot 100|hot(?= (?:new|right now)\b))", re.I)
 _HITS = re.compile(r"\bon the radio\b|"
                    r"\b(?:number|no\.?|#) ?(?:1|one)s?\b|\bchart[\s-]?topp\w+\b|\bbillboard\b|\bhot 100\b|\bhottest\b|\bhot (?:new|right now)\b|"
                    r"\b(?:popular|big) right now\b|\bmost[\s-](?:streamed|played|popular)\b|\bbest[\s-]known\b|\b(?:biggest|greatest|top|popular|famous|well[\s-]known|mainstream|iconic|number one|#1|radio)\s+(?:\w+\s+){0,2}(?:hits?|songs?|tracks?|bangers?|anthems?)\b|"
@@ -194,10 +188,12 @@ _BALLADS = re.compile(r"\b(?:power |slow |sad |love |soft )?(?:ballads?|slow (?:
 _TOO = re.compile(r"\W*(?:(?:that's|that is|that are|overly|getting|being)\s+)*(?:too|so|that|overly|super|very|really|quite|as)\b", re.I)
 _AGE = re.compile(rf"\W*(?:(?:too|very|that|super|really|any|the|stuff|{MUSIC})\W+)*(old|vintage|modern|recent|new(?!\W+(?:music|to me)\b))"
                   rf"(?:\W+(?:stuff|ones?|please|{MUSIC}))*\W*", re.I)
-_FILLER = frozenset("really human loud big main lead real actual having contain distracting please".split())  # "no lead vocals"
+_FILLER = frozenset("really human loud big main lead real actual having contain distracting please".split())
+_LOUD = re.compile(r"\b(?:loud|heavy|hard|big|busy|aggressive|crazy|pounding|intense|fast)\b", re.I)
+_DRUMS = re.compile(r"\b(?:drums?|drumming|percussion)\b(?!\W*(?:(?:and|&|n)\W+bass|solos?|fills?|machines?|intros?|breaks?)\b)|"
+                    r"^\W*(?:any\W+|the\W+|a\W+)?beats?\W*$", re.I)
 _QUIET = {"drums": "energetic", "percussion": "energetic", "screaming": "aggressive", "guitar solos": "intense", "drops": "energetic"}
 
-# ---- subjects and joined sounds -----------------------------------------------------
 _ABOUT = re.compile(r"(?<!\bhow )(?<!\bwhat )(?<!\bmuch )(?<!\blittle )(?<!\bbook )(?<!\bbooks )(?<!\bpaper )(?<!\bpodcast )(?<!\bdocumentary )(?<!\btalked )(?<!\btold )(?<!\blearned )(?<!\bworried )(?<!\bnervous )(?<!\bexcited )(?<!\bthink )(?<!\bthinking )(?<!\bout and )(?<!\bup and )(?<!\bcrazy )(?<!\bcare )(?<!\bworry )(?<!\bpicky )(?<!\bit's )\babout\s+(?!to\b|"
                     rf"(?:\d+|{'|'.join(COUNTS)}|half|an?|\w+teen)\s+(?:(?:and|a|half|dozen|couple|few|of)\s+)*(?:[\w&'-]+\s+)?(?:songs?|tracks?|tunes?|minutes?|mins?|hours?|years? ago|bpm)\b)"
                     r"([^,.;:!?\n]+?)(?=[,.;:!?\n]|\s+(?:but|for|while|when|with|that|to (?:play|listen|help))\b|$)", re.I)
@@ -208,21 +204,20 @@ _THEN_HITS = re.compile(r"[\s,.;]*\b(?:(?:and|or)\s+)?(?:then|later|after(?:ward
                         r"(?P<years>(?:'?(?:19|20)?\d0'?s|current|recent|modern|today'?s)(?:\s+(?:and|&)\s+(?:19|20)?\d0s)?)\s+(?:hits|bangers|chart\s+hits)\b", re.I)
 _JOIN = frozenset("and with plus meet meets next alongside then half vs , & + /".split())
 _MEASURES = frozenset("""second seconds minute minutes min mins hour hours max maximum min minimum per each
-ones version versions recording recordings performance performances""".split())  # nothing to look for in a song
+ones version versions recording recordings performance performances""".split())
 _KEEP_MOOD = frozenset("""sad emotional romantic chill dark party festival epic relaxing calm peaceful uplifting sexy moody sensual funny
 late night love slow happy summer wedding dance heavy road trip soft dreamy quiet mellow angry upbeat sunny""".split())
 _TRIP = re.compile(r"\b((?:summer|beach|spring|sunny|city|package|on)\s+)holidays?\b|\bholidays?(?=\s+(?:in|to|abroad|romance|read)\b)", re.I)
-# What a request made of nothing but pictures says.
 _PICTURES = {c: words for pictures, words in {
     "😭😢🥲☹😞😔": "sad", "💔": "heartbreak", "❤🥰😍💕💖💘💗😘": "love", "🎉🥳🍾🪩": "party", "🎂": "birthday", "🌧☔": "rainy", "☕": "coffee",
     "🏖🌊🌴": "beach", "☀🌞": "summer", "🎃👻": "halloween", "🎄🎅": "christmas", "💪🏋": "workout", "🏃": "running", "😴💤": "sleep", "💃🕺": "dancing",
     "🚗": "driving", "🌙🌃": "night", "🍷🕯": "romantic", "😂🤣": "funny", "😡🤬": "angry", "🧘": "yoga", "📚": "studying", "❄⛄": "winter",
     "🎮": "gaming", "✈": "travel", "🍂": "autumn", "👰": "wedding", "🧹": "cleaning"}.items() for c in pictures}
-_LIBRARY = re.compile(r"\bmy (?:music |spotify )?library\b", re.I)  # not a place to study
+_LIBRARY = re.compile(r"\bmy (?:music |spotify )?library\b", re.I)
 _NOBODY = re.compile(r"\b(?:nobody|no ?one|few people|hardly anyone) (?:has |have |'?s )?(?:ever )?(?:knows?|heard)\b(?: (?:of|about)\b)?|"
                      r"\bno[\s-]name(?= (?:artists?|bands?|singers?|rappers?)\b)", re.I)
-_UNLESS_MORE = "for the weekend"  # says something only when nothing else does: "calm music for the weekend"
-Found = list[tuple[int, int, Style]]  # position, number of words, meaning
+_UNLESS_MORE = "for the weekend"
+Found = list[tuple[int, int, Style]]
 
 
 def read(prompt: str, mentions: Sequence[Mention] = ()) -> tuple[Facets, set[int], set[int]]:
@@ -233,8 +228,9 @@ def read(prompt: str, mentions: Sequence[Mention] = ()) -> tuple[Facets, set[int
     text = normalize_request(mask(prompt, mentions))
     foreign = language(text)
     text = asides.leave_out(full(translate(text, foreign)))
-    text = re.sub(r"\bnight in (?=[A-Z])", "night, in ", text)  # not a night at home
-    text = _TRIP.sub(lambda m: f"{m[1] or ''}vacation", text)  # nor Christmas
+    past = {k for k, m in enumerate(mentions) if chr((TITLE if m.title else MARK) + k) not in text}
+    text = re.sub(r"\bnight in (?=[A-Z])", "night, in ", text)
+    text = _TRIP.sub(lambda m: f"{m[1] or ''}vacation", text)
     text = originals(text)
     text = _then_hits(text)
     if either := holds(text, (" or",)) and _EITHER.search(text):
@@ -244,20 +240,24 @@ def read(prompt: str, mentions: Sequence[Mention] = ()) -> tuple[Facets, set[int
     wanted, refused, allowed = divide(measure(f, text))
     skipped, spared = ({k for stretch in part for c in stretch if (k := ord(c) - (MARK if ord(c) < TITLE else TITLE)) in range(len(mentions))}
                        for part in (refused, allowed))
+    spared |= past
     for k, m in enumerate(mentions):
         if m.collection and k not in spared:
             (f.avoid_sets if k in skipped else f.like_sets if m.like else f.sets).append(m.collection)
-            if k not in skipped and _HITS.search(prompt[m.start:m.end]):  # "songs everybody knows"
+            if k not in skipped and _HITS.search(prompt[m.start:m.end]):
                 f.popularity = 1
     text, viral = _kinds(f, wanted)
     text = degrees(f, superlatives(text), any(m.like or m.title for m in mentions))
     subject = _subject(f, text)
     words, sounds = split(text), _sounds(text, subject)
+    f.beside = float(_beside(text, mentions))
     words = _asks(f, words, sounds, lo, hi, listed="/" in text)
+    if not f.asks and any(m.collection == "gospel choir" and not _HAVING.search(prompt[:m.start]) for m in mentions):
+        f.asks = [Ask(["gospel"])]
     f.era = f.era or viral
     _languages(f, words, sounds)
     if either:
-        f.languages = [LANGUAGES[(either["one"] or either["two"]).lower()], "xx"]  # xx: songs without words
+        f.languages = [LANGUAGES[(either["one"] or either["two"]).lower()], "xx"]
     elif len(f.languages) < 2 and _SOME_LANGUAGE.search(prompt):
         f.languages = []
     _not_only(f, prompt)
@@ -266,7 +266,7 @@ def read(prompt: str, mentions: Sequence[Mention] = ()) -> tuple[Facets, set[int
     _scenes(f, words, {i for at, n, _ in sounds for i in range(at, at + n)}, subject)
     for stretch in refused:
         _refuse(f, stretch, wanted)
-    if f.vocals == "i":  # instrumentals have no language
+    if f.vocals == "i":
         f.languages, f.asks = [], [ask for ask in f.asks if ask.genres[0] not in _SUNG_STYLES]
     _settle(f)
     f.words = [w for w in f.words if not filler(w, foreign)]
@@ -275,7 +275,8 @@ def read(prompt: str, mentions: Sequence[Mention] = ()) -> tuple[Facets, set[int
     return f, skipped, spared
 
 
-_LOVED = re.compile(r"(?!that|which|who|it).*(?:love|like|enjoy)[ds]?$", re.I)  # but "no songs that I love" is one wish
+_HAVING = re.compile(r"\b(?:with|featuring|has|have|having)\s+(?:(?:an?|the|some|big|huge|full)\s+)*$", re.I)
+_LOVED = re.compile(r"(?!that|which|who|it).*(?:love|like|enjoy)[ds]?$", re.I)
 
 
 def _said(m: re.Match) -> str:
@@ -284,7 +285,7 @@ def _said(m: re.Match) -> str:
     if any(i + hit[0] > own for i in range(own) if (hit := phrases().at(words, i))):
         return m[0]
     if m[0][-4:].lower() in ("need", "want") or _LOVED.match(m[0]) and refuses(m.string[:m.start()]):
-        return ", "  # "sick of winter I need the beach", "no Coldplay, I like Radiohead"
+        return ", "
     return " "
 
 
@@ -307,8 +308,9 @@ def _not_only(f: Facets, prompt: str) -> None:
 
 def _kinds(f: Facets, text: str) -> tuple[str, Span | None]:
     """Voices, kinds of recording, fame and clean lyrics. Returns the text without them, and a trend's years."""
-    if _TAKES["duet"].search(text):  # a man and a woman aren't a female singer
-        f.take, text = "duet", _TAKES["duet"].sub(blank, text)
+    for take in ("duet", "collab"):
+        if not f.take and _TAKES[take].search(text):
+            f.take, text = take, _TAKES[take].sub(lambda m: "songs".ljust(len(m[0]))[:len(m[0])], text)
     text = _GUEST.sub(blank, text)
     if _INSTRUMENTAL.search(text):
         f.vocals, text = "i", _INSTRUMENTAL.sub(blank, text)
@@ -330,28 +332,28 @@ def _kinds(f: Facets, text: str) -> tuple[str, Span | None]:
         f.popularity, text = -1, _DEEP.sub(blank, text)
     elif _HITS.search(text) or _VIRAL.search(text):
         f.popularity, text = 1, _HOT.sub(blank, text)
-        if _VIRAL.search(text):  # songs of any age go viral, but most are recent
+        if _VIRAL.search(text):
             return _VIRAL.sub(blank, text), (2016, ever()[1])
     return text, None
 
 
 
-# ---- sounds -----------------------------------------------------------------------
 def _sounds(text: str, subject: Set[int] = frozenset()) -> Found:
     """Every sound named. "House party" and "blue skies" are listed situations, not house and blues."""
     words, cuts, text = split(text), slashes(text), apart(text)
-    if TWO_DECADES.search(text):  # "80s and 90s r&b" isn't only about the 90s sound
+    if TWO_DECADES.search(text):
         text = DECADES.sub(blank, text)
     if holds(text, _MISTAKEN):
         text = _NOT_GENRE.sub(blank, text)
     words = [GAP if i in subject else w for i, w in enumerate(gapped(words, text))]
     said = " ".join(words)
     listed = [(at, n) for at, n, _ in phrases().find(said)[0] if n > 1]
-    danced = {i for at, n in listed for i in range(at + 1, at + n) if words[i].startswith("danc")}  # "first dance songs"
+    danced = {i for at, n in listed for i in range(at + 1, at + n) if words[i].startswith("danc")}
     listed = {i for at, n in listed for i in range(at, at + n)}
     found = [hit for hit in _either(words, cuts, styles().find(said)[0])
              if hit[0] not in danced and (hit[1] > 1 or hit[0] not in listed)]
-    return shared(words, found)
+    sung = [hit for hit in found if not any(w.startswith("lullab") for w in words[hit[0]:sum(hit[:2])])]
+    return shared(words, sung or found)
 
 
 def _either(words: list[str], cuts: list[int], found: Found) -> Found:
@@ -379,7 +381,7 @@ def _distinct(found: Found) -> Found:
 def _asks(f: Facets, words: list[str], sounds: Found, lo: int, hi: int, listed: bool = False) -> list[str]:
     """Split the request into the sounds it names, each with its years. Returns the words without years."""
     text = " ".join(words)
-    described = set()  # "with piano" describes a sound, unless nothing else does
+    described = set()
     for m in _WITH_SOUND.finditer(text):
         start = len(split(text[:m.start()]))
         described |= set(range(start, start + len(split(m[0]))))
@@ -400,7 +402,6 @@ def _asks(f: Facets, words: list[str], sounds: Found, lo: int, hi: int, listed: 
         if eras := [era for _, era, *_ in parts if era]:
             break
     apart = len(set(eras)) > 1 or (len(eras) == 1 and not _shared(parts))
-    # "90s and 2000s r&b" is one range. "70s disco and modern house" is two.
     apart = apart and all(here or name for here, era, name, _ in parts if era) and any(here for here, era, *_ in parts if era)
     for here, era, *_ in parts:
         for _, style in here:
@@ -409,16 +410,53 @@ def _asks(f: Facets, words: list[str], sounds: Found, lo: int, hi: int, listed: 
                 f.asks.append(ask)
     if len(f.asks) == 2:
         f.asks = blend(f.asks, words, [(at, n) for at, n, _ in chosen], listed, apart)
-    beside = [style.labels for at, _, style in sounds if at in described and not PLAYED.intersection(style.labels)]
+    beside = [[g for g in style.labels if g not in PLAYED] for at, _, style in sounds if at in described]
+    beside = [labels for labels in beside if labels]
     if len(f.asks) == len(beside) == 1 and not set(beside[0]) & set(f.asks[0].genres):
-        f.asks[0].also = list(beside[0])  # "hip hop with rock guitars"
+        f.asks = [tinged(f.asks[0], Ask(beside[0]), words)]
     if eras and not apart:
         lo, hi = _within((min(a for a, _ in eras), max(b for _, b in eras)), lo, hi)
     elif recent and not eras and not any(ask.style and schools()[ask.style].years for ask in f.asks):
         lo, hi = _within(recent, lo, hi)
+    if recent and recent != ever() and (sound := flavor(text)):
+        if not f.asks:
+            f.asks.append(Ask(list(sound)))
+        elif f.asks[0].genres[0] == "pop" and not f.asks[0].also:
+            f.asks[0].also = [sound[0]]
     if (lo, hi) != ever():
         f.era = lo, hi
     return rest
+
+
+_JOINED = r"(?:(?:and|&|\+|plus|x|meets|alongside|as well as|but also)(?: also)?(?: with)?|(?P<with>with))"
+_FEW = r"(?:(?:some|a few|a bit of|a little|lots of|songs (?:by|from)|(?P<other>other|more|similar)) )*"
+_TUNES = rf"(?:{MUSIC}|soundtracks?|stuff|jams|covers?)"
+_UNTOLD = frozenset("a an the my your his her their our its best top favorite favourite greatest biggest good great nice all any new newer latest own old "
+                   "older early late popular famous".split())
+_TINGED = re.compile(r"\b(?:an?|vibes?|feel(?:ing)?|edge|influences?|twist|touch|elements|undertones|flavou?r|production|energy|style)\b")
+
+
+def _beside(text: str, mentions: Sequence[Mention]) -> bool:
+    """Whether a sound is asked for next to an artist, not from them: "some Drake and 90s r&b", "jazz and Frank Sinatra"."""
+    artists = "".join(chr(MARK + k) for k, m in enumerate(mentions) if m.artist is not None and not (m.title or m.like or m.collection))
+    works = "".join(chr((TITLE if m.title else MARK) + k) for k, m in enumerate(mentions) if m.collection)
+    if not artists:
+        return False
+    text, rest = " ".join(text.lower().split()), rf"(?P<rest>[^,.;:!?()→{NAME[1]}-\uebff]{{1,60}}"
+    after = re.finditer(rf"[{artists}](?: {_TUNES})?,? {_JOINED} {_FEW}{rest})(?![{artists}])", text)
+    before = re.finditer(rf"{rest}?),? {_JOINED} {_FEW}[{artists}]", text)
+    return any(_describes(m["rest"], works, bool(m["with"]), bool(m["other"])) for found in (after, before) for m in found)
+
+
+def _describes(text: str, works: str, played: bool, other: bool) -> bool:
+    """Whether words say what songs to play, like "sad piano ballads", and not just "his best songs"."""
+    text = re.split(r"\b(?:for|to|while|when|that|which|who|because|at|by|like)\b", text)[0].strip()
+    if not text or played and _TINGED.search(text):
+        return False
+    if any(c in works for c in text) or DECADES.search(text) or _sounds(text):
+        return True
+    said = re.match(rf"(?P<how>.*?)\b{_TUNES}\b", text)
+    return said is not None and not played and (other or not _UNTOLD.issuperset(split(said["how"])))
 
 
 _OLDER = re.compile(r"\b(?:classic|old school|traditional|vintage|(?:19)?[2-9]0s)\b")
@@ -433,7 +471,7 @@ def _shared(parts: list) -> bool:
         return True
     others = [style for i, (sounds, *_) in enumerate(parts) if i != k for _, style in sounds]
     if era[0] >= 2000 and any(_OLDER.search(f"{style.school} {style.labels[0]}") for style in others):
-        return False  # "modern and classic country"
+        return False
     return k == named[0] and gaps[0] <= here[0][0] or k == named[-1] and gaps[0] > here[-1][0]
 
 
@@ -452,20 +490,26 @@ def _languages(f: Facets, words: list[str], sounds: Found) -> None:
         at = len(split(text[:m.start()]))
         if at not in inside and wordless.isdisjoint(range(at, at + len(split(m[0])))):
             said += [x.lower() for x in _ANY_LANGUAGE.findall(m[0])]
-    said += [words[at - 1] for at, *_ in sounds if at and at not in wordless and at - 1 not in inside and words[at - 1] in LANGUAGES]  # "Spanish punk"
+    said += [words[at - 1] for at, *_ in sounds if at and at not in wordless and at - 1 not in inside and words[at - 1] in LANGUAGES]
     f.languages = list(dict.fromkeys(LANGUAGES[x] for x in said))
     f.avoid_languages = [LANGUAGES[x.lower()] for x in _NOT_LANGUAGE.findall(text)]
     f.languages = [x for x in f.languages if x not in f.avoid_languages]
     if not f.languages and not f.avoid_languages and len(f.asks) == 1:
-        f.languages = [_STYLE_LANGUAGE[g] for g in f.asks[0].genres[:1] if g in _STYLE_LANGUAGE]
+        ask = f.asks[0]
+        f.languages = [_STYLE_LANGUAGE[g] for g in ask.genres[:1] if g in _STYLE_LANGUAGE]
+        if ask.also == ["latin"] and "latin" not in {a for g in ask.genres for a in (g, *vocab.ancestors(g))}:
+            f.languages = ["en"]
 
 
-# ---- moods, settings and subjects ---------------------------------------------------
 def _scenes(f: Facets, words: list[str], sounds: Set[int], subject: Set[int]) -> None:
     """Moods and situations. Descriptions ("sad", "upbeat") decide the energy before settings do."""
     genres = {a for ask in f.asks for g in ask.genres for a in (g, *vocab.ancestors(g))}
     text = [GAP if i in sounds and w not in _KEEP_MOOD else w for i, w in enumerate(words)]
     found, rest = phrases().find(" ".join(text))
+    if subject:
+        first = min(subject)
+        named = [(first + at, first + at + n) for at, n, _ in subject_names().find(" ".join(words[first:max(subject) + 1]))[0]]
+        found = [hit for hit in found if not any(a <= hit[0] and hit[0] + hit[1] <= b and hit[1] < b - a for a, b in named)]
     if len(found) > 1 or genres:
         found = [hit for hit in found if hit[2] is not phrases().names[_UNLESS_MORE]]
     direct, setting, told = [], [], []
@@ -513,9 +557,8 @@ def _subject(f: Facets, text: str) -> Set[int]:
     m = _ABOUT.search(text) if holds(text, ("about",)) else None
     if not m:
         return frozenset()
-    end = max(m.end(1), subject_end(text, m.start(1)))  # a listed subject may go on: "friends with benefits"
-    # "Love, loss and hope" is a list of subjects. "Summer, upbeat and fun" isn't.
-    while (n := _LISTED.match(text, end)) and n[1] in topic_names():
+    end = max(m.end(1), subject_end(text, m.start(1)))
+    while (n := _LISTED.match(text, end)) and n[1] in subject_names():
         end = n.end()
     said = text[m.start(1):end]
     f.topics, f.about = _subjects(said)
@@ -529,56 +572,59 @@ def _subjects(text: str) -> tuple[dict[str, float], list[str]]:
 
     War belongs to the broad protest topic, but songs about war itself come first.
     """
-    found, words = topic_names().find(text)
+    found, words = subject_names().find(text)
     asked, known = split(text), {}
     for at, n, topic in found:
-        broad = topics()[topic].broad and " ".join(asked[at:at + n]) not in (topic, f"the {topic}")
-        known[topic] = max(known.get(topic, 0), 0.8 if broad else 1.0)
-        if broad:
-            words[at:at + n] = asked[at:at + n]
+        said, own = asked[at:at + n], split(topic.removeprefix("the "))
+        itself = len(said) == len(own) and all(roots(a) & roots(b) for a, b in zip(said, own, strict=True))
+        side = topics()[topic].broad and not itself and not STOP.issuperset(said)
+        if side:
+            words[at:at + n] = said
+        known[topic] = max(known.get(topic, 0), 0.8 if side else 1.0)
     return known, [w for w in words if w.isalnum() and w not in STOP][:4]
 
 
 def _topic_songs(f: Facets, left: list[str], words: list[str]) -> None:
     """"War songs", "queer pop" and "songs with a money theme" ask for a subject as "songs about war" does."""
     for at, n, topic in topic_names().find(" ".join(left))[0]:
-        if topic == "music" or left[at] in COUNTS or STOP.issuperset(left[at:at + n]) or not _SONGS.intersection(words[at + n:at + n + 1]):
+        if topics()[topic].subjects.get("music", 0) > .6 or left[at] in COUNTS or STOP.issuperset(left[at:at + n]) or not _SONGS.intersection(words[at + n:at + n + 1]):
             continue
         f.topics, f.about = _subjects(" ".join(left[at:at + n]))
         left[at:at + n] = [GAP] * n
         return
 
 
-# ---- refusals ----------------------------------------------------------------------
 def _refuse(f: Facets, text: str, wanted: str) -> None:
     """Note what a stretch of text leaves out. A voice or a kind of recording leaves its opposite."""
-    degree = _TOO.match(text)  # "80s, but not too 80s" still wants the 80s
+    degree = _TOO.match(text)
     said = {root for word in split(wanted) for root in roots(word)}
-    asked = {cue for cue, weight in f.cues.items() if weight >= .9}  # and "sad but not depressing" sad songs
+    asked = {cue for cue, weight in f.cues.items() if weight >= .9}
     sounds_asked = {g for ask in f.asks for g in ask.genres[:1]}
     if m := re.search(r"\babout\s+(.+)", text, re.I):
-        found, rest = topic_names().find(m[1])
+        found, rest = subject_names().find(m[1])
         f.avoid_topics += [topic for *_, topic in found]
         f.avoid_about += [w for w in rest if w.isalnum() and w not in STOP][:4]
         return
-    text = re.sub(r"^\s*the\s+", " ", text, flags=re.I)  # "drop the country" isn't a place
+    text = re.sub(r"^\s*the\s+", " ", text, flags=re.I)
     text = _ALTERED.sub(blank, re.sub(rf"\bclean(?=\s+(?:versions?|edits?|lyrics|{MUSIC}))", blank, text, flags=re.I))
     if _SWEARING.search(text):
         f.clean, text = True, _SWEARING.sub(blank, text)
     for pattern, voice in ((_FEMALE, "m"), (_MALE, "f"), (_INSTRUMENTAL, "v"), (_SUNG, "i")):
         if voice == "i" and re.search(r"\brap(?:s|ping)?\b", wanted, re.I):
-            break  # "less singing, more rapping"
+            break
         people = "wom[ae]n|girls|ladies|females?" if voice == "m" else "m[ae]n|guys|boys|dudes|males?"
         if pattern.search(text) or voice in "mf" and re.fullmatch(rf"\W*(?:(?:more|any|the)\s+)*(?:{people})\W*", text, re.I):
             text = pattern.sub(blank, text)
-            # "No sad lyrics", "no harsh vocals" and "no swear words" still want singing.
             if voice != "i" or not f.clean and all(w in STOP or w in SKIP or w in _FILLER or not w.isalnum() for w in split(text)):
                 f.vocals = voice
             break
-    for take, pattern in (*_TAKES.items(), ("live", re.compile(r"\blive\b", re.I)), ("acoustic", _ACOUSTIC), ("duet", _GUESTS)):
+    for take, pattern in (*_TAKES.items(), ("live", re.compile(r"\blive\b", re.I)), ("acoustic", _ACOUSTIC), ("collab", _GUESTS)):
         if pattern.search(text):
             f.avoid_takes.append(take)
             text = pattern.sub(blank, text)
+    if _DRUMS.search(text) and not _LOUD.search(text):
+        f.avoid_takes.append("drums")
+        text = _DRUMS.sub(blank, text)
     if _DEEP.search(text) or _FAMOUS.search(text):
         f.popularity = 1 if _DEEP.search(text) else -1
         text = _FAMOUS.sub(blank, _DEEP.sub(blank, text))
@@ -587,16 +633,16 @@ def _refuse(f: Facets, text: str, wanted: str) -> None:
         text = _BALLADS.sub(blank, text)
     spans, sounds, text = named(text)
     if not spans and not sounds and not _sounds(text):
-        span, text = period(text, ())  # "no old songs"
+        span, text = period(text, ())
         if (age := _AGE.fullmatch(text)) and not re.search(NAME, text):
             span, text = (1900, 1999) if age[1].lower() in ("old", "vintage") else (ever()[1] - 6, ever()[1]), ""
         spans = [span] if span else []
     if spans:
-        text = re.sub(r"\bc[oa]me out\b", blank, text)  # "didn't come out in the 80s"
+        text = re.sub(r"\bc[oa]me out\b", blank, text)
     f.avoid_eras += [x for x in spans or sounds if not (degree and x == f.era)]
     words = split(text)
     for at, n, style in _sounds(text):
-        if not spans and not sounds and not (degree and style.labels[0] in sounds_asked):  # "no 80s pop" is about the decade
+        if not spans and not sounds and not (degree and style.labels[0] in sounds_asked):
             _refuse_style(f, " ".join(words[at:at + n]), style)
         words[at:at + n] = [GAP] * n if not LANGUAGES.keys() & set(words[at:at + n]) or n > 1 else words[at:at + n]
     f.avoid_languages += [LANGUAGES[w] for w in words if w in LANGUAGES]
@@ -615,15 +661,22 @@ def _refuse_style(f: Facets, name: str, style: Style) -> None:
         f.avoid_styles.append(style.school)
         return
     f.avoid_genres.append(first)
-    if name not in vocab.GENRES:  # "no dance music" covers several genres of one family
+    if name not in vocab.GENRES:
         family = vocab.ancestors(first)
         f.avoid_genres += [x for x in others if family & vocab.ancestors(x) and x not in family and first not in vocab.ancestors(x)]
+
+
+_LIVELY = frozenset(("energetic", "hype", "party", "danceable", "aggressive"))
+_AWAKE = "staying awake at night"
+_STILL = frozenset(("mellow", "calm", "soft", "sleep", "atmospheric"))
 
 
 def _settle(f: Facets) -> None:
     """Drop what is refused from what is asked for: "pop but no dance pop", "Korean music but no K-pop"."""
     for name in ("avoid_genres", "avoid_cues", "avoid_topics", "avoid_about", "avoid_languages", "avoid_eras", "avoid_takes", "avoid_styles"):
         setattr(f, name, list(dict.fromkeys(getattr(f, name))))
+    if f.era and any(a <= f.era[0] and f.era[1] <= b for a, b in f.avoid_eras):
+        f.era = None
     for ask in list(f.asks):
         kept = [g for g in ask.genres if g not in f.avoid_genres]
         ask.also = [g for g in ask.also if g not in f.avoid_genres]
@@ -631,12 +684,17 @@ def _settle(f: Facets) -> None:
             ask.genres = kept
         elif f.languages:
             f.asks.remove(ask)
-        else:  # "rap, but not the usual rap"
+        else:
             f.avoid_genres = [g for g in f.avoid_genres if g not in ask.genres]
     if "christmas" in f.topics and "holiday" not in f.avoid_cues:
         f.asks = festive(f.asks)
     f.genres = list(dict.fromkeys(g for ask in f.asks for g in ask.genres))
     f.cues = {k: w for k, w in f.cues.items() if k not in f.avoid_cues}
+    for told, other in (_LIVELY, _STILL), (_STILL, _LIVELY):
+        if any(f.cues.get(k, 0) >= 0.9 for k in told) and not any(f.cues.get(k, 0) >= 0.9 for k in other):
+            f.cues = {k: w for k, w in f.cues.items() if k not in other}
     f.moments = {k: w for k, w in f.moments.items() if moments()[k][0] not in f.avoid_cues}
+    if _AWAKE in f.moments:
+        f.moments = {_AWAKE: 1.0}
     f.topics = {k: w for k, w in f.topics.items() if k not in f.avoid_topics}
     f.languages = [x for x in f.languages if x not in f.avoid_languages]

@@ -48,7 +48,6 @@ export function SpotifyControls({ tracks, title, description, playlistId, ensure
   const draft = { id: playlistId, tracks: songs, name: title.trim() || "Remi", description: description.slice(0, 300) };
   const conflict = review?.draft === JSON.stringify(draft) ? review : null;
 
-  // What Remi already knows about these songs, answered locally without asking Spotify.
   const listed = JSON.stringify(songs);
   const [plan, setPlan] = useState<{ songs: number; searches: number } | null>(null);
   useEffect(() => {
@@ -57,7 +56,7 @@ export function SpotifyControls({ tracks, title, description, playlistId, ensure
     const timer = window.setTimeout(() => {
       api.post<{ songs: number; searches: number }>("/api/spotify-plan", { tracks: JSON.parse(listed) })
         .then(result => { if (live) setPlan(result); })
-        .catch(() => { if (live) setPlan(null); }); // Only a hint. Saving reports real problems.
+        .catch(() => { if (live) setPlan(null); });
     }, 300);
     return () => { live = false; window.clearTimeout(timer); };
   }, [listed, busy]);
@@ -76,7 +75,6 @@ export function SpotifyControls({ tracks, title, description, playlistId, ensure
         result = await runJob<{ played: number; missing: string[] }>("/api/play", { tracks: songs }, update);
         if (result.played) onPlayback();
       } else {
-        // For You is ephemeral until the listener explicitly saves or exports it.
         const id = playlistId || await ensureLocal();
         if (!id) return;
         const response = await runJob<SaveResult | Conflict>(
@@ -98,7 +96,6 @@ export function SpotifyControls({ tracks, title, description, playlistId, ensure
       setNotice(`${verb} ${count} ${count === 1 ? "song" : "songs"} on Spotify.${missing}`);
     } catch (e) {
       setError((e as Error).message);
-      // A failed polling request doesn't mean playlist creation failed.
       if (action === "save" && playlistId) {
         setLink(null);
         setAttempt(n => n + 1);

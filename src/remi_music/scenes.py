@@ -22,7 +22,7 @@ production synth synths key keys keyboard keyboards strings horn horns brass mel
 hook hooks chorus choruses drop drops loop loops sample samples reverb autotune organ piano harmony
 harmonies saxophone sax trumpet trombone flute clarinet harmonica violin fiddle cello banjo lyric
 lyrics""".split())
-_OF_A_SOUND = frozenset("clean driving walking strong dirty".split())  # before one: "a walking bass line"
+_OF_A_SOUND = frozenset("clean driving walking strong dirty".split())
 _ALONE = frozenset("""trip trips travel traveling travelling traveler dinner date dates night nights drive
 drives driving road walk walks hike hikes hiking evening weekend camping vacation flight living life journey
 adventure morning time day lunch brunch movie cooking dance dancing party tonight again now
@@ -34,8 +34,7 @@ _FLOOR = frozenset("""club clubs rave raves party afterparty banger bangers danc
 peak""".split())
 _HOURS = frozenset("1am 2am 3am 4am 5am".split())
 _EARLY = frozenset("6am 7am 8am".split())
-_IDLE = vocab.DESCRIPTIVE | {"sleep", "night", "late night"}  # moods and hours, next to which nothing goes on
-# Say little about what is going on where something else does.
+_IDLE = vocab.DESCRIPTIVE | {"sleep", "night", "late night"}
 _VAGUE = frozenset("""walk walking empty getting ready stand standing sit sitting wait waiting go going
 boring""".split())
 _WHEN = frozenset("""night nights evening morning afternoon day weekend monday tuesday wednesday thursday
@@ -44,10 +43,12 @@ am pm dark dusk dawn midnight after before late early spring summer autumn fall 
 sunny sun rain raining rainy snow snowy snowing cloudy""".split()) | _HOURS
 _OCCASION = frozenset("""birthday bday anniversary wedding graduation funeral prom date party shift
 christmas""".split())
+_FESTIVE = frozenset(("party", "celebration"))
+_QUIET = frozenset(("calm", "afternoon"))
 _BREAKS = frozenset(". , ; ! ? so because but".split())
 _WISH = frozenset("""need needs want wants give play make find put please something anything song songs
 music mix playlist tunes tracks hear suggest recommend soundtrack
-ballads hits""".split()) | {GAP}  # sounds are gaps here
+ballads hits""".split()) | {GAP}
 _ME = frozenset("i im ive we us me".split())
 _TELLS = _ME | frozenset("was were he hes she shes they theyre theres my our his her".split())
 _AND = frozenset(("and", "&", ",", "or", "+", "/", "then", "plus"))
@@ -55,14 +56,20 @@ _AND = frozenset(("and", "&", ",", "or", "+", "/", "then", "plus"))
 
 @dataclass
 class Scene:
-    at: int  # position of the first word
-    n: int  # and how many there are
+    """A listed phrase at some position in a request, how many words it has, and what it counts for here.
+
+    `mood` is the weight of its moods, and `moment` that of what is going on. `dropped` are the moods that the
+    request says otherwise. `told` marks what is going on next to a mood that is wished for.
+    """
+
+    at: int
+    n: int
     phrase: Phrase
-    mood: float = 1.0  # how much its moods count
-    moment: float = 1.0  # and what is going on
-    dropped: tuple[str, ...] = ()  # moods of the phrase that the request says otherwise
+    mood: float = 1.0
+    moment: float = 1.0
+    dropped: tuple[str, ...] = ()
     sets_energy: bool = True
-    told: bool = False  # part of what is going on, next to a mood that is wished for
+    told: bool = False
 
 
 def scenes(words: Sequence[str], found: list[tuple[int, int, Phrase]], genres: Set[str],
@@ -73,18 +80,23 @@ def scenes(words: Sequence[str], found: list[tuple[int, int, Phrase]], genres: S
     out = []
     for at, n, phrase in found:
         if n == 1 and _describes_a_sound(words, at) or at in subject and moods().isdisjoint(words[at:at + n]):
-            continue  # "songs about driving" may be for anything
+            continue
         if "metal" in genres and phrase.cues[0] in ("mellow", "calm") and words[at].startswith("slow"):
-            continue  # slow metal is heavy, not gentle
+            continue
+        late = n == 1 and words[at] in _HOURS and club
         if n == 1 and words[at] in _HOURS and (club or busy and words[at] != "5am"):
-            # nobody lies awake: "techno for 2am", "4am workout"
             phrase = phrases().names["late night"]
         elif n == 1 and words[at] == "warehouse" and _CLUB & genres:
             phrase = phrases().names["rave"]
-        early = n == 1 and words[at] in _EARLY and busy  # "on a treadmill at 6am" isn't a slow start
-        out.append(Scene(at, n, phrase, moment=at not in subject, sets_energy=not early))
+        early = n == 1 and words[at] in _EARLY and busy
+        out.append(Scene(at, n, phrase, 0.4 if late else 1.0, moment=at not in subject,
+                         sets_energy=not early and not late))
     _tell(words, out, bool(genres))
     _yield_to_moods(words, out)
+    if any(s.phrase.cues[0] in _FESTIVE for s in out):
+        for s in out:
+            if s.phrase.cues[0] in _QUIET and moods().isdisjoint(words[s.at:s.at + s.n]):
+                s.sets_energy, s.mood = False, 0.5 * s.mood
     _rank(words, [s for s in out if s.moment and s.phrase.moments], out)
     return out
 
@@ -103,8 +115,6 @@ def _tell(words: Sequence[str], found: list[Scene], sound: bool) -> None:
             stories += [(s, not _ME.isdisjoint(part)) for s in felt]
         at = i + 1
     for s, mine in stories:
-        # What I feel counts unless I ask for the opposite. What others feel only does if nothing
-        # else is asked for, or if it's a loss: "my dog died, I want country".
         against = any(vocab.opposite(s.phrase.cues[0], x) for x in wished)
         if against if mine else wished or sound and s.n == 1:
             s.told, s.mood = True, 0.5 * s.mood
@@ -119,8 +129,8 @@ def _describes_a_sound(words: Sequence[str], at: int) -> bool:
     if word in ("run", "runs"):
         return before in _SOUND
     if word == "heavy":
-        return before in _SOUND or before == GAP or after == "on"  # styles are gaps here: "synth heavy pop"
-    if word in ("solo", "solos"):  # "George Michael solo songs", "solo artists of the 80s"
+        return before in _SOUND or before == GAP or after == "on"
+    if word in ("solo", "solos"):
         alone = after in _ALONE or then in _ALONE and after not in _SOUND and after not in STOP
         return not alone and before not in _DOING
     return word == "bar" and before in ("8", "12", "16", "eight", "twelve", "sixteen")
@@ -136,7 +146,10 @@ def _yield_to_moods(words: Sequence[str], found: list[Scene]) -> None:
         if s.told:
             continue
         if s.n == 1 and lead in vocab.DESCRIPTIVE and (words[s.at] in moods() or not s.phrase.moments):
-            continue  # another mood: "heavy and dreamy"
+            continue
+        if s.n > 1 and words[s.at + s.n - 1] in _WISH and (
+                not moods().isdisjoint(words[s.at:s.at + s.n]) or s.phrase.moments[:1] == ("feeling happy",)):
+            continue
         s.dropped = tuple(c for c in s.phrase.cues if any(vocab.opposite(c, mood) for mood in said))
         s.sets_energy &= lead not in vocab.DESCRIPTIVE
         if lead in s.dropped:
@@ -170,9 +183,9 @@ def _telling(words: Sequence[str], s: Scene) -> float:
     weight = 0.3 if _VAGUE.issuperset(content) else 0.5 if light else 1.0
     if _OCCASION.intersection(content):
         weight *= 1.6
-    elif content[0].endswith("ing"):  # "hiking to a waterfall"
+    elif content[0].endswith("ing"):
         weight *= 1.25
-    elif s.n == 1 and s.phrase.cues[0] in vocab.DESCRIPTIVE:  # "a first date, kinda nervous"
+    elif s.n == 1 and s.phrase.cues[0] in vocab.DESCRIPTIVE:
         weight *= 0.7
     rare = sorted((_rarity(w) for w in content), reverse=True)
     return s.moment * weight * (rare[0] + 0.3 * sum(rare[1:]))

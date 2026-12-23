@@ -14,14 +14,12 @@ def refused(facets):
 
 
 @pytest.mark.parametrize(("prompt", "asked", "left_out"), [
-    # Other ways to refuse.
     ("country that doesn't sound like pop", {"country"}, {"pop"}),
     ("dont wanna hear country", set(), {"country"}), ("enough country already", set(), {"country"}),
     ("country is banned", set(), {"country"}), ("country? no thanks", set(), {"country"}),
     ("country-free road trip playlist", {"road trip"}, {"country"}),
     ("stop with the country", set(), {"country"}), ("screw country", set(), {"country"}),
     ("cut the sad songs", set(), {"sad"}), ("so done with sad songs", set(), {"sad"}),
-    # Only the adjective is refused, or only the degree.
     ("fun but not cheesy wedding songs", {"wedding"}, set()),
     ("not aggressive workout music", {"workout"}, {"aggressive"}),
     ("no sad love songs", {"love"}, {"sad"}), ("less sad love songs", {"love"}, {"sad"}),
@@ -30,12 +28,10 @@ def refused(facets):
     ("sad but not too sad", {"sad"}, set()), ("romantic but not too romantic", {"romantic"}, set()),
     ("calm but not sad", {"calm"}, {"sad"}), ("emotional but not sad", {"bittersweet"}, {"sad"}),
     ("metal but not too metal", {"metal"}, set()), ("hold the country, sad songs", {"sad"}, {"country"}),
-    # What is only allowed is neither played nor left out.
     ("jazz, country is ok too", {"jazz"}, set()), ("it doesn't have to be sad, jazz", {"jazz"}, set()),
     ("no rap except drake", set(), {"hip-hop"}), ("jazz is fine", {"jazz"}, set()),
     ("jazz, no country. actually country is fine", {"jazz"}, set()),
     ("enough music for a party", {"party"}, set()),
-    # Complaints about life refuse nothing, and trouble is answered with calm.
     ("I hate my life need sad songs", {"sad"}, set()), ("never want to leave the beach", {"beach"}, set()),
     ("no clue what to play at my wedding", {"wedding"}, set()),
     ("no days off gym playlist", {"workout"}, set()),
@@ -65,7 +61,8 @@ def test_a_refusal_ends_where_the_wish_starts(prompt, asked, left_out):
     ("the new sza album is out", ["SZA"], []), ("drake is cool but i want more sza", ["Drake", "SZA"], []),
     ("never listened to the beatles, where do i start", ["The Beatles"], []),
     ("enough of drake", [], ["Drake"]), ("hip hop, ditch drake", [], ["Drake"]),
-    ("done with drake", [], ["Drake"]),
+    ("done with drake", [], ["Drake"]), ("no ballads by queen", ["Queen"], []),
+    ("no songs by queen", [], ["Queen"]), ("rock, no hits by queen", [], ["Queen"]),
 ])
 def test_artists_refused_or_only_allowed(prompt, played, excluded):
     intent = read(prompt)
@@ -88,7 +85,7 @@ def test_only_refusing_all_voices_asks_for_instrumentals(prompt, vocals, clean):
 @pytest.mark.parametrize(("prompt", "take", "left_out"), [
     ("I hate live recordings", None, ["live"]), ("I can't stand duets", None, ["duet"]),
     ("studio versions only, 70s rock", None, ["live"]), ("the originals only, 80s pop", None, ["cover"]),
-    ("rap with no features", None, ["duet"]), ("live versions are ok, 70s rock", None, []),
+    ("rap with no features", None, ["collab"]), ("live versions are ok, 70s rock", None, []),
     ("covers are fine, 90s rock", None, []), ("no sped up versions", None, []), ("live jazz", "live", []),
     ("long live rock", None, []),
 ])
@@ -99,26 +96,21 @@ def test_recordings_to_leave_out(prompt, take, left_out):
 
 
 @pytest.mark.parametrize(("prompt", "asked"), [
-    # Wanting more of something.
     ("can't get enough jazz", {"jazz"}), ("never get enough of jazz", {"jazz"}),
     ("not enough jazz in my life", {"jazz"}),
     ("fast enough for running rock", {"rock"}), ("i dont hate country", {"country"}),
-    # Verbs that refuse only when they start a wish and the music follows them.
     ("drop some jazz", {"jazz"}), ("drop the beat edm", {"edm"}), ("drop a playlist of sad songs", {"sad"}),
     ("lose myself in techno", {"techno"}), ("lose some weight workout music", {"workout"}),
     ("cut the cake wedding songs", {"wedding"}), ("cut loose country songs", {"country"}),
     ("hold it down for hip hop", {"hip-hop"}), ("hold my beer country", {"country"}),
     ("im over the moon happy songs", {"happy"}), ("done with work jazz", {"jazz"}),
-    # Sayings.
     ("nothing beats jazz", {"jazz"}), ("nothing wrong with sad songs", {"sad"}),
     ("not opposed to country", {"country"}),
     ("without question the best rock songs", {"rock"}), ("no pressure chill jazz", {"chill", "jazz"}),
     ("no wifi road trip", {"road trip"}), ("no boys allowed girls night", {"girls night"}),
     ("no strings attached pop", {"pop"}),
-    # Trouble the music shouldn't add to.
     ("songs that won't wake the baby", {"calm"}), ("songs that don't stress me out", {"calm"}),
     ("jazz that doesn't sound boring", {"jazz"}), ("songs that won't bore me on a road trip", {"road trip"}),
-    # What the listener would rather not do.
     ("dont feel like working out need motivation", {"workout"}), ("dont feel like cooking, jazz", {"jazz"}),
     ("dont want to go to the gym but i have to", {"workout"}),
 ])
@@ -176,3 +168,25 @@ def test_what_somebody_hated(prompt, refused):
 def test_the_setting_is_still_wanted(prompt):
     f = read(prompt).facets
     assert "workout" in f.cues and "workout" not in f.avoid_cues
+
+
+@pytest.mark.parametrize(("prompt", "asked", "left_out"), [
+    ("instead of jazz play blues", {"blues"}, {"jazz"}), ("rather than pop give me jazz", {"jazz"}, {"pop"}),
+    ("my mom says no to rap, dinner music", {"dinner"}, {"hip-hop"}),
+    ("songs for saying no", {"confident"}, set()),
+    ("country? nah", set(), {"country"}), ("hip hop, very few ballads", {"hip-hop"}, {"ballad"}),
+    ("a few ballads", {"ballad"}, set()), ("playlist for hard core gamers", set(), set()),
+])
+def test_refusals_in_the_middle_of_a_sentence(prompt, asked, left_out):
+    f = read(prompt).facets
+    assert asked <= wanted(f) and left_out <= refused(f) and not left_out & wanted(f)
+    assert "hardcore" not in f.genres
+
+
+@pytest.mark.parametrize(("prompt", "asked", "left_out"), [
+    ("pop ohne rap", {"pop"}, {"hip-hop"}), ("rock senza metal", {"rock"}, {"metal"}),
+    ("cumbia, nada de reggaeton", {"cumbia"}, {"reggaeton"}), ("songs about sin", set(), set()),
+])
+def test_refusals_in_other_languages(prompt, asked, left_out):
+    f = read(prompt).facets
+    assert asked <= wanted(f) and left_out == refused(f)

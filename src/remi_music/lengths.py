@@ -19,7 +19,6 @@ _NOT_COUNTED = (r"(?:minutes?|mins?|hours?|hrs?|bpm|years?|yrs?|am|pm|a\.m|p\.m|
                 r"or|to|and|from|for|by|with|gen|step|piece|star|string|chord|part|bar|bit|leaf|pack|feet|foot|lives|stages|deadly)")
 _COUNT = re.compile(rf"(?<![\w'’.:#$-])(?<!\btop )(?<!\bsame )(?P<n>\d{{1,3}}|{'|'.join(COUNTS)})\b(?![%°.:])[\s-]+(?:(?!{_NOT_COUNTED}\b)[\w&'’-]+\s+){{0,3}}?"
                     r"(?:songs?|tracks?|tunes?|bangers|hits|anthems|classics|ballads)\b|\b(?:top|(?:playlist|mix|list) of) (?P<top>(?!40\b)\d{1,3})\b(?!\s+(?:minute|hour|year))", re.I)
-# Numbers that aren't how many songs to pick: "2 songs per artist", "the last 5 songs", "number 1 hits", "turning 40", "my 5 favorite songs".
 _NOT_COUNTS = re.compile(
     rf"\b(?:\d{{1,3}}|{'|'.join(COUNTS)}|one|two|a)\s+(?:songs?|tracks?)\s+(?:(?:max|maximum|at most)\s+)?(?:per\s+\w+|each(?=\s+(?:from|by|of|for)\b)|"
     r"(?:by|from|of|for)\s+(?:each|every|the same|any (?:one|single)|one|a single))\b|"
@@ -32,11 +31,26 @@ _EACH = re.compile(
     rf"(?P<n>{_N})[\s-]*(?P<unit>minutes?|mins?|hours?|hrs?)\b(?P<each>\s+(?:long\s+)?(?:each|songs?|tracks?)\b)?", re.I)
 _LONG_SONGS = re.compile(rf"(?P<no>\b(?:no|not|without|never|avoid|skip|leave out|sick of|tired of|hate)\s+(?:any\s+|more\s+)?)?\b(?P<n>{_N})[\s-]*(?:minutes?|mins?)"
                          r"(?P<plus>\+|[\s-]+plus\b)?(?:[\s-]+long)?(?=\s+(?:(?P<kind>[\w&'-]+)\s+)?(?:songs|tracks|jams|epics|pieces|cuts)\b)", re.I)
-_LENGTHY = re.compile(r"\b(?:really |very |extra |super )?(?:long|lengthy|extended)\s+(?:songs|tracks|jams|pieces)\b", re.I)
-# "15 minute cleanup songs" last as long as the cleanup.
+_LENGTHY = re.compile(r"(?P<no>(?:\b(?:no|not|without|never|avoid|skip|leave out|sick of|tired of|hates?|too)|n['’]?t (?:want|like|play|need|add|include))\s+(?:any\s+|more\s+|overly\s+)?)?"
+                      r"\b(?:really |very |extra |super )?(?:long|lengthy|extended)\s+(?:songs|tracks|jams|pieces)\b", re.I)
+_SONGS = r"(?:songs|tracks|tunes|bangers|anthems|ballads|jams|ones)"
+_LONGER = re.compile(rf"\blonger\s+{_SONGS}\b", re.I)
+_BRIEF = re.compile(r"\b(?:really |very |extra |super |only |just )*(?:short|shorter)(?:(?:,|\s+and|\s+&)?\s+(?:sweet|simple|little|snappy|quick))*"
+                    r"(?P<how>(?:(?:,|\s+and|\s+&)?\s+(?:punchy|fast|slow|catchy|happy|sad|upbeat|fun|loud|chill|love|pop|rock|punk|"
+                    r"indie|rap|country|folk|jazz|metal|soul))*)"
+                    rf"\s+(?={_SONGS}\b)", re.I)
+_ACTS = r"(?:artists?|bands?|singers?|rappers?|acts?|groups?|musicians?)"
+_PER_ARTIST = re.compile(
+    rf"\b(?:(?:only|just|max(?:imum)?(?: of)?|at most|no more than|up to|limit(?: of| to| it to)?)\s+)*(?P<n>\d|one|two|three|four|five|a single|a)\s+(?:{MUSIC}\s+)?"
+    rf"(?:max(?:imum)?\s+)?(?:per|by each|from each|for each|by every|from every|by any one|from any one)\s+{_ACTS}\b|"
+    rf"\b(?:no|not|without|don'?t|never|avoid)\s+(?:any\s+)?(?:(?:repeat(?:ed|ing|s)?|duplicat\w+|double|doubling up on|the same|same)\s+(?:of\s+|the\s+|any\s+|same\s+)*{_ACTS}"
+    rf"(?:\s+(?:twice|again|more than once))?|{_ACTS}\s+(?:twice|repeats?|repeated|repeating|more than once))\b|"
+    rf"\b(?:all|every|each)\s+(?:{MUSIC}\s+)?(?:(?:is|are|should be|has to be|must be|by|from|to be|one)\s+)*(?:an?\s+)?different\s+{_ACTS}\b|"
+    rf"\b(?:an?\s+)?different\s+{_ACTS}\s+(?:(?:for|on|with)\s+)?(?:each|every)(?:\s+(?:{MUSIC}|one|time))?\b|\b(?:as )?many different {_ACTS}(?: as possible)?\b|"
+    rf"\b(?:more|greater|bigger|lots of|a lot of|plenty of)\s+(?:variety|diversity|variation|different {_ACTS})\b(?:\s+(?:of|in)\s+(?:the\s+)?{_ACTS})?|"
+    rf"\bmix up the {_ACTS}\b|\b(?:wide |good )?variety of {_ACTS}\b", re.I)
 _ACTIVITY = re.compile(r"clean|work|run|jog|walk|shower|driv|commut|yoga|stretch|meditat|nap|sleep|dinner|cook|study|warm|cool|ride|cardio|gym|"
                        r"morning|break|dance|party", re.I)
-# Other ways to say a length, put the way the patterns above and below read it.
 _FEW = "|".join(k for k in _NUMBERS if " " not in k and k not in ("a", "an", "half"))
 _SAID = (
     (re.compile(rf"\b(\d+|{_FEW})(?:\s+and\s+a\s+half|\s+1/2|½)(?=[\s-]*(?:hours?|minutes?|mins?)\b)", re.I), lambda m: f"{_number(m[1]) + .5}"),
@@ -54,12 +68,11 @@ _SAID = (
      lambda m: f"{'at most' if m[1] else 'at least'} {m[2]} minutes each"),
 )
 _BETWEEN = re.compile(rf"\b(?:between\s+)?(\d|{_FEW})\s*(?:-|–|to|and)\s*(\d|1[0-2]|{_FEW})[\s-]*(?:minutes?|mins?)\b(?:\s+long\b)?", re.I)
-# "In 30 minutes", "3 hours of sleep" and "2 hours until midnight" don't say how long the mix is.
 _TIME = re.compile(rf"(?<!\bin )(?<!\bevery )(?:(?<!\blast )|(?<=\bto last ))\b(?!(?:\d+|\w+)[\s-]*(?:hours?|hrs?|h|minutes?|mins?) (?:of sleep(?! (?:{MUSIC}|sounds?|noise)\b)|ago|late|early|away|till?|until|before|left|shift)\b)"
-                   rf"(?:(?P<h>{_N})[\s-]*(?:hours?|hrs?|h)\b(?P<half>\s+and\s+a\s+half)?(?:\s*(?:and\s+|,\s*)?(?P<m>\d+)\s*(?:minutes?|mins?|m)\b)?|"
+                   rf"(?:(?P<h>{_N})(?:[\s-]*(?:hours?|hrs?)|(?<=\d)\s?h)\b(?P<half>\s+and\s+a\s+half)?(?:\s*(?:and\s+|,\s*)?(?P<m>\d+)\s*(?:minutes?|mins?|m)\b)?|"
                    rf"(?P<only>{_N})[\s-]*(?:minutes?|mins?)\b)", re.I)
 _DIGIT = re.compile(r"\d")
-_LONGEST_SONG = 12  # minutes. Anything longer is the length of the mix
+_LONGEST_SONG = 12
 
 _LOW = r"(?:slow|soft|quiet|calm|mellow|chill|easy|low|gentle|sad|sleepy|relax|acoustic|ballads?|peaceful)\w*"
 _HIGH = r"(?:hype|fast|loud|high(?!\s+school)|upbeat|energetic|strong|big|bangers?|party|intense|heavy|hard|pumped|wild)\w*"
@@ -74,12 +87,15 @@ _FALLS = re.compile(r"(?:\b(?:then|and|slowly|gradually|before)|,)\s+(?:(?:slowl
                     r"\b(?:gets?|getting|gradually|slowly)\s+(?:slower|calmer|softer|quieter|sleepier|mellower)\b|"
                     r"\b(?:slows?|winds?|calms?|cools?|mellows?)[\s-]?down (?:at|by|towards?|near) the end\b|"
                     r"\b(?:last|final) (?:(?:few|couple|\d+) )?(?:songs?|tracks?) (?:should be |are |is )?(?:slow|calm|mellow|chill|soft|quiet)\w*", re.I)
-# "Don't start slow" and "no build up" ask for no shape at all, and "start to finish bangers" for one thing throughout.
 _FLAT = re.compile(r"\b(?:don'?t|do not|doesn'?t|never)\s+(?:slow(?:ly)?\s+)?(?:start|begin|open|end|finish|close|build|slow|wind|calm|ramp)\w*"
                    r"(?:[\s-]+(?!and\b|but\b|then\b)[\w']+){0,5}|\b(?:no|without a|without any)\s+(?:slow\s+)?(?:build|wind|ramp|cool|calm|slow)[\s-]*(?:ups?|downs?)\b|"
                    r"\b(?:no|without a|without any)\s+slow\s+(?:start|build|ending|intro|outro)\w*|\bstart\s+(?:to|2)\s+finish\b", re.I)
 _FROM_TO = re.compile(rf"\b(?:from\s+)?(?:(?P<low>{_LOW})|(?P<high>{_HIGH}))(?:\s+(?:energy|first|{MUSIC}))?\s*(?:to|(?:,\s*)?(?:and then|then|into))\s+"
                       rf"(?(low)(?:{_HIGH}|happy|dance)|{_LOW})\b(?! to\b)", re.I)
+_AT_FIRST = re.compile(rf"\b(?:(?P<low>{_LOW})|(?P<high>{_HIGH}))(?:\s+{MUSIC})?\s+(?:at first|at the (?:start|beginning)|in the beginning|initially|"
+                       rf"to (?:start|begin)(?:\s+(?:with|off))?),?\s+(?:(?:and|then|but|before|get(?:s|ting)?|it|goes|turning|becoming|more|something|"
+                       rf"really|very|up|into|to|later|on|with)\s+)+(?(low)(?:{_HIGH}|energy|happy|dance\w*)|{_LOW})\b"
+                       rf"(?:\s+(?:at|by|towards?|near)\s+the\s+end)?", re.I)
 _WAY = (r"(?:(?P<low{0}>over|above|at least|more than|faster than|min(?:imum)?(?: of)?)|(?P<high{0}>under|below|less than|slower than|up to|at most|"
         r"max(?:imum)?(?: of)?)|around|about|roughly|exactly|between|from|at|of)")
 _BPM = (r"(?P<n{0}>\d{{2,3}})(?P<plus{0}>\s*\+)?(?:\s*(?:-|–|to|and)\s*(?P<m{0}>\d{{2,3}}))?")
@@ -90,29 +106,41 @@ _TEMPO = re.compile("|".join((
     rf"\b(?:tempo|bpm|cadence|spm)\b\s*:?\s*(?:(?:of|is|at)\s+)?(?:{_WAY}\s+|~\s*)?{_BPM}\b(?!\s*(?:s\b|songs?|tracks?)){_OR_MORE}".format(2))), re.I)
 
 
-# Styles whose beat is counted at half its speed or feels faster than it is.
 _HALF_TIME = re.compile(r"\b(?:(?P<fast>drum (?:and|n|&) bass|dnb|jungle|dubstep|footwork)|trap|drill|hip[\s-]?hop|rap|reggaeton)\b", re.I)
 _SHAPED = re.compile(rf"\b(?P<songs>{MUSIC}|pieces|ballads|anthems|post[\s-]rock|ones?|something)\s+(?:that|which|where it)\s+(?:\w+\s+){{0,2}}?"
                      r"(?:(?:starts?|begins?)\s+(?:out\s+|off\s+)?(?:slow|soft|quiet|calm|small|gentle)\w*[\s,]+(?:and|then|but)[\w\s]*?\b"
                      r"(?:build|explod|get|grow|end|erupt|become|turn)\w*|(?:slowly |gradually )?builds?\b(?=\s*(?:$|[^\w\s]|(?:up|to|into|in|and|over|then|for|but|with|or|until|slowly|gradually)\b)))(?:\s+(?:up|to|into|in|a|an|the|huge|big|epic|massive|loud|louder|"
                      r"intense|crescendo|climax|explosion|chorus|end|bigger|loudly))*", re.I)
 _LISTED_SHAPE = re.compile(r"(?<=[\ue000-\uebff])\s+(?:and\s+)?builds?(?:\s+(?:up|to|into|a|an|the|huge|big|epic|crescendo|climax))*\b|"
-                           r"(?<=[\ue000-\uebff])(?:\s+(?:up|to|into|a|an|the|huge|big|epic)){1,4}\s+(?:crescendo|climax)\b", re.I)  # of a listed collection
+                           r"(?<=[\ue000-\uebff])(?:\s+(?:up|to|into|a|an|the|huge|big|epic)){1,4}\s+(?:crescendo|climax)\b", re.I)
 _WHOLE_MIX = re.compile(r"\b(?:playlist|mix|set|order|sequence|queue)\b", re.I)
 
 
+_SIZE = re.compile(r"(?<!hour[\s-])(?<!hours[\s-])(?<!minute[\s-])(?<!minutes[\s-])(?<!min[\s-])\b(?:(?P<short>short|small|mini)(?!\s+(?:trip|drive|walk|run|ride|flight|commute|break|hair|kings?|stor(?:y|ies)|films?|town|talk)\b)"
+                   r"(?:\s+(?!songs?\b|tracks?\b)[\w&'’-]+){0,2}?|(?:really |very |super )?long|huge|giant|massive)\s+(?:playlist|mix|setlist)\b", re.I)
+
+
 def songs_asked(text: str) -> int | None:
-    """How many songs "20 songs", "50 party songs" or "a dozen tracks" asks for."""
+    """How many songs "20 songs", "50 party songs", "a dozen tracks" or "a short playlist" asks for."""
     if _COUNT.search(text) and (m := _COUNT.search(_NOT_COUNTS.sub(" ", text))):
         said = (m["n"] or m["top"]).lower()
         return max(5, min(COUNTS.get(said) or int(said), 100))
+    if m := _SIZE.search(text):
+        return 12 if m["short"] else 50
     return None
 
 
 def measure(f: Facets, text: str) -> str:
     """Note song length, playing time, shape and tempo. Returns the text without them."""
-    if holds(text, ("long", "length", "extended")) and _LENGTHY.search(text) and not re.search(r"\b(?:no|not|too|without)\b[^,.;]*\blong", text, re.I):
-        f.seconds, text = (360, 3600), _LENGTHY.sub("songs", text)
+    if holds(text, ("long", "length", "extended")) and (m := _LENGTHY.search(text)):
+        f.seconds, text = (0, 330) if m["no"] else (360, 3600), _LENGTHY.sub(" , " if m["no"] else "songs", text)
+    if holds(text, ("artist", "band", "singer", "rapper", "acts", "group", "musician", "variety", "diversity", "variation")):
+        if m := _PER_ARTIST.search(text):
+            f.per_artist = int(_number(m["n"])) if m["n"] and m["n"].lower() != "a single" else 1
+            text = _PER_ARTIST.sub(blank, text)
+    if holds(text, ("short", "longer")) and (m := _BRIEF.search(text) or _LONGER.search(text)):
+        f.seconds = (0, 180) if m.re is _BRIEF else (300, 3600)
+        text = f"{text[:m.start()]}{m['how'] if m.re is _BRIEF else 'songs'} {text[m.end():]}"
     if not _DIGIT.search(text) and not holds(text, ("min", "hour", "hr")):
         return _arc(f, text)
     for pattern, use in _SAID:
@@ -134,7 +162,7 @@ def _between(f: Facets, m: re.Match) -> bool:
 
 def _each(f: Facets, m: re.Match) -> bool:
     n = _number(m["n"]) * (60 if m["unit"][0].lower() == "h" else 1)
-    if n > _LONGEST_SONG:  # "at least 45 minutes long" is about the mix
+    if n > _LONGEST_SONG:
         return _play(f, n)
     limit = int(60 * n)
     if m["way"].lower() in ("around", "about", "roughly"):
@@ -172,11 +200,11 @@ def _play(f: Facets, minutes: float) -> bool:
 def _arc(f: Facets, text: str) -> str:
     """"Start slow and build" or "start hyped, end mellow": how the energy moves over the mix."""
     text = _FLAT.sub(blank, text)
-    if not _WHOLE_MIX.search(text):  # each song builds, not the mix
+    if not _WHOLE_MIX.search(text):
         text = _LISTED_SHAPE.sub(" ", text)
         if m := _SHAPED.search(text):
             return f"{text[:m.start()]}{m['songs']} slow build {text[m.end():]}"
-    if m := _FROM_TO.search(text):
+    if m := _AT_FIRST.search(text) or _FROM_TO.search(text):
         f.arc = "build" if m["low"] else "fade"
         return text[:m.start()] + blank(m) + text[m.end():]
     start, end = _STARTS.search(text), _ENDS.search(text)
@@ -188,7 +216,7 @@ def _arc(f: Facets, text: str) -> str:
     if f.arc:
         for pattern in (_STARTS, _ENDS, _RISES, _FALLS):
             text = pattern.sub(blank, text)
-        text = re.sub(r"\buntil\b[^,.;:!?\n]*", blank, text, flags=re.I)  # "until we're all sleepy" is the end, not the mix
+        text = re.sub(r"\buntil\b[^,.;:!?\n]*", blank, text, flags=re.I)
     return text
 
 
@@ -204,7 +232,7 @@ def _tempo(f: Facets, m: re.Match) -> bool:
     elif {"low", "up", "plus"} & {*said}:
         f.tempo = (bpm, 400)
         f.energy = (6.5, 9) if bpm >= 110 else (4, 9)
-    elif bpm < 100 and (beat := _HALF_TIME.search(m.string)):  # counted at half speed, or slow in tempo only
+    elif bpm < 100 and (beat := _HALF_TIME.search(m.string)):
         f.energy = (6, 9) if beat["fast"] else (4, 7.5)
     else:
         f.energy = (1, 4.5) if bpm < 85 else (3, 6) if bpm < 105 else (5.5, 8) if bpm < 130 else (7, 9)

@@ -61,3 +61,17 @@ def test_names_and_glue_words_are_left_alone():
     i = sample_matcher().read("una lista con canciones de Shakira para mi hermana, pero sin Bad Bunny")
     assert not {"una", "con", "para", "mi", "pero"} & {*i.facets.words}
     assert "words" not in i.exclude_artists
+
+
+@pytest.mark.parametrize(("prompt", "cue"), [
+    ("traurige lieder", "sad"), ("canzoni tristi", "sad"), ("bossa nova pra relaxar", "chill"),
+])
+def test_two_words_are_enough_without_english_ones(prompt, cue):
+    assert cue in read(prompt).cues
+
+
+def test_foreign_words_are_no_misspelled_names():
+    i = sample_matcher().read("stell mir was zum laufen zusammen")
+    assert not i.seed_artists
+    assert sample_matcher().read("canciones como las de Queen").facets.like == ["Queen"]
+    assert sample_matcher().read("rock ohne Queen").exclude_artists == ["Queen"]

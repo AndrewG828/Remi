@@ -3,7 +3,6 @@ import { api, type Track } from "./api";
 
 type Details = Record<string, Partial<Pick<Track, "image_url" | "deezer_id" | "has_preview">>>;
 
-/** Fetch the first covers first. Keep display updates independent from draft edits. */
 export function useArtwork(input: Track[], id?: string) {
   const [extra, setExtra] = useState<Details>({});
   useEffect(() => {

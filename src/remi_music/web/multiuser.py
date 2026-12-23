@@ -284,8 +284,6 @@ def create_shared_app(settings: Settings, origin: str) -> FastAPI:
         elif session.account.guest and not guest_route(request.method, scope["path"]):
             response = JSONResponse({"detail": "Requires Spotify sign-in."}, status_code=403)
         else:
-            # Account routers already include /api. Keep their jobs and caches bound
-            # to the same services even after the initiating browser has disconnected.
             await session.account.app({**scope, "root_path": ""}, receive, send)
             return
         await response(scope, receive, send)

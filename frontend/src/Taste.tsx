@@ -8,7 +8,6 @@ import { SpotifyUsage, type SyncMode, type useSpotifyUsage } from "./SpotifyUsag
 import { Cover, ErrorNote, pct } from "./ui";
 
 const ARTIST_ROWS = 4;
-// The 1080px view fits at most seven 136px tiles with 16px gaps.
 const MAX_ARTISTS = ARTIST_ROWS * 7;
 
 export function Taste({
@@ -36,7 +35,6 @@ export function Taste({
   useLayoutEffect(() => {
     if (!grid) return;
     const measure = () => {
-      // CSS auto-fill includes empty tracks, even before the artists load.
       setColumns(getComputedStyle(grid).gridTemplateColumns.split(" ").length);
     };
     measure();

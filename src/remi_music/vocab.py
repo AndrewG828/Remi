@@ -3,18 +3,17 @@
 The parser turns words into these labels, the atlas (`atlas.py`) describes songs with
 them, and matching compares the two. Labels are plain English so a wrong song label can
 be fixed by editing one line of `resources/atlas.tsv`.
+
+`FEELINGS` has the order of the digits in the "feel" column of that file. 0 is the opposite, 5 is
+passable, and 9 is a first choice. In `_TREE`, a request for a parent accepts every descendant.
 """
 
 from __future__ import annotations
 
-import itertools
 import re
-from collections.abc import Iterable
 from dataclasses import dataclass, field
 from functools import lru_cache
 
-# Titles of songs and records nobody wants outside the holidays. A plain "Holiday" is a day off, "Santa" before
-# a name is a saint or a place, and "Joy to the World" is as often the Three Dog Night hit.
 SEASONAL = re.compile(
     r"\b(?:christmas\w*|x-?mas|navidad(?:es)?|no[eë]l|natale?|weihnacht\w*|yule\w*|hanukkah|halloween|"
     r"santa(?=['’]s|,| (?!(?:\w*[aá]|cruz|f[eéè]|muerte|de|no|y)\b)\w)|(?:oh|hey|dear|please|secret|must be) santa|"
@@ -25,8 +24,6 @@ SEASONAL = re.compile(
     r"we three kings|god rest (?:ye|you)|town of bethlehem|all ye faithful|adeste fidel[ei]s|what child is this|"
     r"do you hear what i hear|o tannenbaum|stille nacht|noche de paz|douce nuit)\b", re.I)
 
-# ---- genres ----------------------------------------------------------------
-# "parent: child, child". A request for a parent accepts every descendant.
 _TREE = """
 hip-hop: trap, melodic rap, conscious hip-hop, boom bap, old school hip-hop, west coast hip-hop, \
 southern hip-hop, gangsta rap, drill, cloud rap, emo rap, jazz rap, pop rap, alternative hip-hop, \
@@ -75,7 +72,6 @@ indonesian pop, nordic pop, greek pop, balkan
 other: holiday, children's, new age, comedy, spoken word
 """
 
-# Neighbors the tree misses. A song in one is a partial answer to a request for the other.
 _NEAR = """
 pop~dance pop .95, pop~electropop .95, pop~teen pop .9, pop~synthpop .85, pop~indie pop .7, pop~pop rock .75
 pop~bedroom pop .6, pop~art pop .6, pop~hyperpop .5, pop~europop .7, pop~adult contemporary .7
@@ -198,7 +194,6 @@ worship~christian pop .75, christian pop~christian rock .6, christian hip-hop~hi
 musical theatre~disney .7, bollywood~indian indie .5, punjabi~bollywood .55, holiday~vocal jazz .15
 """
 
-# Everyday spellings -> label. Labels themselves always work. `None` parents stay broad.
 GENRE_ALIASES = {
     "rap": "hip-hop", "hip hop": "hip-hop", "hiphop": "hip-hop", "alternative": "alternative rock",
     "alt": "alternative rock", "indie": "indie rock", "acoustic": "acoustic pop", "k-pop girl groups": "k-pop",
@@ -206,7 +201,6 @@ GENRE_ALIASES = {
     "punk rock": "punk", "traditional country": "classic country", "contemporary country": "modern country",
     "texas country": "red dirt", "afro pop": "afrobeats", "instrumental": "ambient", "r&b": "rnb",
 }
-# Asking for "indie" means a scene, not one sound. The first label is the strongest.
 BROAD = {
     "indie": ("indie rock", "indie pop", "bedroom pop", "indie folk", "dream pop"),
     "alternative": ("alternative rock", "indie rock", "dream pop", "post-punk", "indie pop"),
@@ -252,7 +246,7 @@ def _similarity() -> list[list[float]]:
             elif want in up[have]:
                 value = 0.9
             elif have in up[want]:
-                value = 0.5  # the song's label is broader than the request
+                value = 0.5
             elif set(PARENTS[want]) & set(PARENTS[have]) - {"other", "world"}:
                 value = 0.3
             elif roots[want] & roots[have] - {"other", "world"}:
@@ -267,8 +261,6 @@ def _similarity() -> list[list[float]]:
         names, value = pair.strip().rsplit(" ", 1)
         a, b = names.split("~")
         i, j = _INDEX[a], _INDEX[b]
-        # An explicit parent-child value says how typical the child is of the parent.
-        # The reverse direction keeps "the label is broader than the request".
         table[i][j] = float(value)
         if a not in up[b]:
             table[j][i] = float(value)
@@ -289,53 +281,72 @@ def genre_index(genre: str) -> int:
     return _INDEX[genre]
 
 
-# What two sounds make when a request mixes them ("jazz meets hip-hop"), by top-level family.
 _FUSIONS = """
-jazz+hip-hop: jazz rap | country+hip-hop: country rap | rock+hip-hop: rap rock, nu metal | metal+hip-hop: nu metal, rap rock
-jazz+electronic: nu jazz | jazz+funk: jazz funk, jazz fusion | jazz+rock: jazz fusion | jazz+latin: latin jazz, bossa nova
-jazz+soul: neo soul, vocal jazz | jazz+rnb: neo soul, nu jazz | jazz+lo-fi: lo-fi, jazz rap | jazz+brazilian: bossa nova
-folk+rock: folk rock | folk+pop: folk pop, indie folk | folk+country: country folk, americana | folk+electronic: indie folk, downtempo
-country+pop: country pop | country+rock: country rock, southern rock | country+soul: southern soul, americana
-blues+rock: blues rock | soul+hip-hop: neo soul, jazz rap | rnb+hip-hop: melodic rap, contemporary rnb | rnb+pop: contemporary rnb
-rnb+electronic: alternative rnb, future bass | punk+pop: pop punk | punk+reggae: ska punk | rock+reggae: ska punk, reggae
-latin+hip-hop: latin trap, reggaeton | latin+rock: latin rock | latin+pop: latin pop | punk+hip-hop: rap rock, emo rap
-funk+electronic: french house, electro | rock+electronic: industrial rock, synthpop, new wave | emo+hip-hop: emo rap
-metal+punk: metalcore, hardcore punk | metal+electronic: industrial rock, nu metal | classical+electronic: modern classical, downtempo
-classical+rock: progressive rock | classical+metal: heavy metal, progressive rock | christian+hip-hop: christian hip-hop
-christian+rock: christian rock | christian+pop: christian pop | k-pop+rnb: k-rnb | k-pop+hip-hop: k-hip-hop | k-pop+rock: k-rock
-african+electronic: afro house, amapiano | african+pop: afrobeats | african+jazz: afrobeat | reggae+electronic: dub
-swing+electronic: electro swing | punk+funk: post-punk
+jazz+hip-hop: jazz rap | jazz+electronic: nu jazz | jazz+house: jazz house | jazz+deep house: jazz house | jazz+funk: jazz funk
+jazz+drum and bass: jazzy drum and bass | jazz+rock: jazz fusion | jazz+metal: jazz metal | jazz+latin: latin jazz | jazz+pop: jazz pop
+jazz+blues: jazz blues | jazz+african: african jazz | jazz+gospel: gospel jazz | jazz+flamenco: flamenco jazz | jazz+samba: samba jazz
+jazz+brazilian: bossa nova | jazz+lo-fi: lo-fi | jazz+classical: third stream
+folk+rock: folk rock | folk+pop: folk pop | folk+country: country folk | folk+electronic: folktronica | folk+punk: folk punk
+folk+metal: folk metal | celtic+punk: celtic punk | celtic+rock: celtic rock | celtic+metal: celtic metal | balkan+punk: gypsy punk
+country+hip-hop: country rap | country+pop: country pop | country+rock: country rock | country+soul: country soul
+country+punk: country punk | country+gospel: country gospel | country+rock and roll: rockabilly
+blues+rock: blues rock | blues+punk: punk blues | blues+soul: soul blues | blues+gospel: gospel blues | blues+african: african blues
+soul+hip-hop: hip hop soul | soul+electronic: electronic soul | soul+rock: soul rock | soul+gospel: gospel soul | soul+latin: latin soul
+rnb+electronic: electronic soul | rnb+trap: trap soul | rnb+gospel: gospel r&b | funk+soul: funk soul | funk+rock: funk rock
+funk+metal: funk metal | funk+punk: dance punk | funk+hip-hop: funk rap | funk+disco: disco funk | funk+latin: latin funk
+funk+african: afro funk | funk+electronic: nu funk | disco+house: nu disco | disco+electronic: nu disco | disco+punk: dance punk
+disco+pop: disco pop | disco+african: afro disco
+rock+hip-hop: rap rock | rock+electronic: electronic rock | rock+pop: pop rock | rock+reggae: reggae rock | rock+latin: latin rock
+rock+classical: symphonic rock | rock+orchestral: symphonic rock | rock+samba: samba rock | rock+christian: christian rock
+indie rock+electronic: indietronica | indie+electronic: indietronica | indie pop+electronic: indietronica
+metal+hip-hop: rap metal | metal+trap: trap metal | metal+electronic: industrial metal | metal+classical: symphonic metal
+metal+orchestral: symphonic metal | metal+opera: symphonic metal | metal+punk: crossover thrash | metal+christian: christian metal
+punk+pop: pop punk | punk+reggae: ska punk | punk+hip-hop: punk rap | punk+electronic: electropunk | punk+surf rock: surf punk
+emo+hip-hop: emo rap | pop+hip-hop: pop rap | pop+electronic: electropop | pop+latin: latin pop | pop+african: afro pop
+pop+reggae: reggae fusion | pop+classical: classical crossover | pop+opera: operatic pop | pop+christian: christian pop
+pop+flamenco: flamenco pop | flamenco+rock: flamenco fusion
+latin+hip-hop: latin hip hop | latin+trap: latin trap | latin+house: latin house | latin+electronic: latin house
+tango+electronic: electrotango | cumbia+electronic: digital cumbia | bossa nova+electronic: bossa electronica
+indian+electronic: asian underground | indian+hip-hop: desi hip hop | indian+rock: raga rock | arabic+trap: arabic trap
+african+electronic: afro house | african+house: afro house | african folk+house: afro house | african folk+electronic: afro house
+african folk+jazz: african jazz | african+soul: afro soul | african+trap: afro trap
+reggae+electronic: dub | reggae+drum and bass: ragga jungle | swing+electronic: electro swing | swing+house: electro swing
+hip-hop+house: hip house | hip-hop+christian: christian hip hop | hip-hop+gospel: gospel rap | house+gospel: gospel house
+trap+edm: edm trap | electronic+ambient: ambient techno | electronic+classical: modern classical
 """
+_ALIKE = {"edm": "electronic", "contemporary rnb": "rnb", "alternative rock": "rock", "heavy metal": "metal", "orchestral": "classical"}
 
 
 @lru_cache(maxsize=1)
-def _fusions() -> dict[frozenset[str], tuple[str, ...]]:
-    cells = [c.strip().partition(": ") for c in _FUSIONS.replace("\n", " | ").split("|") if c.strip()]
-    return {frozenset(pair.split("+")): tuple(x for x in labels.split(", ") if x in _INDEX) for pair, _, labels in cells}
+def _fusions() -> dict[frozenset[str], str]:
+    pairs = (cell.strip().partition(": ") for cell in _FUSIONS.strip().replace("\n", " | ").split(" | "))
+    return {frozenset(pair.split("+")): style for pair, _, style in pairs}
 
 
-def fusion(one: Iterable[str], other: Iterable[str]) -> tuple[str, ...]:
-    """Labels for music that is both sounds at once. Empty if it has no name of its own."""
-    pairs = (frozenset(pair) for pair in itertools.product(one, other))
-    return next((_fusions()[pair] for pair in pairs if pair in _fusions()), ())
+def fusion(one: str, other: str) -> str:
+    """The style that is both of these sounds at once, if it has a name of its own."""
+    known = _fusions()
+    tries = ({one, other}, {_ALIKE.get(one, one), other}, {one, _ALIKE.get(other, other)},
+             {_ALIKE.get(one, one), _ALIKE.get(other, other)})
+    return next((known[frozenset(pair)] for pair in tries if frozenset(pair) in known), "")
 
 
-# ---- songs: how they feel and what they're for --------------------------------
-# What each digit of a song's "feel" column in atlas.tsv rates, in this order. 0 is the opposite, 5 is
-# passable, and 9 is a first choice.
 FEELINGS = tuple("""gentle smooth dreamy sad dark angry happy hopeful playful romantic sexy nostalgic hype confident epic
 fast party club workout driving night study sleep dinner morning summer cozy singalong family celebration""".split())
 
 
 @dataclass(frozen=True)
 class Cue:
-    """What a requested mood or setting sounds like. The ranges, from 1 to 9, are preferences, not filters."""
+    """What a requested mood or setting sounds like. The ranges, from 1 to 9, are preferences, not filters.
+
+    `feel` says which of `FEELINGS` it asks for, and how much. `clean` prefers family-friendly songs.
+    """
 
     energy: tuple[float, float] | None = None
     valence: tuple[float, float] | None = None
     dance: tuple[float, float] | None = None
-    feel: dict[str, float] = field(default_factory=dict)  # which of FEELINGS it asks for, and how much
-    clean: bool = False  # prefer family-friendly songs
+    feel: dict[str, float] = field(default_factory=dict)
+    clean: bool = False
 
 
 def _cue(energy=None, valence=None, dance=None, feel="", clean=False) -> Cue:
@@ -348,7 +359,6 @@ def _cue(energy=None, valence=None, dance=None, feel="", clean=False) -> Cue:
 
 
 CUES: dict[str, Cue] = {
-    # moods
     "chill": _cue((2, 5), (4, 8), None, "smooth, gentle=.6"),
     "mellow": _cue((2, 4.5), (3, 7), None, "smooth, gentle=.8"),
     "soft": _cue((1, 4), (3, 7), None, "gentle"),
@@ -384,7 +394,6 @@ CUES: dict[str, Cue] = {
     "gritty": _cue((5, 9), (2, 6), None, "angry=.4, dark=.5, confident=.4"),
     "spiritual": _cue((2, 7), (4, 9), None, "hopeful=.8, gentle=.3"),
     "cozy": _cue((1.5, 4.5), (4.5, 8), None, "cozy"),
-    # time and weather
     "late night": _cue((2, 6), (2.5, 7), None, "night"),
     "night": _cue((2.5, 7), (3, 7.5), None, "night"),
     "morning": _cue((2.5, 6), (5.5, 9), None, "morning"),
@@ -395,7 +404,6 @@ CUES: dict[str, Cue] = {
     "winter": _cue((1.5, 5.5), (3, 7), None, "cozy=.8"),
     "autumn": _cue((2, 5), (3, 7), None, "cozy=.8, nostalgic=.4"),
     "rainy": _cue((1.5, 4.5), (2.5, 6), None, "cozy"),
-    # activities
     "workout": _cue((7.5, 9), (4.5, 9), (5, 9), "workout"),
     "lifting": _cue((7.5, 9), (3, 8), (4, 9), "workout, hype=.6"),
     "running": _cue((7, 9), (5.5, 9), (6, 9), "workout"),
@@ -443,7 +451,6 @@ CUES: dict[str, Cue] = {
     "bath": _cue((1.5, 4), (4.5, 8), None, "gentle=.8, smooth=.6"),
     "shower": _cue((5.5, 8), (6.5, 9), (5, 9), "singalong=.7, happy=.5"),
 }
-# Cues that describe how music feels. The rest are times, places and activities.
 DESCRIPTIVE = frozenset(list(CUES)[:list(CUES).index("late night")])
 
 
@@ -466,7 +473,6 @@ def _topics(text: str) -> dict[str, dict[str, float]]:
     return out
 
 
-# What songs for a cue tend to be about, as topics from resources/topics.tsv. Most cues only describe a sound.
 CUE_TOPICS = _topics("""
 heartbreak: breakup
 breakup: breakup
@@ -520,7 +526,6 @@ lifting: fighting=.4, resilience=.3
 running: resilience=.4, freedom=.3
 stadium: fighting=.5, celebration=.4, success=.4
 """)
-# Labels used by earlier versions of the parser and in saved playlists.
 CUE_ALIASES = {
     "vibey": "chill", "date": "date night", "melancholic": "melancholy", "heartbroken": "heartbreak", "gym": "workout",
     "reading": "coffee", "dance": "danceable", "victory": "celebration", "road": "road trip", "bbq": "cookout",

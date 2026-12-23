@@ -4,7 +4,6 @@ import "./change.css";
 
 const IDEAS = ["More upbeat", "Slower", "Bigger hits", "Deeper cuts", "Newer songs", "Older songs", "Make it longer"];
 
-/** Say what to change about a mix. Resolves to whether the mix changed. */
 export function ChangeMix({ busy, disabled, onChange }: {
   busy: boolean;
   disabled: boolean;

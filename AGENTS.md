@@ -16,6 +16,11 @@ Keep personal data, tokens, model files and generated frontend assets out of Git
 - Bind SQL values. Test new and existing databases when changing persistence.
   Adding a column to CREATE TABLE does not upgrade an existing table.
 
+## Comments
+
+Do not write code comments unless absolutely necessary, such as a hazard the code cannot
+express. Never use a comment to justify or excuse weak work. Fix the code instead.
+
 ## Verification
 
 Run focused tests during development, then `make check` from the root before

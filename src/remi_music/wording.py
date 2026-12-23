@@ -21,28 +21,28 @@ from . import vocab
 from .intent import MOOD_LEXICON
 
 T = TypeVar("T")
-GAP = "\x00"  # stands in for text that was already understood, so names can't match across it
+GAP = "\x00"
 SKIP = frozenset("a an the my our your his her their this that these those some".split())
-# Words that say nothing about the music on their own.
+_LINKS = frozenset("of at in on to from with".split())
 STOP = frozenset("""
 a an the and or of for to in on at by with from into it its is are was be i im me my mine we our you your
 they them he she this that these those there here what when while where which who how so too very really
-just only all any some more most much many something anything everything stuff kind type sort music song
-songs track tracks playlist playlists mix vibe vibes sound sounds sounding feel feeling feels like similar
-want need give play get got make making made put getting going go up down out over back until before after
-then but also have has had can could will would anyone else around about through today lately year years day
-days time times things thing good great best nice little bit kinda sorta please find show help know both
-same half together between were ill ive energy style friendly appropriate killer sick iconic amazing awesome
-cool beautiful perfect favorite favourite underrated classic classics hits early late sitting staying being
-trying should lots without everyone someone somebody nobody everybody people again still even maybe actually
-literally mixed mashup next new old long short whole full end start starting instead slowly bigger longer
-shorter older newer women men girls guys ladies female male switch change bars cuts take keep other spare
-greatest biggest top ultimate folks non id youre theyre thats lets dont didnt doesnt isnt arent wasnt cant
-autotune wont transition transitions
+just only all every each any some more most much many something anything everything stuff kind type sort
+music song songs track tracks playlist playlists mix vibe vibes sound sounds sounding feel feeling feels
+like similar want need give play get got make making made put getting going go up down out over back until
+before after then but also have has had can could will would anyone else around about through today lately
+year years day days time times things thing good great best nice little bit kinda sorta please find show
+help know both same half together between were ill ive energy style friendly appropriate killer sick iconic
+amazing awesome cool beautiful perfect favorite favourite underrated classic classics hits early late
+sitting staying being trying should lots without everyone someone somebody nobody everybody people again
+still even maybe actually literally mixed mashup next new old long short whole full end start starting
+instead slowly bigger longer shorter older newer women men girls guys ladies female male switch change bars
+cuts take keep other spare greatest biggest top ultimate folks non id youre theyre thats lets dont didnt
+doesnt isnt arent wasnt cant autotune wont transition transitions
 """.split())
 
 
-_JOINT = re.compile(r"(?<=\w)[-/_](?=\w)|[&+](?=\d)|(?<=\d)[&+](?=\w)|(?<=\d0s)[&+]")  # "hip-hop", "60s&70s"
+_JOINT = re.compile(r"(?<=\w)[-/_](?=\w)|[&+](?=\d)|(?<=\d)[&+](?=\w)|(?<=\d0s)[&+]")
 _WORD = re.compile(r"[\w&+$]+|[^\w\s]")
 
 
@@ -86,14 +86,16 @@ def holds(text: str, parts: tuple[str, ...]) -> bool:
     return any(map(text.lower().__contains__, parts))
 
 
-# Things that share their word with something to do or feel: a sky isn't skiing, a flat tire isn't tired.
 _THINGS = frozenset("""box boxes sky skies tire tires scar scars dust tube tubes tub tubs race races
 spoon spoons row rows""".split())
 
 
+_DOUBLES = re.compile(r"[^aeiou]*[aeiou][^aeiouwxy]")
+
+
 @lru_cache(maxsize=20_000)
 def roots(word: str) -> frozenset[str]:
-    """The words this could be a form of: "studies" is study, "making" is make."""
+    """The words this could be a form of: "studies" is study, "making" is make, but "staring" is no star."""
     out = {word}
     if len(word) > 3 and word[-1] == "s" and word[-2] != "s":
         out.add(word[:-1])
@@ -104,7 +106,7 @@ def roots(word: str) -> frozenset[str]:
     for ending in ("ing", "ed"):
         stem = word.removesuffix(ending)
         if stem != word and len(stem) > 1 and re.search(r"[aeiouy]", stem):
-            out |= {stem, stem + "e"}
+            out |= {stem + "e"} if _DOUBLES.fullmatch(stem) else {stem, stem + "e"}
             if stem[-1] == stem[-2]:
                 out.add(stem[:-1])
             elif stem[-1] == "i":
@@ -113,13 +115,17 @@ def roots(word: str) -> frozenset[str]:
 
 
 class Table(Generic[T]):
-    """Listed names and what they mean, for finding them in running text."""
+    """Listed names and what they mean, for finding them in running text.
 
-    def __init__(self, rows: Iterable[tuple[str, T]], exact: bool = False):
-        self.exact = exact  # whether one-word names only count as spelled: "trapped" isn't trap music
+    With `exact`, one-word names only count as spelled: "trapped" isn't trap music. With `loose`,
+    "first day at college" is also "first day of college".
+    """
+
+    def __init__(self, rows: Iterable[tuple[str, T]], exact: bool = False, loose: bool = False):
+        self.exact, self.loose = exact, loose
         self.names = dict(rows)
         self._tree: dict = {}
-        self._forms: dict[str, set[str]] = defaultdict(set)  # root -> the listed words it stands for
+        self._forms: dict[str, set[str]] = defaultdict(set)
         self._listed = lru_cache(maxsize=20_000)(self._like)
         for name, value in self.names.items():
             words = split(name)
@@ -138,16 +144,17 @@ class Table(Generic[T]):
     def at(self, words: Sequence[str], i: int) -> tuple[int, T] | None:
         """The longest name that starts at a word, as its number of words and its meaning."""
         best = None
-        paths = [(self._tree, 0)]  # where in the tree, and how far its words are from the ones there
+        paths = [(self._tree, 0)]
         for n, word in enumerate(words[i:], 1):
             forms, known = roots(word), self._listed(word)
-            # "Trains" is a form of train before it's another form of what "training" is.
             reached = [(node[w], off + (w != word) + (w not in forms))
                        for node, off in paths for w in known if w in node]
             ends = [(off, node[GAP]) for node, off in reached if GAP in node
                     and (n > 1 or not off or not (self.exact or word in STOP))]
             if ends:
                 best = n, min(ends, key=lambda end: end[0])[1]
+            if self.loose and n > 1 and word in _LINKS:
+                reached += [(node[w], off + 1) for node, off in paths for w in _LINKS - {word} if w in node]
             paths = reached + (paths if word in SKIP and n > 1 else [])
             if not paths:
                 break
@@ -161,7 +168,7 @@ class Table(Generic[T]):
             hit = self.at(words, i)
             if hit and hit[0] > 1 and re.fullmatch(r"\d+s", words[i]):
                 later = self.at(words, i + 1)
-                if later and later[0] >= hit[0]:  # "2000s pop punk" is pop punk, not 2000s pop
+                if later and later[0] >= hit[0]:
                     hit = None
             if hit:
                 found.append((i, *hit))
@@ -212,7 +219,7 @@ class Style:
 @lru_cache(maxsize=1)
 def styles() -> Table[Style]:
     named = [(name, Style(tuple(labels.split(",")))) for name, labels in rows("styles.tsv")]
-    for name, s in schools().items():  # one named like a genre is that genre, with its best-known artists
+    for name, s in schools().items():
         labels = (s.name,) if s.name in vocab.GENRES else s.labels
         named.append((name, Style(labels, s.name)))
     return Table(named, exact=True)
@@ -220,10 +227,12 @@ def styles() -> Table[Style]:
 
 @dataclass(frozen=True)
 class Phrase:
+    """What a listed way to say a mood or a situation stands for. `moments` are names in moments.tsv."""
+
     cues: tuple[str, ...]
     energy: tuple[float, float] | None = None
     topics: tuple[str, ...] = ()
-    moments: tuple[str, ...] = ()  # names in moments.tsv
+    moments: tuple[str, ...] = ()
 
 
 _MOODS = (*((c, c) for c in vocab.CUES), *vocab.CUE_ALIASES.items(), *MOOD_LEXICON.items())
@@ -248,7 +257,7 @@ def phrases() -> Table[Phrase]:
         table[name] = phrase(cues, energy, about, "".join(moments))
     for name, said, cues, energy, about in rows("moments.tsv"):
         table |= dict.fromkeys(said.split("|"), phrase(cues, energy, about, name))
-    return Table(table.items())
+    return Table(table.items(), loose=True)
 
 
 @lru_cache(maxsize=1)
@@ -259,9 +268,14 @@ def moments() -> dict[str, tuple[str, ...]]:
 
 @dataclass(frozen=True)
 class Topic:
+    """A subject from topics.tsv, and how well songs with each label fit it.
+
+    The names of a `broad` one are sides of one theme ("war" of protest), not other words for it.
+    """
+
     name: str
-    subjects: dict[str, float]  # what songs are about -> how well that fits
-    broad: bool  # its names are sides of one theme ("war" of protest), not other words for it
+    subjects: dict[str, float]
+    broad: bool
 
 
 @lru_cache(maxsize=1)
@@ -271,15 +285,29 @@ def topics() -> dict[str, Topic]:
     for names, subjects, *broad in rows("topics.tsv"):
         pairs = (x.partition("=") for x in subjects.split(","))
         weights = {subject: float(weight or 1) for subject, _, weight in pairs}
-        name = names.split("|")[0]
-        out[name] = Topic(name, {**dict.fromkeys(names.split("|"), 1.0), **weights}, bool(broad))
+        same = [name.lstrip(_ONLY_ABOUT) for name in names.split("|")]
+        out[same[0]] = Topic(same[0], {**dict.fromkeys(same, 1.0), **weights}, bool(broad))
     return out
+
+
+_ONLY_ABOUT = "+"
+
+
+def _named_topics() -> list[tuple[str, str]]:
+    return [(name, names.split("|")[0].lstrip(_ONLY_ABOUT)) for names, *_ in rows("topics.tsv")
+            for name in names.split("|")][::-1]
 
 
 @lru_cache(maxsize=1)
 def topic_names() -> Table[str]:
-    named = [(name, names.split("|")[0]) for names, *_ in rows("topics.tsv") for name in names.split("|")]
-    return Table(reversed(named))
+    """Subjects by words that say one wherever they stand."""
+    return Table((name, topic) for name, topic in _named_topics() if not name.startswith(_ONLY_ABOUT))
+
+
+@lru_cache(maxsize=1)
+def subject_names() -> Table[str]:
+    """Subjects by every name for them. "Doors" is one, but only in "songs about doors"."""
+    return Table((name.lstrip(_ONLY_ABOUT), topic) for name, topic in _named_topics())
 
 
 def explained(text: str) -> bool:

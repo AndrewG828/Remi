@@ -13,7 +13,7 @@ def _row(title, artist, rank=1000):
 PLAYLISTS = {
     "11": [_row(f"song {i}", "Drake") for i in range(10)],
     "12": [_row(f"tune {i}", "Don Toliver") for i in range(9)],
-    "13": [_row("lonely", "Someone")],  # too short: skipped
+    "13": [_row("lonely", "Someone")],
 }
 
 
@@ -42,7 +42,7 @@ def test_collector_writes_resumable_jsonl(tmp_path):
     assert {p.id for p in pls} == {"11", "12"}
     assert pls[0].tracks[0] == Track("song 0", "Drake", listeners=1000)
     assert pls[0].query == "late night"
-    assert c.run(["late night", "chill"], max_playlists=10) == 0  # nothing new
+    assert c.run(["late night", "chill"], max_playlists=10) == 0
     assert len(read_playlists(c.path)) == 2
 
 

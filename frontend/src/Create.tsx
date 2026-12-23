@@ -14,7 +14,6 @@ const IDEAS = [
   ["indie", "Dream pop for a long train ride, like Beach House"],
 ];
 
-// Each one shows something different Remi understands.
 const ASKS = [
   "80s songs with a killer sax solo",
   "Songs about leaving a small town",
@@ -77,7 +76,7 @@ export interface CreateState {
   error: string | null;
   playlistId?: string;
   prompt: string;
-  length: number | null; // null = let the prompt decide
+  length: number | null;
   discovery: number | null;
   intent: Intent | null;
   tracks: Track[] | null;
@@ -158,7 +157,6 @@ type SetCreate = (fn: (s: CreateState) => CreateState) => void;
 export async function generateMix(draft: CreateState, setState: SetCreate, guest: boolean) {
   const { prompt, starters, length, discovery } = draft;
   if (!prompt.trim() || draft.job) return;
-  // Keep the generated mix's picks and direction independent of later composer edits.
   setState(() => ({ ...draft, mixStarters: starters,
     intent: null, tracks: null, playlistId: undefined, error: null, needsMatch: false,
     job: { progress: 0, message: "Queued" } }));
@@ -202,7 +200,6 @@ export function Create({
   const narrow = useNarrow();
   const [idea, setIdea] = useState(-1);
   const [draft, setDraft] = useState("");
-  // Grow the prompt box with its content so long prompts never scroll inside it.
   useLayoutEffect(() => {
     const el = input.current;
     if (!el) return;
@@ -386,7 +383,6 @@ export function Create({
           setTracks={(tracks) => setState((s) => s.tracks === state.tracks ? { ...s, tracks } : s)}
           intent={state.intent ?? undefined}
           onChanged={({ prompt, intent }) => setState(s => s.playlistId !== state.playlistId ? s : {
-            // The composer shows the whole request, unless something else was typed there since.
             ...s, intent: intent ?? s.intent, prompt: s.prompt === s.intent?.raw_prompt ? prompt : s.prompt })}
           paused={cooldown}
           title={state.title}

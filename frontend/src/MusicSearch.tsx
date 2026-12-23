@@ -41,7 +41,6 @@ function songSeed({ key, name, artist, deezer_id, spotify_uri, image_url }: Trac
 }
 
 function seedPrompt(seeds: Seed[]) {
-  // Bound each label separately so even a long first title leaves room for every pick.
   const labels = seeds.map(({ label }) => label.length > 94 ? label.slice(0, 93).trimEnd() + "…" : label);
   return seeds.some(s => s.track) ? "Mix inspired by " + labels.join(", ") : labels.join(" and ") + " vibes";
 }
@@ -60,7 +59,6 @@ export function MusicSearch({ active, guest, paused, busy, onMix, onOpen, reques
   const canSearch = query.length > 0;
   const { results, pending, failed, retry, submit } = useMusicSearch(active ? query : "", scope, filter);
 
-  // Each explicit handoff starts a fresh blend, even if the query is unchanged.
   useEffect(() => {
     if (!request) return;
     setText(request.prompt.trim().slice(0, 200));

@@ -56,10 +56,10 @@ def test_quick_retains_top_export_owner_and_single_counts_overlaps(tmp_path):
     sp = Spotify([repeat, repeat, overlap], [[ranked, ranked, song], AssertionError("extra read")])
     updated = run(sp, before)
     assert sp.reads == ["plays", "saves"]
-    assert before == full  # no mutation of the old snapshot
+    assert before == full
     assert updated.artist_weights["Top"] == 3
     assert updated.artist_weights["Export"] == 2.5
-    assert updated.track_weights[ranked.key] == 3.3  # new save of an existing top track
+    assert updated.track_weights[ranked.key] == 3.3
     assert updated.track_weights[song.key] == pytest.approx(1.3, abs=0.001)
     assert updated.spotify_owner == full.spotify_owner
     updated.save(path)

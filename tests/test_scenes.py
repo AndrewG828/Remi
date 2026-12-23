@@ -42,9 +42,19 @@ def test_the_most_telling_situation_leads(prompt, leads, others):
     assert all(0 < found[name] <= 0.5 for name in others)
 
 
+@pytest.mark.parametrize(("prompt", "situation"), [
+    ("my first day of college", "back to school"), ("first day in college", "back to school"),
+    ("the last day at my job", "last day at work"), ("country for a road trip", "road trip with friends"),
+    ("80% new to me", None), ("i love the beach", "day at the beach"),
+])
+def test_one_small_word_is_as_good_as_another_inside_a_situation(prompt, situation):
+    assert [*facets(prompt).moments][:1] == [situation][:situation is not None]
+
+
 @pytest.mark.parametrize(("prompt", "topic", "cue"), [
     ("songs about sleep", "sleep", "sleep"), ("songs about driving", "driving", "driving"),
-    ("songs about working too much", "work", "calm"),
+    ("songs about working too much", "working too much", "calm"),
+    ("songs about losing touch with friends", "growing apart from friends", "happy"),
 ])
 def test_what_songs_are_about_is_no_situation(prompt, topic, cue):
     f = facets(prompt)
@@ -107,3 +117,56 @@ def test_tempo_says_how_much_energy(prompt, least, most):
 def test_what_a_situation_adds_to_a_mood_counts_less():
     alone, moody = facets("songs for a bad day").topics, facets("angry rock for a bad day").topics
     assert moody["hard times"] == pytest.approx(alone["hard times"] / 2, abs=0.01)
+
+
+@pytest.mark.parametrize(("prompt", "cues"), [
+    ("happy songs with sad lyrics", {"happy", "sad"}), ("happy songs about sad things", {"happy", "sad"}),
+    ("happy music for a sad day", {"happy", "sad"}), ("feel good songs for when you're sad", {"happy"}),
+])
+def test_two_moods_can_be_wanted_at_once(prompt, cues):
+    assert cues <= facets(prompt).cues.keys()
+
+
+@pytest.mark.parametrize(("prompt", "least"), [
+    ("birthday party in the garden, dance pop", 5), ("party for my mother in law, soul and funk", 5),
+    ("peak time techno for 2am", 0), ("music for the garden", 0),
+])
+def test_a_quiet_place_does_not_calm_a_party(prompt, least):
+    energy = facets(prompt).energy
+    assert energy is None or energy[0] >= least
+    assert facets("music for the garden").energy[1] <= 5
+
+
+def test_club_hours_are_not_sleepless():
+    f = facets("peak time techno for 2am")
+    assert not f.energy and f.cues["late night"] < 0.5
+
+
+@pytest.mark.parametrize("prompt", [
+    "night shift at the hospital, need to stay awake", "nurse on night shift, keep me awake",
+])
+def test_who_has_to_stay_awake_needs_no_mellow_songs(prompt):
+    f = facets(prompt)
+    assert f.moments == {"staying awake at night": 1.0} and f.cues["energetic"] == 1 and f.energy[0] >= 5
+    assert not {"mellow", "atmospheric"} & f.cues.keys() and "mellow" in facets("night shift").cues
+
+
+@pytest.mark.parametrize(("prompt", "cues", "without"), [
+    ("cleaning before my in laws come over, calm music", {"cleaning", "calm"}, {"energetic"}),
+    ("half marathon race day", {"running", "hype"}, {"atmospheric"}),
+    ("a morning run", {"running", "morning"}, set()), ("pop to match my steps", {"running"}, set()),
+    ("rap for when I'm unmotivated", {"empowering"}, set()),
+    ("rock for a victory party", {"celebration"}, set()),
+])
+def test_what_is_going_on_and_what_does_not_go_with_it(prompt, cues, without):
+    said = facets(prompt).cues.keys()
+    assert cues <= said and not without & said
+
+
+@pytest.mark.parametrize(("prompt", "style"), [
+    ("country lullabies", "country"), ("jazz lullabies for my baby", "jazz"),
+])
+def test_lullabies_of_a_style_are_its_songs_to_fall_asleep_to(prompt, style):
+    f = facets(prompt)
+    assert [(ask.genres[0], ask.also) for ask in f.asks] == [(style, [])] and "sleep" in f.cues
+    assert [ask.style for ask in facets("lullabies").asks] == ["lullabies"]

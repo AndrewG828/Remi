@@ -20,9 +20,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Real semantic embeddings for prompt matching (without it a hashing embedder is
-# used) and fast trainers for the learned song embeddings (without them, numpy
-# implementations of item2vec and ALS are used). Core install and CI are numpy-only.
 ml = [
   "sentence-transformers>=3.0",
   "gensim>=4.3",
@@ -51,5 +48,5 @@ target-version = "py311"
 select = ["E", "F", "I", "B", "UP"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/remi_music/intent.py" = ["E501"]  # LLM prompt text
-"src/remi_music/{asides,blends,degrees,facets,lengths,match,names,refusals,songsets,spelling,tastes,translate,vocab,years}.py" = ["E501"]  # word lists and patterns
+"src/remi_music/intent.py" = ["E501"]
+"src/remi_music/{asides,blends,degrees,facets,lengths,match,names,refusals,songsets,spelling,tastes,translate,vocab,years}.py" = ["E501"]

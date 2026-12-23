@@ -16,12 +16,12 @@ from typing import Any
 class Job:
     id: str
     kind: str
-    status: str = "queued"  # queued | running | done | error
+    status: str = "queued"
     progress: float = 0.0
     message: str = "Waiting to start"
     result: Any = None
     error: str | None = None
-    meta: dict = field(default_factory=dict)  # partial results (e.g. parsed intent)
+    meta: dict = field(default_factory=dict)
     created: float = field(default_factory=time.time)
 
     def update(self, progress: float | None = None, message: str | None = None) -> None:
@@ -74,7 +74,7 @@ class JobManager:
         try:
             job.result = fn(job)
             job.progress, job.status, job.message = 1.0, "done", "Done"
-        except Exception as e:  # surface any failure to the UI
+        except Exception as e:
             traceback.print_exc()
             job.status, job.error = "error", str(e) or e.__class__.__name__
 

@@ -43,8 +43,6 @@ SKIP_TITLE = re.compile(
 
 
 def _genre_family(tag: str) -> str:
-    # Catalog genres vary in granularity. Keep subgenres close without treating
-    # broad mood tags (e.g. "late night") as evidence of an artist's sound.
     label = norm(tag)
     if label in {"dance", "edm", "house", "deep house", "techno", "electronica", "electronic"}:
         return "electronic"
@@ -62,8 +60,8 @@ class Weights:
     taste: float = 0.6
     tag_hit: float = 0.5
     pop: float = 0.15
-    familiarity: float = 0.4  # scaled by (0.5 - discovery) * 2
-    emb: float = 0.0  # learned song-embedding similarity; 0 = M1 behavior
+    familiarity: float = 0.4
+    emb: float = 0.0
     reference: float = 1.4
 
     @classmethod
@@ -79,10 +77,9 @@ class Weights:
 
 @dataclass
 class EmbConfig:
-    p: float = 3.0  # multi-anchor exponent (tuned offline)
-    neighbors: int = 120  # candidates pulled from the item model
+    p: float = 3.0
+    neighbors: int = 120
     max_taste_anchors: int = 150
-    # Mix of the three similarities (each z-scored over the vocabulary first).
     seed_mix: float = 0.5
     tag_mix: float = 0.3
     taste_mix: float = 0.2
@@ -93,11 +90,8 @@ class EmbConfig:
 
 @dataclass
 class RecommenderConfig:
-    # Only enable for requests using the strict artist gate in _discovery_mix.
-    # The CLI's sequence() can still use out-of-neighborhood chart tracks.
     strict_mix: bool = field(default=False, kw_only=True)
     joint_charts: bool = field(default=False, kw_only=True)
-    # Only for an explicit artist request, never for "sounds like" prompts.
     artist_focus: bool = field(default=False, kw_only=True)
     similar_per_seed: int = 15
     similar_per_taste_artist: int = 10
@@ -117,7 +111,6 @@ class CandidatePool:
     candidates: list[Candidate]
     seed_sim: dict[str, float]
     taste_aff: dict[str, float]
-    # (source, query) for charts that returned a full page and might have more.
     expandable: list[tuple[str, str]] = field(default_factory=list)
 
 
@@ -152,7 +145,6 @@ class Recommender:
         """"heuristic" (M1) or the item model's name ("als", "item2vec")."""
         return self.item_model.name if self.item_model is not None else "heuristic"
 
-    # ---- public ----------------------------------------------------------
     def playlist(self, intent: Intent, seed_tracks: tuple[Track, ...] = (),
                  in_library=None) -> list[Candidate]:
         pool = self.prepare(intent)
@@ -205,7 +197,6 @@ class Recommender:
         seen = {c.track.key for c in pool.candidates}
         excluded = set(map(norm, intent.exclude_artists))
         extra = []
-        # Budget for a 100-song playlist plus one refresh, even with a single artist.
         depth = max(16, math.ceil(200 / len(pool.expandable)))
         for source, query in pool.expandable:
             if source == "artist":
@@ -220,7 +211,6 @@ class Recommender:
         if not extra:
             return replace(pool, expandable=[])
         self._tag_prompt(extra, intent, pool.seed_sim)
-        # Vibe, popularity and model percentiles are relative to the whole pool.
         cands = [replace(c) for c in pool.candidates] + extra
         return self._score_pool(CandidatePool(cands, pool.seed_sim, pool.taste_aff), intent)
 
@@ -228,8 +218,6 @@ class Recommender:
         """Score a newly built pool, leaving the discovery bias for select()."""
         model = self.item_model
         if model is not None and self.cfg.weights.emb > 0 and intent.reference_tracks:
-            # Only close pairs of known songs qualify to bypass artist-level gates.
-            # Artist-vector fallbacks and relative ranks aren't direct evidence.
             refs = [model.vector(t) for t in intent.reference_tracks[:5] if model.has(t.key)]
             if refs:
                 anchors = np.stack(refs)
@@ -256,7 +244,6 @@ class Recommender:
         seed_tracks = tuple(t for t in seed_tracks if t.key not in references)
         seeds = set(map(norm, intent.seed_artists))
         hits = {track.key: track for track in seed_tracks}
-        # Include Spotify IDs before library membership checks, but never in model inputs.
         if hits:
             for c in cands:
                 if hit := hits.get(c.track.key):
@@ -271,7 +258,6 @@ class Recommender:
                 excluded = {norm(a) for a in intent.exclude_artists}
                 chosen = [Candidate(t, sources={"spotify"}) for t in hits.values()
                           if norm(t.artist) not in excluded][:intent.length]
-        # The caller enriches display fields in place. Don't mutate cached tracks or history.
         return deepcopy(chosen)
 
     def _discovery_mix(self, cands, intent, seed_sim, seed_tracks, in_library, *,
@@ -281,7 +267,7 @@ class Recommender:
         new_count = math.floor(n * intent.discovery + 0.5)
         seeds = set(map(norm, intent.seed_artists))
         excluded = set(map(norm, intent.exclude_artists))
-        groups = [[], []]  # familiar, new
+        groups = [[], []]
         seen = {t.key for t in pinned}
         seen.update(t.key for t in intent.reference_tracks)
         pinned_uris = {t.spotify_uri for t in pinned if t.spotify_uri}
@@ -312,16 +298,11 @@ class Recommender:
                 if norm(t.artist) in scope:
                     add(Candidate(t, sources={"history"}))
 
-        # Prefer diversity, relaxing caps before compromising the requested ratio.
         picks = [[], []]
         counts = {}
         targets = [n - new_count, new_count]
-        # Prefer unseen replacements even if that costs some artist diversity.
-        # Only reuse old tracks to satisfy the requested mix when alternatives run out.
         passes = [groups]
         if seeds:
-            # When the catalog has genre evidence, don't let frequently played
-            # but unrelated neighbors outrank matches. Unknowns remain eligible.
             genres = {_genre_family(g) for g in intent.genres}
             if not genres:
                 genres = {_genre_family(g) for c in cands if norm(c.track.artist) in seeds
@@ -338,8 +319,6 @@ class Recommender:
             passes = [[[c for c in group if (c.track.key in avoid) == repeat] for group in batch]
                       for repeat in (False, True) for batch in passes]
         if less_keys:
-            # Prefer ordinary matches, including repeats, before explicitly
-            # downranked songs. Keep these as a fallback within each ratio bucket.
             passes = [[[c for c in group if (c.track.feedback_key in less_keys) == less]
                        for group in batch] for less in (False, True) for batch in passes]
         for batch in passes:
@@ -364,7 +343,6 @@ class Recommender:
                         extra = [c for c in batch[side] if c not in picks[side]][:remaining]
                         picks[side].extend(extra)
                         remaining -= len(extra)
-        # Spread the two sets through the playlist instead of putting all new tracks first.
         out = []
         total = sum(map(len, picks))
         fresh = len(picks[1])
@@ -385,15 +363,12 @@ class Recommender:
         intent = Intent(length=n, discovery=0.9)
         cands, seed_sim, taste_aff = self._generate(intent)
         self._tag(cands)
-        # No prompt to match against. Keep the configured weights intact for playlist requests.
         weights = replace(self.cfg.weights, vibe=0.0, tag_hit=0.0)
         self._score(cands, intent, seed_sim, taste_aff, weights=weights)
         self._apply_emb(cands, intent, seed_sim, taste_aff)
         if not (recent_keys or current_keys or less_keys):
             return sequence(cands, n, self.embedder, set())
 
-        # Apply session preferences only at selection time, never to model inputs
-        # or the scores used to explain a track. The newest repeats cost most.
         current = set(current_keys)
         recent = dict.fromkeys(recent_keys)
         penalty = {key: weights.pop + 0.25 * (1 - i / len(recent)) for i, key in enumerate(recent)}
@@ -406,9 +381,6 @@ class Recommender:
             else:
                 fresh.append(c)
 
-        # Prefer an artist-diverse mix. With few artists, relax the cap to
-        # reach 80% replacements before reusing current songs. Feedback is
-        # stronger than freshness, but a small catalog can still fill the mix.
         chosen = []
         counts: dict[str, int] = {}
         cap = max(2, n // 10)
@@ -432,7 +404,6 @@ class Recommender:
         chosen.extend((remaining + old + less)[:n - len(chosen)])
         return order_for_flow(chosen, self.embedder)
 
-    # ---- stage 1: candidates --------------------------------------------
     def _generate(self, intent: Intent, expandable: list[tuple[str, str]] | None = None):
         cfg = self.cfg
         excluded = {norm(a) for a in intent.exclude_artists}
@@ -449,7 +420,6 @@ class Recommender:
             c.sources.add(source)
             c.reference_match = max(c.reference_match, match)
 
-        # Seed artists and their neighbors. seed_sim[artist] in [0, 1].
         names: dict[str, str] = {norm(a): a for a in self.taste.artist_weights}
         seed_sim: dict[str, float] = {}
         seeds = dict.fromkeys([*intent.seed_artists, *(t.artist for t in intent.reference_tracks)])
@@ -461,7 +431,6 @@ class Recommender:
                 names.setdefault(k, name)
                 seed_sim[k] = max(seed_sim.get(k, 0.0), match)
 
-        # Taste neighborhood: your artists plus artists similar to them.
         user_artists = self.taste.normalized_artists()
         taste_aff: dict[str, float] = dict(user_artists)
         for artist in self.taste.top_artists(cfg.taste_artists):
@@ -471,13 +440,12 @@ class Recommender:
                 names.setdefault(k, name)
                 taste_aff[k] = max(taste_aff.get(k, 0.0), 0.8 * w * match)
 
-        # Choose which artists to pull tracks from.
         if seed_sim:
             artists = sorted(seed_sim.items(), key=lambda kv: -(kv[1] + 0.3 * taste_aff.get(kv[0], 0)))
         else:
             artists = sorted(taste_aff.items(), key=lambda kv: -kv[1])
             if intent.moods or intent.genres:
-                artists = artists[: cfg.max_artists // 2]  # leave room for tag charts
+                artists = artists[: cfg.max_artists // 2]
 
         def chart(source: str, query: str, limit: int) -> None:
             fetch = self.catalog.artist_top_tracks if source == "artist" else self.catalog.tag_top_tracks
@@ -493,23 +461,19 @@ class Recommender:
 
         for tag in intent.moods + intent.genres:
             chart(f"tag:{tag}", tag, cfg.tag_tracks)
-            # Mood conditioned on each seed ("late night drake") finds tracks that are both.
             for seed in intent.seed_artists[:3]:
                 chart(f"tag:{tag}", f"{tag} {seed}", cfg.tag_tracks // 2)
 
-        # Only use dedicated, verified playlist neighbors, not a generic title search.
         neighbors = getattr(self.catalog, "reference_neighbors", None)
         if neighbors:
             for ref in intent.reference_tracks[:5]:
                 for i, t in enumerate(neighbors(ref, limit=30)[:30]):
                     add(t, "reference", 1.0 - i / 60)
 
-        # Learned neighbors: songs that share playlists with the request.
         if self.item_model is not None and self.cfg.weights.emb > 0:
             for t in self._emb_neighbors(intent, excluded):
                 add(t, "emb")
 
-        # Songs you already love by in-scope artists (familiar anchors).
         in_scope = {k for k, _ in artists[: cfg.max_artists]}
         for t in (() if self.taste.spotify_derived else self.taste.tracks.values()):
             if norm(t.artist) in in_scope:
@@ -517,11 +481,7 @@ class Recommender:
 
         return list(pool.values()), seed_sim, taste_aff
 
-    # ---- tagging ---------------------------------------------------------
     def _tag_prompt(self, cands: list[Candidate], intent: Intent, seed_sim: dict[str, float]) -> None:
-        # A generic mood chart can introduce dozens of unrelated artists. Avoid
-        # searching each artist and their albums when selection cannot admit them.
-        # A song reference or item model can provide an independent route in.
         if (self.cfg.strict_mix and intent.seed_artists and not intent.reference_tracks
                 and self.item_model is None):
             cands[:] = [c for c in cands if seed_sim.get(norm(c.track.artist)) or c.reference_match]
@@ -534,11 +494,9 @@ class Recommender:
             tags = t.tags or self.catalog.track_tags(t.artist, t.name)
             if tags:
                 reference_tags.append({tag.casefold() for tag in tags})
-        # Prioritize multi-source candidates for the (slower) per-track tag lookups.
         cands.sort(key=lambda c: -len(c.sources))
         for i, c in enumerate(cands):
             a = norm(c.track.artist)
-            # Don't fan out into two more Deezer artist requests per playlist neighbor.
             if a not in artist_tags and c.sources != {"reference"}:
                 artist_tags[a] = self.catalog.artist_tags(c.track.artist)
             genres = artist_tags.get(a, [])
@@ -547,7 +505,6 @@ class Recommender:
                 self.catalog.track_tags(c.track.artist, c.track.name)
                 if i < self.cfg.max_tagged_candidates else []
             )
-            # Mood/genre charts the track came from count as tags (playlist co-occurrence).
             chart_tags = sorted(s[4:] for s in c.sources if s.startswith("tag:"))
             if reference_tags:
                 specific = {tag.casefold() for tag in track_tags + chart_tags + c.track.tags}
@@ -557,15 +514,12 @@ class Recommender:
             merged = list(dict.fromkeys(chart_tags + track_tags + c.track.tags + genres))
             c.track.tags = merged[:15]
 
-    # ---- stage 2: ranking -----------------------------------------------
     def _score(self, cands: list[Candidate], intent: Intent,
                seed_sim: dict[str, float], taste_aff: dict[str, float], *, weights: Weights) -> None:
         if not cands:
             return
         w = weights
         vibe = np.zeros(len(cands))
-        # Artist-name text similarity would swamp song matches. Use text for
-        # explicit modifiers, leaving the artist fallback to the seed prior.
         query = intent
         if intent.reference_tracks:
             query = replace(intent, seed_artists=[], raw_prompt="")
@@ -579,7 +533,7 @@ class Recommender:
         wanted = {t for t in intent.moods + intent.genres}
         logs = [math.log1p(c.track.listeners) for c in cands]
         lo_pop, hi_pop = min(logs), max(logs)
-        fam_sign = (0.5 - intent.discovery) * 2  # +1 familiar ... -1 discovery
+        fam_sign = (0.5 - intent.discovery) * 2
         for i, c in enumerate(cands):
             a = norm(c.track.artist)
             tags = set(c.track.tags)
@@ -597,23 +551,17 @@ class Recommender:
                 + w.tag_hit * f["tag_hit"] + w.pop * f["pop"]
                 + w.familiarity * fam_sign * f["known"]
             )
-            # With seed artists, the mood is a modifier, not a license to leave the
-            # neighborhood: an Ed Sheeran "late night" hit shouldn't beat a Drake deep cut.
             if c.reference_match:
                 f["reference"] = c.reference_match
                 c.score += w.reference * c.reference_match
             elif seed_sim and f["seed"] == 0.0:
                 c.score -= w.seed
-            # Without seeds, your taste plays the same role: a mood-only prompt should
-            # sound like *your* late night, not whatever is in the most popular playlists.
             elif not seed_sim and taste_aff and f["taste"] == 0.0:
                 c.score -= w.taste
-            # Tracks we couldn't tag at all are risky picks for a vibe request.
             if wanted and not c.track.tags:
                 c.score -= 0.3
 
 
-    # ---- learned embedding (M2) -----------------------------------------
     def _taste_anchors(self) -> tuple[np.ndarray, np.ndarray]:
         if self._anchors is None:
             assert self.item_model is not None
@@ -670,7 +618,6 @@ class Recommender:
         e = self.cfg.emb
         blended = self._blend_parts(intent, tracks)
         parts: dict[str, tuple[np.ndarray, float]] = {}
-        # Exact song vectors replace (rather than duplicate) their artist centroid.
         refs = [t for t in intent.reference_tracks if m.has(t.key)]
         covered = {norm(t.artist) for t in refs}
         seeds = [m.vector(t) for t in refs]
@@ -685,7 +632,7 @@ class Recommender:
         user = self._user_factors() if "taste" not in blended else None
         if "taste" in blended:
             pass
-        elif user is not None:  # ALS: dot product with your folded-in vector
+        elif user is not None:
             vocab = self._debiased(m.factors, user)
             mu, sd = float(vocab.mean()), float(vocab.std()) or 1.0
             raw = vocab if targets is None else self._debiased(self._target_factors, user)
@@ -704,11 +651,10 @@ class Recommender:
 
     def _emb_mix(self, intent: Intent, parts: dict[str, np.ndarray]) -> np.ndarray | None:
         if (intent.seed_artists or intent.reference_tracks) and "seed" not in parts:
-            # A niche artist may not be in training. Don't substitute unrelated favorites.
             return None
         e = self.cfg.emb
         mix = {"seed": e.seed_mix, "tag": e.tag_mix, "taste": e.taste_mix}
-        if not (intent.seed_artists or intent.reference_tracks):  # mood-only
+        if not (intent.seed_artists or intent.reference_tracks):
             seed = mix.pop("seed")
             mix["taste"] += seed / 2
             mix["tag"] += seed / 2
@@ -751,8 +697,6 @@ class Recommender:
         mix = self._emb_mix(intent, parts)
         if mix is None:
             return
-        # Rank within the pool (the pool is already near the request, so absolute
-        # similarities bunch up); songs without any vector sit at the bottom.
         emb = np.zeros(len(cands))
         if found.any():
             r = np.argsort(np.argsort(mix[found]))
@@ -763,17 +707,12 @@ class Recommender:
                 f[f"emb_{k}"] = float(v[i]) if found[i] else 0.0
             f["emb"] = float(emb[i])
             c.score += w.emb * f["emb"]
-            # The M1 "outside your taste / outside the seeds" penalties assume we know
-            # nothing about the song. With a vector we do: refund in proportion to how
-            # close the embedding says it is.
             if found[i] and not c.reference_match:
                 if seed_sim and f.get("seed", 0.0) == 0.0:
                     c.score += w.seed * f["emb"]
                 elif not seed_sim and taste_aff and f.get("taste", 0.0) == 0.0:
                     c.score += w.taste * f["emb"]
 
-
-# ---- stage 3: sequencing ----------------------------------------------------
 
 def sequence(cands: list[Candidate], length: int, embedder: Embedder,
              seed_artists: set[str]) -> list[Candidate]:
@@ -813,7 +752,7 @@ def order_for_flow(chosen: list[Candidate], embedder: Embedder) -> list[Candidat
         def value(j: int, prev: int = prev, prev_artist: str = prev_artist) -> float:
             v = 0.6 * float(vecs[prev] @ vecs[j]) + 0.4 * float(scores[j])
             if norm(chosen[j].track.artist) == prev_artist:
-                v -= 1.0  # avoid back-to-back same artist
+                v -= 1.0
             return v
 
         nxt = max(remaining, key=value)

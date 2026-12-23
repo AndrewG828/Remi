@@ -12,7 +12,6 @@ function clock(seconds: number) {
 interface PlayerState {
   current: Track | null;
   playing: boolean;
-  /** Toggle a track; `queue` lets playback continue through a list. */
   toggle: (t: Track, queue?: Track[]) => void;
   enqueue: (t: Track, next?: boolean) => void;
   isCurrent: (t: Track) => boolean;

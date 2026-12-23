@@ -132,17 +132,17 @@ def test_key_scopes_expiry_and_sync(monkeypatch, ranking):
 
     assert request() and not request()
     assert request("b") and not request()
-    assert request("c") and request("b")  # LRU evicted b
+    assert request("c") and request("b")
     assert request() and not request()
     now += engine._POOL_TTL + 1
     assert request() and not request()
     ranking.clear_pools()
     assert request() and not request()
-    taste.add(Track("Passionfruit", "Drake"), 1)  # same counts, different weights
+    taste.add(Track("Passionfruit", "Drake"), 1)
     assert request()
     assert request(raw_prompt="Drake vibes")
     assert request(exclude_artists=["Future"])
-    assert request("") and request("")  # no owner: no cache
+    assert request("") and request("")
 
 
 def test_library_and_spotify_metadata_are_request_local(ranking):

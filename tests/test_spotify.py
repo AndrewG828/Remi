@@ -44,7 +44,7 @@ def test_find_track_matches_artist_and_title():
 
     def handler(req):
         calls.append(req)
-        assert req.url.params["limit"] == "10"  # Personal-tier max
+        assert req.url.params["limit"] == "10"
         return httpx.Response(200, json={"tracks": {"items": [
             {"name": "Marvins Room", "uri": "spotify:track:wrong", "artists": [{"name": "Cover Band"}]},
             {"name": "Marvins Room", "uri": "spotify:track:right", "artists": [{"name": "Drake"}],
@@ -52,11 +52,11 @@ def test_find_track_matches_artist_and_title():
         ]}})
 
     sp = _client(handler)
-    assert sp.cover_art("Marvin's Room", "Drake") is None and not calls  # a picture isn't worth a request
+    assert sp.cover_art("Marvin's Room", "Drake") is None and not calls
     assert sp.find_track("Marvin's Room", "Drake") == "spotify:track:right"
     assert sp.find_track("Marvin's Room", "Drake") == "spotify:track:right"
     assert sp.cover_art("Marvin's Room", "Drake") == "https://img.test/right"
-    assert len(calls) == 1  # later lookups are remembered
+    assert len(calls) == 1
 
 
 def test_no_art_for_loose_prefix_match():

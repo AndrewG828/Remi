@@ -96,7 +96,6 @@ class PlaylistStore:
                 snapshot["starter_tracks"] = starter_tracks
             if has_direction:
                 snapshot["has_direction"] = True
-        # Serialize edits and pruning together, even across multiple app instances.
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("PRAGMA foreign_keys = ON")
             db.execute("BEGIN IMMEDIATE")
@@ -107,7 +106,6 @@ class PlaylistStore:
                     INSERT INTO playlists (id, owner, saved, updated, snapshot) VALUES (?, ?, ?, ?, ?)
                     """, (playlist_id, owner, saved, updated, json.dumps(snapshot, allow_nan=False)))
             else:
-                # Keep the original search context through saves, renames and edits.
                 previous = db.execute("SELECT snapshot FROM playlists WHERE owner=? AND id=?",
                                       (owner, playlist_id)).fetchone()
                 if not previous:

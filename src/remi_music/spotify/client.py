@@ -40,7 +40,6 @@ class SpotifyClient:
         self.on_page: Callable[[int, int], None] | None = None
         self._http = httpx.Client(base_url=API, timeout=30, transport=transport)
 
-    # ---- low level -------------------------------------------------------
     def _request(self, method: str, path: str, **kw: Any) -> Any:
         for attempt in range(4):
             with self.usage.attempt(automatic=self.automatic):
@@ -59,20 +58,17 @@ class SpotifyClient:
                 if resp.status_code == 429:
                     delay, reason = _cooldown(resp)
                     retry_at = time.time() + delay
-                    # Don't replay writes after a snapshot check or probe an exhausted quota.
                     if self.automatic:
                         self.usage.pause_auto(backoff)
                     retry = (not self.automatic and method == "GET" and reason != "quota"
                              and attempt < 3 and delay <= 30)
                     if retry and self._standalone:
-                        # A private in-memory client can simply keep its lock through the wait.
                         time.sleep(delay)
                         continue
                     self.usage.block_until(retry_at, reason)
                     if not retry:
                         raise SpotifyRateLimit(retry_at, reason)
             if resp.status_code == 429:
-                # Release shared storage while sleeping. The next attempt rechecks the deadline.
                 time.sleep(delay)
                 continue
             if path == "/me/player/play":
@@ -125,7 +121,6 @@ class SpotifyClient:
         for page in self._pages(path, params, max_items):
             yield from page
 
-    # ---- user data -------------------------------------------------------
     def me(self) -> dict:
         return self._request("GET", "/me")
 
@@ -155,7 +150,6 @@ class SpotifyClient:
             raise ValueError("Select at least one track to play.")
         self._request("PUT", "/me/player/play", json={"uris": uris})
 
-    # ---- catalog ---------------------------------------------------------
     def artist_tracks(self, artist: str) -> list[Track]:
         """Search, not the restricted top-tracks endpoint. Never trust a fuzzy hit."""
         name = artist.strip().casefold()
@@ -223,7 +217,6 @@ class SpotifyClient:
         row, grade = best(self.memory.by(artist), name, artist)
         return row.cover if row and grade <= SAME else None
 
-    # ---- playlists -------------------------------------------------------
     def create_playlist(self, name: str, description: str = "", public: bool = False) -> dict:
         return self._request(
             "POST", "/me/playlists",
@@ -247,7 +240,6 @@ class SpotifyClient:
     def playlist_items(self, playlist_id: str) -> Iterator[dict]:
         for row in self._paged(f"/playlists/{playlist_id}/items",
                                {"additional_types": "track,episode"}):
-            # Keep unavailable items in the diff. Older API responses use "track".
             yield row.get("item") or row.get("track") or {}
 
     def replace_items(self, playlist_id: str, uris: list[str]) -> str:
@@ -287,8 +279,6 @@ def _cooldown(resp: httpx.Response) -> tuple[int, str]:
         reason = "quota"
     elif delay is not None or "RATE_LIMIT_EXCEEDED" in reasons:
         reason = "rate"
-    # Without a usable Retry-After, pause locally for a minute rather than guessing
-    # the server's reset time and repeatedly retrying a potentially exhausted quota.
     return (max(1, delay) if delay is not None else 60), reason
 
 

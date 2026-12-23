@@ -16,7 +16,7 @@ class Settings:
     llm_model: str
     embedding_model: str
     home: Path
-    llm_edit: bool = True  # let the LLM pick the final songs, not only read unusual requests
+    llm_edit: bool = True
 
     @property
     def token_path(self) -> Path:

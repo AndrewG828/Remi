@@ -55,7 +55,7 @@ export function App({ initialStatus }: { initialStatus: Status }) {
   });
   function dismissWelcome() {
     setWelcome(false);
-    try { sessionStorage.setItem(welcomeKey, "done"); } catch { /* Optional. */ }
+    try { sessionStorage.setItem(welcomeKey, "done"); } catch {}
   }
 
   const setTab = useCallback((t: Tab) => {
@@ -65,7 +65,6 @@ export function App({ initialStatus }: { initialStatus: Status }) {
     try {
       if (tabFromHash(tabs) !== t) window.history.pushState(null, "", `#/${t}`);
     } catch {
-      /* sandboxed contexts */
     }
     window.scrollTo({ top: 0 });
   }, [tabs]);
@@ -125,12 +124,11 @@ export function App({ initialStatus }: { initialStatus: Status }) {
       try {
         sessionStorage.setItem(syncKey + ":mode", mode);
         sessionStorage.setItem(syncKey, jobId);
-      } catch { /* Storage can be unavailable in a private window. */ }
+      } catch {}
       const result = await pollJob<{ mode: SyncMode; tracks: number; artists: number }>(jobId, ({ progress, message }) =>
         setSync({ mode, progress, message }),
       );
       setSyncNotice({ message: `${result.mode === "quick" ? "Quick" : "Full"} sync complete: ${result.tracks.toLocaleString()} tracks and ${result.artists.toLocaleString()} artists.` });
-      // Reload Taste and its library snapshot if visible, otherwise fetch them on the next visit.
       setProfileVersion((version) => version + 1);
       refreshStatus();
     } catch (e) {
@@ -140,7 +138,7 @@ export function App({ initialStatus }: { initialStatus: Status }) {
       try {
         sessionStorage.removeItem(syncKey);
         sessionStorage.removeItem(syncKey + ":mode");
-      } catch { /* Storage is optional. */ }
+      } catch {}
       syncing.current = false;
       setSync(null);
     }
@@ -150,14 +148,13 @@ export function App({ initialStatus }: { initialStatus: Status }) {
     try {
       const jobId = sessionStorage.getItem(syncKey);
       if (jobId) void syncSpotify(sessionStorage.getItem(syncKey + ":mode") === "quick" ? "quick" : "full", jobId);
-    } catch { /* Storage is optional. */ }
+    } catch {}
   }, [syncSpotify, syncKey]);
 
   useEffect(() => {
     const synced = status?.profile.synced_at;
     if (!synced || !status?.user?.id || !status.logged_in || loggingIn || cooldown ||
         !spotify.usage || sync) return;
-    // A return after several days needs one catch-up, not one per missed day.
     let due = new Date(synced * 1000).setHours(24, 0, 0, 0);
     let stopped = false;
     let pending = false;
@@ -177,7 +174,6 @@ export function App({ initialStatus }: { initialStatus: Status }) {
         if (result.job_id && !syncing.current) await syncSpotify("quick", result.job_id);
         else if (!stopped) void refreshUsage();
       } catch {
-        // A sleeping laptop or offline server should not cause a retry loop.
         due = new Date().setHours(24, 0, 0, 0);
         if (!stopped) void refreshUsage();
       } finally {
@@ -240,7 +236,6 @@ export function App({ initialStatus }: { initialStatus: Status }) {
   const startFrom = (prompt: string, starters?: MixStarters) => {
     if (create.job) return;
     const draft = { ...emptyCreate, prompt, starters };
-    // Start selected mixes in the click handler, never a mount effect or state updater.
     if (starters) void generateMix(draft, setCreate, guest);
     else setCreate(draft);
     setTab("create");

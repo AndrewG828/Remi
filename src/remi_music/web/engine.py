@@ -13,7 +13,7 @@ import math
 import os
 import re
 import threading
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from functools import cache
@@ -40,9 +40,9 @@ from . import eval_ranker
 
 _POOL_TTL = 5 * 60
 _POOL_LIMIT = 12
-_CHART = 500  # all songs on a chart. Asking for fewer doesn't save a request.
-_UNREACHABLE = (httpx.HTTPError, OSError, RuntimeError, ValueError)  # how a catalog that's down fails
-_NOTES = re.compile(r"[(\[]|\s[-–—]\s|\s(?=(?:feat|ft|featuring)\b)", re.I)  # where they start in a title
+_CHART = 500
+_UNREACHABLE = (httpx.HTTPError, OSError, RuntimeError, ValueError)
+_NOTES = re.compile(r"[(\[]|\s[-–—]\s|\s(?=(?:feat|ft|featuring)\b)", re.I)
 _DUET = ("feat", "ft", "featuring", "with")
 
 
@@ -62,17 +62,23 @@ def _keeps_to(intent: Intent, matcher: Matcher | None, r: Request | None, catalo
 
     A lookup tells how long a song is and whether it's explicit, but not its language or its genre. Those
     are judged by the artist's songs in the table. An artist the table doesn't have must be on the genre's
-    own playlists, and most songs of that genre must meet the limits. None if no song can qualify.
+    own playlists, unless they're close to one the request names, and most songs of that genre must meet the
+    limits. No lookup says when a song came out, how fast it is, or whose song it was first.
+
+    The mix has passed over the songs that the table has, so they only come back at Discovery 0, where a
+    listener may have more that are allowed. None if no song can qualify.
     """
     banned = [*filter(None, map(_spaced, intent.exclude_artists))]
 
     def left_out(t: Track) -> bool:
         credited = _spaced(t.artist, *getattr(t, "credits", ())) + _notes(t)
-        title = _spaced(t.name)  # may name them too, but short names are often just words
+        title = _spaced(t.name)
         return any(name in credited or len(name.strip()) > 3 and name in title for name in banned)
 
     if matcher is None or r is None or not r.has_direction:
         return lambda t: not (banned and left_out(t))
+    if r.halves:
+        _, r = r.sides()
 
     a, f, titled = matcher.atlas, r.facets, [*filter(None, map(_spaced, r.facets.titled))]
 
@@ -85,15 +91,11 @@ def _keeps_to(intent: Intent, matcher: Matcher | None, r: Request | None, catalo
             kinds.append((a.genre_fit(labels) >= 0.45) & (a.years >= first) & (a.years <= last))
         return np.any(kinds, axis=0)
 
-    # The mix passed over the songs that the table has. But it only ranks the best matches, and at Discovery 0
-    # a listener may have other songs that are allowed.
     spare = np.zeros(len(a), dtype=bool) if intent.discovery else matcher.limits(r) & of(f.asks)
     asks = [ask for ask in f.asks if not ask.era]
-    # No lookup says when a song came out, how fast it is, or whose song it was first.
-    untold = f.era or f.covers or f.tempo or f.asks and not asks
+    untold = f.era or f.covers or f.tempo or "drums" in f.avoid_takes or f.asks and not asks
     clean = f.clean or any(vocab.CUES[c].clean for c in f.cues if c in vocab.CUES)
-    holiday = "holiday" in f.genres  # which songs' titles tell, whatever else their artists make
-    # The limits that a lookup doesn't tell.
+    holiday = "holiday" in f.genres
     rest = replace(f, clean=False, cues={}, seconds=None, titled=[], take=None)
     rest = replace(rest, avoid_takes=[], avoid_songs=[])
     within = matcher.limits(replace(r, banned=set(), facets=rest)) & (not untold)
@@ -101,9 +103,7 @@ def _keeps_to(intent: Intent, matcher: Matcher | None, r: Request | None, catalo
     songs = np.bincount(a.owner, minlength=len(a.artists))
     suits = np.bincount(a.owner, within, len(songs)) >= 0.8 * songs
     suits &= np.bincount(a.owner, kind, len(songs)) >= 0.5 * songs
-    # The table has few songs of some kinds, or none. Then what's typical of all music counts too.
     typical = (within & kind).sum() + within.mean() >= 0.8 * (kind.sum() + 1)
-    # Those close to an artist the request names don't have to be on the genre's playlists too.
     anyone = not asks or bool(intent.seed_artists or intent.reference_tracks)
 
     @cache
@@ -113,7 +113,7 @@ def _keeps_to(intent: Intent, matcher: Matcher | None, r: Request | None, catalo
         return {norm(t.artist) for chart in charts for t in chart}
 
     def is_a(t: Track, take: str) -> bool:
-        return any(f" {word} " in _notes(t) for word in (_DUET if take == "duet" else [take]))
+        return any(f" {word} " in _notes(t) for word in (_DUET if take in ("duet", "collab") else [take]))
 
     def keeps(t: Track) -> bool:
         if t.key in have or banned and left_out(t):
@@ -215,7 +215,7 @@ class Ranking:
                 try:
                     engine = os.getenv("REMI_ENGINE") or os.getenv("THEMUSIC_ENGINE", "auto")
                     self._model = load_item_model(self.home, engine)
-                except Exception:  # a broken or partial model shouldn't take the app down
+                except Exception:
                     self._model = None
                 self._loaded = True
             return self._model
@@ -273,10 +273,9 @@ class Ranking:
         keeps = _keeps_to(intent, matcher, request, catalog, have)
         gap = replace(intent, length=intent.length - len(chosen))
         try:
-            # At Discovery 0 only the listener's own songs can be added.
             if keeps is None or listener and not intent.discovery and not any(map(keeps, listener.songs)):
                 return chosen
-            if chosen and 0 < intent.discovery < 1:  # ask for the familiar songs that are missing, if any fit
+            if chosen and 0 < intent.discovery < 1:
                 familiar = intent.length - math.floor(intent.length * intent.discovery + 0.5)
                 familiar -= sum(listener.known(c.track) for c in chosen)
                 familiar = len([*islice(filter(keeps, listener.songs), max(familiar, 0))])
@@ -288,7 +287,13 @@ class Ranking:
             if not chosen:
                 raise
             return chosen
-        return chosen + [c for c in rest if c.track.key not in have]
+        used = Counter(norm(c.track.artist) for c in chosen)
+        for c in rest:
+            artist, most = norm(c.track.artist), intent.facets.per_artist
+            if c.track.key not in have and not (most and used[artist] >= most):
+                chosen.append(c)
+                used[artist] += 1
+        return chosen
 
     def look_up(self, catalog: Catalog, embedder: Embedder, taste: TasteProfile, intent: Intent,
                 seed_tracks: tuple[Track, ...] = (), in_library=None, *, keeps: Callable[[Track], bool],
@@ -303,7 +308,6 @@ class Ranking:
         if intent.length <= 0:
             return []
         rec = self.build_recommender(_Sifted(catalog, keeps), embedder, taste)
-        # All of a listener's history says what they like, but only some of it can be picked.
         ours = {k: t for k, t in taste.tracks.items() if keeps(t)}
         picker = self.build_recommender(catalog, embedder, replace(taste, tracks=ours))
         seed_tracks = tuple(filter(keeps, seed_tracks))
@@ -318,8 +322,6 @@ class Ranking:
         rec.cfg.strict_mix = True
         pool = None
         if pool_key:
-            # The profile is deserialized afresh per job. Fingerprint values, not object
-            # identity or just counts; don't retain a copy of the user's full track list.
             key = (pool_key, taste.spotify_derived, hash(tuple(taste.artist_weights.items())),
                    hash(tuple(taste.track_weights.items())), intent.raw_prompt, tuple(intent.seed_artists),
                    tuple(intent.moods), tuple(intent.genres), intent.energy, tuple(intent.exclude_artists),
@@ -335,7 +337,6 @@ class Ranking:
                     expiry, pool = pools[key]
                     pools.move_to_end(key)
 
-        # Catalog/model work is deliberately outside the lock (web jobs already run serially).
         if pool is None:
             pool = rec.prepare(intent)
             expiry = monotonic() + _POOL_TTL
@@ -349,8 +350,6 @@ class Ranking:
         if pool.expandable:
             target = math.floor(intent.length * intent.discovery + 0.5)
             fresh = sum(not (taste.knows(c.track) or (in_library and in_library(c.track))) for c in chosen)
-            # A deeper catalog can't find more familiar songs for an artist if all
-            # qualifying history was already included and there's no separate library.
             short = (fresh < target or (in_library and len(chosen) - fresh < intent.length - target)
                      or (intent.discovery > 0 and len(chosen) < intent.length))
             if short or any(c.track.key in exclude_keys for c in chosen):
@@ -361,8 +360,6 @@ class Ranking:
                     if not chosen:
                         raise
 
-        # Keep the ordinary refill and all successful mixes unchanged. A reserve
-        # can only help the familiar side if there is library membership data.
         lookup = getattr(catalog, "cached_artist_tracks", None)
         if (lookup and chosen and not pinned and rec.item_model is None
                 and eval_ranker.ranker_mode() == "balanced"):
@@ -396,7 +393,6 @@ class Ranking:
         )
 
 
-# Human-readable names for the ranking features, in display order.
 FEATURE_LABELS = {
     "vibe": "Vibe match",
     "seed": "Close to your seeds",
@@ -406,7 +402,6 @@ FEATURE_LABELS = {
     "tag_hit": "Mood/genre playlists",
     "pop": "Popularity",
     "known": "Familiarity",
-    # Parts of the match with the song facts.
     "genre": "Genre",
     "sound": "Energy and tone",
     "mood": "Mood",
@@ -433,7 +428,7 @@ def contributions(c: Candidate, discovery: float, prompt_mode: bool = True,
     Whatever isn't explained by the weighted features (neighborhood penalties and
     their embedding refunds, untagged-track penalty) is reported as "adjust".
     """
-    if c.sources & {"atlas", "catalog"}:  # already a sum of weighted parts
+    if c.sources & {"atlas", "catalog"}:
         return {k: round(v, 3) for k, v in c.features.items()}
     w = w or Weights()
     vibe_w, tag_w = (w.vibe, w.tag_hit) if prompt_mode else (0.0, 0.0)

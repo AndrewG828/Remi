@@ -45,7 +45,6 @@ function Ballot({ trial, recent }: { trial: Trial; recent: () => void }) {
   const result = useRef<HTMLDivElement>(null);
   useEffect(() => { if (verdict) result.current?.focus(); }, [verdict]);
 
-  // Shared tracks can occupy different positions in each mix.
   const indices = (tracks: Track[]) => tracks.flatMap((t, i) => kept.includes(t.key) ? [i] : []);
   async function vote(winner: Choice) {
     setSaving(true);
@@ -137,7 +136,6 @@ export function CompareMixes({ prompt, length, discovery, starters }: Settings) 
     }
   }, [view?.kind]);
 
-  // Only explicit clicks start jobs. Ignore late replies after closing or switching views.
   async function open(body?: object) {
     request.current.cancelled = true;
     const signal = request.current = { cancelled: false };

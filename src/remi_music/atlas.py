@@ -19,33 +19,38 @@ import numpy as np
 from . import vocab
 from .models import Track, norm
 
-# How much a song belongs to a genre it's rated for: 9 is a textbook example, 7 is clearly that genre,
-# 5 is a crossover and 3 only a tinge.
 STRENGTH = np.array([0, 0.03, 0.08, 0.2, 0.32, 0.48, 0.65, 0.84, 0.94, 1.0], dtype=np.float32)
 SUBJECT_WEIGHTS = np.array([1.0, 0.85, 0.7], dtype=np.float32)
-_LABELS = 5  # genres per song, at most
+_LABELS = 5
 _FEELING = {name: k for k, name in enumerate(vocab.FEELINGS)}
-# Song keys leave out a guest in brackets. Some titles have none, like "Team Side Feat. RCB", or are cut off
-# before the last one.
 _FEATURING = re.compile(r"[\s(\[](?:feat|ft|featuring)\.?\s.*", re.I)
 
 
 @dataclass(frozen=True)
 class Artist:
+    """An artist's row. The table marks some of the other names in it.
+
+    vocal: f, m, x (mixed) or i (instrumental)
+    common: "w" for a name that's also an everyday word, so it takes more than the word to mean the artist,
+        "t" for one that is without its "The", and "s" for a sound or a setting, which is only the artist
+        after "by" or "like"
+    everyday: nicknames that are also everyday words, "~Stones"
+    singers: members who also have songs of their own, "+Sting"
+    leader: the one of them it's named after, "=Tom Petty" for his Heartbreakers
+    """
+
     id: int
     name: str
     fans: int
     language: str
-    vocal: str  # f, m, x (mixed) or i (instrumental)
+    vocal: str
     genres: tuple[str, ...]
     related: tuple[int, ...]
     aka: tuple[str, ...] = ()
-    # "w": also an everyday word, so it takes more than the word to mean the artist. "t": one without its
-    # "The". "s": usually a sound or setting, and only the artist after "by" or "like", even when it's all
-    # a request says.
     common: str = ""
-    everyday: frozenset[str] = frozenset()  # nicknames that are also everyday words, "~Stones" in the table
-    singers: tuple[str, ...] = ()  # members who also have songs of their own, "+Sting" in the table
+    everyday: frozenset[str] = frozenset()
+    singers: tuple[str, ...] = ()
+    leader: str = ""
 
 
 def _rated(text: str, table: dict[str, tuple[int, int]], title: str) -> list[tuple[int, int]]:
@@ -58,7 +63,18 @@ def _rated(text: str, table: dict[str, tuple[int, int]], title: str) -> list[tup
 
 
 class Atlas:
-    """Column arrays over the songs, plus lookups by catalog id, song key and artist name."""
+    """Column arrays over the songs, plus lookups by catalog id, song key and artist name.
+
+    sound: energy, valence and danceability, from 1 to 9
+    feel: 0 to 9 for each of vocab.FEELINGS
+    tempo: beats per minute, or 0 when nobody measured it
+    strength: how much a song belongs to each of its genres. A 9 is a textbook example, a 5 a crossover and a
+        3 only a tinge.
+    credits: other performers, when the title doesn't name them
+    suits: what a song is for among its artist's songs, as letters of picks.LETTERS
+    groups: the groups that someone with songs of their own sings in
+    bands: the ones named after someone who has a row too
+    """
 
     def __init__(self, lines: Iterable[str], together: Iterable[str] = ()):
         genre = {g: i for i, g in enumerate(vocab.GENRES)}
@@ -67,23 +83,24 @@ class Atlas:
         self.titles: list[str] = []
         self.about: list[tuple[str, ...]] = []
         self.languages: list[str] = []
-        self.credits: list[tuple[str, ...]] = []  # other performers, when the title doesn't name them
-        self.suits: list[str] = []  # what it's for among the artist's songs, as letters of picks.LETTERS
+        self.credits: list[tuple[str, ...]] = []
+        self.suits: list[str] = []
         ids, years, ranks, rated, evd = ([] for _ in range(5))
         feel, owner, flags, sure, seconds, albums, tempo = ([] for _ in range(7))
         for line in lines:
             row = line.rstrip("\n").split("\t")
             if not row[0] or row[0].startswith("#"):
                 continue
-            row += [""] * (14 - len(row))  # some editors trim empty last cells
+            row += [""] * (14 - len(row))
             if row[0].startswith("@"):
                 others = [x for x in row[7].split("|") if x]
                 self.artists.append(Artist(
                     int(row[0][1:]), row[1], int(row[2]), row[3], row[4], tuple(row[5].split(",")),
                     tuple(int(x) for x in row[6].split(",") if x),
-                    tuple(dict.fromkeys(x.lstrip("~") for x in others if x[0] != "+")), row[8],
+                    tuple(dict.fromkeys(x.lstrip("~") for x in others if x[0] not in "+=")), row[8],
                     frozenset(x[1:] for x in others if x[0] == "~"),
-                    tuple(x[1:] for x in others if x[0] == "+")))
+                    tuple(x[1:] for x in others if x[0] in "+="),
+                    next((x[1:] for x in others if x[0] == "="), "")))
                 continue
             artist = self.artists[-1]
             ids.append(int(row[0]))
@@ -110,22 +127,22 @@ class Atlas:
         self.ids = np.array(ids, dtype=np.int64)
         self.years = np.array(years, dtype=np.int16)
         self.pop = np.array(ranks, dtype=np.float32) / 100
-        self.sound = np.array(evd, dtype=np.float32).reshape(n, 3)  # energy, valence, danceability
+        self.sound = np.array(evd, dtype=np.float32).reshape(n, 3)
         genres = np.array(rated, dtype=np.int16).reshape(n, _LABELS, 2)
         self.genres, self.strength = genres[..., 0], STRENGTH[genres[..., 1]]
         letters = np.frombuffer("".join(feel).encode("ascii"), dtype=np.uint8)
-        self.feel = (letters - ord("0")).reshape(n, len(_FEELING))  # 0 to 9 for each of vocab.FEELINGS
+        self.feel = (letters - ord("0")).reshape(n, len(_FEELING))
         self.owner = np.array(owner, dtype=np.int32)
         self.sure = np.array(sure, dtype=np.int8)
         self.seconds = np.array(seconds, dtype=np.int32)
         self.albums = albums
-        self.tempo = np.array(tempo, dtype=np.int16)  # beats per minute, 0 when nobody measured it
+        self.tempo = np.array(tempo, dtype=np.int16)
         self.fans = np.array([a.fans for a in self.artists], dtype=np.float32)[self.owner] if n else self.pop
         self.language = np.array(self.languages, dtype="<U3")
         vocal = np.array([a.vocal for a in self.artists] or [""], dtype="<U1")
         self.vocal = vocal[self.owner] if n else vocal[:0]
         for name, mark in (("instrumental", "I"), ("acoustic", "A"), ("holiday", "H"), ("kids", "K"),
-                           ("alternate", "V"), ("explicit", "E")):
+                           ("alternate", "V"), ("explicit", "E"), ("meant", "T"), ("alone", "N")):
             setattr(self, name, np.array([mark in f for f in flags], dtype=bool))
         self.subjects = {s: k for k, s in enumerate(dict.fromkeys(x for about in self.about for x in about))}
         none = [len(self.subjects)] * 3
@@ -136,7 +153,7 @@ class Atlas:
         self._key: dict[str, int] = {}
         for i, title in enumerate(self.titles):
             self._key.setdefault(f"{names[owner[i]]}::{norm(title)}", i)
-        for i, title in enumerate(self.titles):  # a song that really has the shorter title comes first
+        for i, title in enumerate(self.titles):
             if (plain := _FEATURING.sub("", title)) != title:
                 self._key.setdefault(Track(plain, self.artists[owner[i]].name).key, i)
         self._artist: dict[str, int] = {}
@@ -145,10 +162,15 @@ class Atlas:
             if a.fans > self.artists[best].fans:
                 self._artist[names[j]] = j
         self._artist_id = {a.id: j for j, a in enumerate(self.artists)}
-        self.groups: dict[str, list[str]] = {}  # the groups that someone with songs of their own sings in
+        self.groups: dict[str, list[str]] = {}
         for j, a in enumerate(self.artists):
             for singer in a.singers:
                 self.groups.setdefault(norm(singer), []).append(names[j])
+        self.bands: dict[int, list[int]] = {}
+        for j, a in enumerate(self.artists):
+            if a.leader and (leader := self._artist.get(norm(a.leader))) is not None:
+                self.bands.setdefault(leader, []).append(j)
+        self.leader = {j: leader for leader, bands in self.bands.items() for j in bands}
         order = np.argsort(self.owner, kind="stable")
         starts = np.searchsorted(self.owner[order], np.arange(len(self.artists) + 1))
         self._songs = [order[starts[j]:starts[j + 1]] for j in range(len(self.artists))]
@@ -186,7 +208,6 @@ class Atlas:
             table /= np.maximum(table.sum(axis=1, keepdims=True), 1e-6)
         return 0.65 * songs + 0.35 * own
 
-    # ---- lookups ---------------------------------------------------------
     def key(self, i: int) -> str:
         """Same identity as `Track.key`, so taste profiles and models line up."""
         return f"{norm(self.artists[self.owner[i]].name)}::{norm(self.titles[i])}"
@@ -227,7 +248,6 @@ class Atlas:
                      listeners=int(self.pop[i] * 1_000_000), deezer_id=int(self.ids[i]),
                      image_url=f"https://api.deezer.com/album/{self.albums[i]}/image?size=medium")
 
-    # ---- fit to a request, each in [0, 1] ----------------------------------
     @staticmethod
     def wanted(genres: Iterable[str]) -> np.ndarray:
         """How close every genre is to the nearest of these."""

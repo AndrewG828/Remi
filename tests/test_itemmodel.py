@@ -24,7 +24,7 @@ def test_load_item_model_and_engine_status(tmp_path):
     cluster_model("item2vec").save(tmp_path / "models" / "item2vec")
     assert load_item_model(tmp_path).name == "item2vec"
     cluster_model("als").save(tmp_path / "models" / "als")
-    assert load_item_model(tmp_path, "auto").name == "als"  # ALS preferred
+    assert load_item_model(tmp_path, "auto").name == "als"
     assert load_item_model(tmp_path, "item2vec").name == "item2vec"
     assert load_item_model(tmp_path, "heuristic") is None
     st = engine_status(tmp_path)
@@ -36,7 +36,6 @@ def test_neighbors_stay_in_cluster():
     q = m.vector(NIGHT[0])
     nb = m.neighbors(q, k=10, exclude={NIGHT[0].key})
     assert len(nb) == 10 and all(t.key in {n.key for n in NIGHT} for t, _ in nb)
-    # anchor form and artist exclusion
     nb = m.neighbors(m.vectors[[0, 1]], k=5, exclude_artists={norm("Night Artist 2")})
     assert all(norm(t.artist) != "night artist 2" for t, _ in nb)
 
@@ -68,7 +67,6 @@ def test_multi_anchor_keeps_each_corner_of_taste():
     anchors, w = m.taste_anchors(taste)
     assert anchors.shape == (6, m.dim)
     s = m.anchor_scores(anchors, w, p=3)
-    # both clusters score well above zero, unlike a centroid that sits between them
     assert s[m.index[NIGHT[5].key]] > 0.2 and s[m.index[PARTY[5].key]] > 0.2
     assert m.anchor_scores(np.zeros((0, m.dim))).shape == (len(m),)
 
@@ -91,4 +89,4 @@ def test_als_factors_roundtrip_and_fold_in(tmp_path):
     assert scores[m2.index[NIGHT[8].key]] > scores[m2.index[PARTY[8].key]]
     f = m2.factor_matrix([Track("unseen", "Night Artist 1"), Track("x", "Nobody")])
     assert f[0] @ u > 0 and not f[1].any()
-    assert cluster_model().fold_in(taste) is None  # no factors -> no fold-in
+    assert cluster_model().fold_in(taste) is None

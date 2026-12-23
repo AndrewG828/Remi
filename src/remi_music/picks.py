@@ -4,13 +4,17 @@
 ones that come close. Songs are ids from atlas.tsv, so a list only has songs the atlas knows. The picks
 don't replace the match with a request. They count for songs that suit it in ways the ratings can't tell,
 like a wedding standard. See docs/atlas.md.
+
+`SITUATIONS` says which lists of a style suit each cue. `LETTERS` stand for the same situations in the last
+columns of atlas.tsv, which tell what a song suits among its artist's songs. A capital is for their best
+ones, and * and ! for the songs that show what the artist is about.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from importlib.resources import files
 
 import numpy as np
@@ -18,11 +22,9 @@ import numpy as np
 from . import vocab
 from .models import Facets
 
-ANY = "any"  # the lists for a situation when no style is asked for
-ABOUT = "about"  # the lists of songs about a subject, by its name in topics.tsv
-MOMENT = "moment"  # the lists for an everyday situation, by its name in moments.tsv
-# What songs on a list are worth, from the first to the last: those that are just right, and those that come
-# close. A strict grader objected to 3% of the first kind, 9% of the second and 24% of songs on no list.
+ANY = "any"
+ABOUT = "about"
+MOMENT = "moment"
 _RIGHT, _CLOSE = (1.0, 0.8), (0.5, 0.35)
 
 
@@ -35,7 +37,6 @@ def _weights(text: str) -> dict[str, dict[str, float]]:
     return out
 
 
-# Which lists of a style suit each cue. The lists without a style are kept by cue.
 SITUATIONS = _weights("""
 chill: chill and relaxed
 mellow: chill and relaxed
@@ -130,8 +131,6 @@ shower: singing along=.7, happy and feel-good=.6
 """)
 
 
-# The last column of atlas.tsv: what a song suits among its artist's songs, a letter for each. A capital
-# is for their best ones, and * and ! for the songs that show what the artist is about.
 LETTERS = dict(zip("abcdefghijklmnopqrstuvwxyz", (
     "chill and relaxed", "sad", "heartbreak", "romantic", "happy and feel-good", "hopeful and uplifting",
     "angry",
@@ -158,21 +157,23 @@ class Picks:
 
     def __init__(self, lines: Iterable[str], row: dict[int, int]):
         self._row, self._size = row, len(row)
-        self._on: dict[int, list[tuple[int, float]]] | None = None  # song -> whose lists have it, its worth
-        self._lists: dict[tuple[str, str], str | tuple[np.ndarray, np.ndarray]] = {}
+        self._on: dict[int, list[tuple[int, float]]] | None = None
+        self._said: dict[tuple[str, str], str] = {}
+        self._lists: dict[tuple[str, str], tuple[np.ndarray, np.ndarray]] = {}
         for line in lines:
             if line[:1] not in "#\n":
                 key, situation, songs = line.rstrip("\n").split("\t")
-                self._lists[key, situation] = songs
-        styles = (key for key, situation in self._lists if situation and key not in (ANY, ABOUT, MOMENT))
+                self._said[key, situation] = songs
+        styles = (key for key, situation in self._said if situation and key not in (ANY, ABOUT, MOMENT))
         self.styles = dict.fromkeys(styles)
 
     def _list(self, key: str, situation: str) -> tuple[np.ndarray, np.ndarray]:
         """A list's rows in the atlas, best first, and what each is worth."""
-        found = self._lists.get((key, situation), "")
-        if isinstance(found, str):
+        found = self._lists.get((key, situation))
+        if found is None:
             rows, worth = [], []
-            for part, (first, last) in zip(found.split("|"), (_RIGHT, _CLOSE), strict=False):
+            said = self._said.get((key, situation), "").split("|")
+            for part, (first, last) in zip(said, (_RIGHT, _CLOSE), strict=False):
                 songs = [self._row[int(x)] for x in part.split(",") if x and int(x) in self._row]
                 rows += songs
                 worth += np.linspace(first, last, len(songs)).tolist()
@@ -182,6 +183,17 @@ class Picks:
     def songs(self, key: str, situation: str = "") -> np.ndarray:
         """Rows in the atlas, best first. Songs like a song are kept by its id, like an artist by "@id"."""
         return self._list(key, situation)[0]
+
+    @cached_property
+    def times(self) -> np.ndarray:
+        """On how many lists each song is."""
+        said = ",".join(self._said.values()).replace("|", ",").split(",")
+        songs = np.array([x for x in said if x], dtype=np.int64)
+        idents = np.fromiter(self._row, dtype=np.int64, count=self._size)
+        order = np.argsort(idents)
+        at = order[np.minimum(np.searchsorted(idents, songs, sorter=order), self._size - 1)]
+        rows = np.fromiter(self._row.values(), dtype=np.int64, count=self._size)
+        return np.bincount(rows[at[idents[at] == songs]], minlength=self._size)
 
     def listed(self, ident: int) -> bool:
         """Whether a song has a list of songs to play next to it."""
@@ -199,13 +211,13 @@ class Picks:
         """How well each song goes next to one, up to 1. Its own list says more than other songs' lists."""
         if self._on is None:
             self._on = defaultdict(list)
-            for key, situation in list(self._lists):
+            for key, situation in self._said:
                 if not situation and key.isdigit() and int(key) in self._row:
                     for k, worth in zip(*self._list(key, ""), strict=True):
                         self._on[int(k)].append((int(key), float(worth)))
         hosts, shared = np.zeros((2, self._size), dtype=np.float32)
         found = self._on.get(song, [])
-        for host, near in found:  # it's on their list, so they and the rest of that list are like it
+        for host, near in found:
             others, worth = self._list(str(host), "")
             hosts[self._row[host]] = near
             shared[others] += near * worth
@@ -243,7 +255,6 @@ def near_styles(picks: Picks, f: Facets) -> dict[str, float]:
     for ask in f.asks:
         add(ask.style, 1.0)
         labels = [ask.style] if ask.style in vocab.GENRES else ask.genres
-        # "Yacht rock" isn't any soft rock, but "90s hip hop" is just what the lists of those years are about.
         exact = 0.4 if ask.style and ask.style not in vocab.GENRES else 1.0
         dated = ask.style[:1].isdigit()
         wider = set.intersection(*({label, *vocab.ancestors(label)} for label in labels)) if labels else ()

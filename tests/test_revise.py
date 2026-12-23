@@ -6,17 +6,19 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from remi_music.atlas import Atlas
 from remi_music.deezer import Deezer
 from remi_music.embed import HashingEmbedder
 from remi_music.explain import fits, genre, heard, years
 from remi_music.history import TasteProfile
 from remi_music.intent import HeuristicIntentParser
+from remi_music.match import Matcher
 from remi_music.mix import build
 from remi_music.web.app import create_app
 from remi_music.web.jobs import JobManager
 from remi_music.web.services import Services
 
-from .sample import sample_matcher
+from .sample import artist, sample_matcher, song
 
 NOW = date.today().year
 
@@ -69,7 +71,7 @@ def test_a_change_keeps_pins_and_what_still_fits(app):
     assert len(out["tracks"]) == 10 and out["tracks"][2]["key"] == songs[2]["key"]
     assert out["tracks"][2]["pinned"] and artist not in {t["artist"] for t in out["tracks"]}
     before = {t["key"] for t in songs if t["artist"] != artist}
-    assert len(before & {t["key"] for t in out["tracks"]}) >= 0.6 * len(before)  # the test table is small
+    assert len(before & {t["key"] for t in out["tracks"]}) >= 0.6 * len(before)
 
     again = app("/api/refresh", {"tracks": out["tracks"], "prompt": out["prompt"], "change": "make it longer",
                                  "discovery": 1})
@@ -93,8 +95,16 @@ def test_a_change_that_every_song_fits_is_remembered(app):
     assert "Metallica" not in {t["artist"] for t in mix}
     kept = app("/api/refresh", {"prompt": PROMPT, "change": "no Metallica", "tracks": mix, "discovery": 1})
     same = [new["key"] == old["key"] for new, old in zip(kept["tracks"], mix, strict=True)]
-    assert sum(same) >= 9  # the test table is small
+    assert sum(same) >= 9
     assert {"kind": "skip", "label": "Skip", "value": "Metallica"} in kept["intent"]["heard"]
+
+
+def test_other_songs_for_the_same_request(app):
+    mix = app("/api/playlist", {"prompt": PROMPT, "length": 8, "discovery": 1})["tracks"]
+    mix[0]["pinned"] = True
+    out = app("/api/refresh", {"tracks": mix, "prompt": PROMPT, "change": "surprise me", "discovery": 1})
+    assert "prompt" not in out and out["tracks"][0]["key"] == mix[0]["key"]
+    assert not {t["key"] for t in mix[1:]} & {t["key"] for t in out["tracks"][1:]}
 
 
 def test_too_many_changes(app):
@@ -147,6 +157,13 @@ def test_fits_compares_to_the_artist_named():
     r = matcher.request(matcher.read("songs like Phoebe Bridgers"))
     others = [c for c in build(matcher, r, 10) if c.track.artist != "Phoebe Bridgers"]
     assert any("close to Phoebe Bridgers" in fits(matcher, r, c.track) for c in others)
+
+
+def test_a_listed_song_says_which_subject_it_is_for():
+    rows = [artist(1, "Ann"), song(1, "Umbrella", about="devotion"), song(2, "Sun", about="devotion")]
+    matcher = Matcher(Atlas(rows), ["about\train\t1\n"])
+    r = matcher.request(matcher.read("songs about rain"))
+    assert [fits(matcher, r, matcher.atlas.track(k)) for k in (0, 1)] == [["about rain"], []]
 
 
 def test_a_mix_of_picked_artists_can_be_changed(app):

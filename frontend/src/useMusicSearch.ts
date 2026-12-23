@@ -9,14 +9,12 @@ export type Results = {
 type Kind = "library" | "tracks" | "artists";
 type Entry = { key: string; data?: Results; failed?: boolean };
 
-// Each half can finish, fail or be retried without interrupting the other.
 function useLookup(query: string, kind: Kind) {
   const catalog = kind !== "library";
   const key = query.normalize("NFC").toLowerCase();
   const [entry, setEntry] = useState<Entry>();
   const [attempt, setAttempt] = useState(0);
   const flush = useRef<(() => void) | undefined>();
-  // Per mounted account, memory only. Never cache mutable private library results.
   const cache = useRef(new Map<string, { data: Results; expires: number }>());
 
   useEffect(() => {

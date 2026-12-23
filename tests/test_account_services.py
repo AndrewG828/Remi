@@ -48,7 +48,6 @@ def test_account_services(tmp_path, monkeypatch):
     shared.record("GET", "/me")
     assert b.get("/api/spotify-usage").json()["total"] == 1
 
-    # Use the same fake Spotify identity to exercise the app boundary itself.
     job_id = a.post("/api/sync").json()["job_id"]
     assert a.app.state.jobs.wait(job_id).status == "done"
     assert b.get(f"/api/jobs/{job_id}").status_code == 404

@@ -132,7 +132,6 @@ def playlist(
         LLMIntentParser(s.llm_api_key, s.llm_base_url, s.llm_model)
         if s.llm_api_key and s.llm_model else HeuristicIntentParser(catalog.artist_exists)
     )
-    # Naming an engine asks for its live lookups instead of the bundled song facts.
     editor = (Editor(s.llm_api_key, s.llm_base_url, s.llm_model)
               if s.llm_api_key and s.llm_model and s.llm_edit else None)
     ranking = Ranking(s.home, load_matcher if engine == "auto" else None, editor)
@@ -251,8 +250,6 @@ def _save(s: Settings, cache: Cache, name: str, desc: str, tracks: list[Candidat
         console.print(f"[yellow]Not found on Spotify ({len(missing)}):[/yellow] " + "; ".join(missing))
 
 
-# ---- M2: training data, models, offline eval ---------------------------------
-
 @app.command()
 def collect(
     playlists: int = typer.Option(3000, "--playlists", "-p", help="Total playlists to have on disk."),
@@ -304,7 +301,6 @@ def train(
     s = load_settings()
     corpus = _playlists(s)
     root = models_dir(s.home)
-    # Settings tuned by `remi eval`, if it has been run.
     report = json.loads((root / "eval.json").read_text()) if (root / "eval.json").exists() else {}
     tuned = report.get("anchor_p", {})
     if engine in ("all", "als"):

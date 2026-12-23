@@ -10,8 +10,9 @@ _OTHER = re.compile(r"[^a-z0-9 ]+")
 
 
 def _without_version(s: str) -> str:
-    s = _BRACKETS.sub(" ", s)  # drop "(feat. X)", "[Remastered]"
-    return _AFTER_DASH.sub(" ", s)  # drop " - Remastered 2011"
+    """Without "(feat. X)", "[Remastered]" and " - Remastered 2011"."""
+    s = _BRACKETS.sub(" ", s)
+    return _AFTER_DASH.sub(" ", s)
 
 
 def norm(s: str) -> str:
@@ -22,7 +23,6 @@ def norm(s: str) -> str:
     if legacy:
         return legacy
 
-    # Only formerly empty keys need a fallback. Escape the Track.key separator.
     original = unicodedata.normalize("NFC", s.casefold())
     fallback = _without_version(original).strip() or original
     return " ".join(fallback.split()).replace("%", "%25").replace(":", "%3A")
@@ -35,7 +35,6 @@ class Track:
     spotify_uri: str | None = None
     tags: list[str] = field(default_factory=list)
     listeners: int = 0
-    # Display extras from the catalog (Deezer); optional and never used for ranking.
     image_url: str | None = None
     preview_url: str | None = None
     deezer_id: int | None = None
@@ -60,12 +59,16 @@ class Track:
 
 @dataclass
 class Ask:
-    """One sound in a request. "80s synthpop and modern indie" is two, each with its own years."""
+    """One sound in a request. "80s synthpop and modern indie" is two, each with its own years.
+
+    `style` is an entry in resources/schools.tsv, when particular artists define the sound. `also` has the
+    genres mixed into it, as in "country with a trap beat".
+    """
 
     genres: list[str]
     era: tuple[int, int] | None = None
-    style: str = ""  # an entry in resources/schools.tsv, when particular artists define the sound
-    also: list[str] = field(default_factory=list)  # genres mixed into it: "country with a trap beat"
+    style: str = ""
+    also: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -79,46 +82,70 @@ class Before:
 
 @dataclass
 class Facets:
-    """Details of a request in the words of `vocab.py`. Empty means the request didn't say."""
+    """Details of a request in the words of `vocab.py`. Empty means the request didn't say.
+
+    asks: one entry per sound named, with the same genres as `genres`
+    beside: 1 for "some Drake and 90s r&b", an artist's songs next to that sound, less if they're just added
+    cues, moments: moods and scenes, and the situations in moments.tsv, each with a weight
+    energy: from 1 to 9
+    vocals: "i" (instrumental), "v" (sung), "f" or "m"
+    take: "cover", "live", "remix", "duet" or "collab" (with a guest), for only that kind of recording
+    popularity: 1 for hits, -1 for deep cuts
+    arc: "build" or "fade"
+    minutes, seconds: how long the whole mix is, and each song
+    tempo: in beats per minute
+    per_artist: the most songs by one artist
+    topics, about: what the songs should be about, by name with a weight, and what no topic covers
+    apart: whether those are several subjects, "love and war", or two sides of one, "leaving a small town"
+    avoid_takes, avoid_styles: as in `take`, or "acoustic", and as in `Ask.style`
+    avoid_songs: titles, each with its artist if one was said
+    words: what nothing else explained
+    like: the artists to sound like, rather than play
+    sets, like_sets: entries in collections.tsv, "from Shrek" and "like the Shrek soundtrack"
+    covers: the artists whose songs others should play
+    titled: words the title should have
+    shift: "but slower", as steps in energy, positivity and danceability from what `before` has
+    """
 
     genres: list[str] = field(default_factory=list)
-    asks: list[Ask] = field(default_factory=list)  # the same genres, one entry per sound named
-    cues: dict[str, float] = field(default_factory=dict)  # mood or scene -> weight
-    moments: dict[str, float] = field(default_factory=dict)  # everyday situations in moments.tsv -> weight
-    energy: tuple[float, float] | None = None  # 1-9
+    asks: list[Ask] = field(default_factory=list)
+    beside: float = 0.0
+    cues: dict[str, float] = field(default_factory=dict)
+    moments: dict[str, float] = field(default_factory=dict)
+    energy: tuple[float, float] | None = None
     era: tuple[int, int] | None = None
     languages: list[str] = field(default_factory=list)
-    vocals: str | None = None  # "i" (instrumental), "v" (sung), "f" or "m"
+    vocals: str | None = None
     acoustic: bool = False
     clean: bool = False
-    take: str | None = None  # "cover", "live", "remix" or "duet": only that kind of recording
-    popularity: int = 0  # 1 = hits, -1 = deep cuts
-    arc: str | None = None  # "build" or "fade"
-    minutes: int | None = None  # playing time of the whole mix
-    seconds: tuple[int, int] | None = None  # length of each song
-    tempo: tuple[int, int] | None = None  # beats per minute
-    topics: dict[str, float] = field(default_factory=dict)  # what the songs should be about -> weight
-    about: list[str] = field(default_factory=list)  # subjects asked for that aren't a topic
-    apart: bool = False  # "love and war" is two subjects. "Leaving a small town" is one with two sides.
+    take: str | None = None
+    popularity: int = 0
+    arc: str | None = None
+    minutes: int | None = None
+    seconds: tuple[int, int] | None = None
+    tempo: tuple[int, int] | None = None
+    per_artist: int | None = None
+    topics: dict[str, float] = field(default_factory=dict)
+    about: list[str] = field(default_factory=list)
+    apart: bool = False
     avoid_genres: list[str] = field(default_factory=list)
     avoid_cues: list[str] = field(default_factory=list)
     avoid_topics: list[str] = field(default_factory=list)
     avoid_about: list[str] = field(default_factory=list)
     avoid_languages: list[str] = field(default_factory=list)
     avoid_eras: list[tuple[int, int]] = field(default_factory=list)
-    avoid_takes: list[str] = field(default_factory=list)  # as in `take`, or "acoustic"
-    avoid_styles: list[str] = field(default_factory=list)  # as in `Ask.style`
-    words: list[str] = field(default_factory=list)  # content words nothing else explained
-    like: list[str] = field(default_factory=list)  # artists to sound like, rather than play
-    sets: list[str] = field(default_factory=list)  # entries in resources/collections.tsv: "from Shrek"
-    like_sets: list[str] = field(default_factory=list)  # "like the Shrek soundtrack"
+    avoid_takes: list[str] = field(default_factory=list)
+    avoid_styles: list[str] = field(default_factory=list)
+    words: list[str] = field(default_factory=list)
+    like: list[str] = field(default_factory=list)
+    sets: list[str] = field(default_factory=list)
+    like_sets: list[str] = field(default_factory=list)
     avoid_sets: list[str] = field(default_factory=list)
-    # Each title, and its artist if one was said: "no Hello by Adele".
     avoid_songs: list[tuple[str, str]] = field(default_factory=list)
-    covers: list[str] = field(default_factory=list)  # artists whose songs others should play
-    titled: list[str] = field(default_factory=list)  # "with moon in the title"
-    shift: tuple[float, float, float] | None = None  # "but slower": energy, positivity, danceability
-    before: Before | None = None  # what later steps in `shift` are measured from
+    covers: list[str] = field(default_factory=list)
+    titled: list[str] = field(default_factory=list)
+    shift: tuple[float, float, float] | None = None
+    before: Before | None = None
 
     def __bool__(self) -> bool:
         return self != Facets(words=self.words, like=self.like)
@@ -131,9 +158,9 @@ class Intent:
     seed_artists: list[str] = field(default_factory=list)
     moods: list[str] = field(default_factory=list)
     genres: list[str] = field(default_factory=list)
-    energy: str | None = None  # "low" | "medium" | "high"
+    energy: str | None = None
     length: int = 25
-    discovery: float = 0.5  # 0 = only songs I know, 1 = only new songs
+    discovery: float = 0.5
     exclude_artists: list[str] = field(default_factory=list)
     title: str = ""
     raw_prompt: str = ""
@@ -162,4 +189,4 @@ class Candidate:
     score: float = 0.0
     artist_genres: tuple[str, ...] = ()
     reference_match: float = 0.0
-    fits: list[str] = field(default_factory=list)  # what about it answers the request, in plain words
+    fits: list[str] = field(default_factory=list)

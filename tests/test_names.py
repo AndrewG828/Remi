@@ -49,6 +49,19 @@ def matcher():
         ("No Doubt", 860_000, {}, [("Spiderwebs", 1995)]),
         ("Boyce Avenue", 1_500_000, {}, [("Fix You (Cover)", 2011), ("Someone (Cover)", 2012),
                                            ("Tonight", 2010)]),
+        ("Drake", 24_000_000, {}, [("One Dance", 2016)]),
+        ("Green Day", 5_200_000, {"common": "w"}, [("Basket Case", 1994)]),
+        ("Lana Del Rey", 6_000_000, {"aka": "Lana"}, [("Video Games", 2012)]),
+        ("Bob Dylan", 1_100_000, {}, [("Hurricane", 1976)]),
+        ("Bryan Adams", 1_700_000, {}, [("Heaven", 1984)]),
+        ("Ryan Adams", 61_000, {}, [("Wonderwall", 2003)]),
+        ("Bob Marley", 6_000_000, {}, [("Jamming", 1977)]),
+        ("Britney Spears", 7_000_000, {}, [("Toxic", 2003)]),
+        ("The Stone Roses", 260_000, {}, [("Waterfall", 1989)]),
+        ("The Cranberries", 3_000_000, {}, [("Zombie", 1994)]),
+        ("Fleetwood Mac", 3_000_000, {}, [("Dreams", 1977)]),
+        ("Phoebe Bridgers", 210_000, {}, [("Kyoto", 2020)]),
+        ("Morgan Wallen", 700_000, {}, [("Last Night", 2023)]),
     ], 1):
         rows.append(artist(key, name, fans, **options))
         rows += [song(100 * key + n, title, year, **{"pop": 90, **dict(more)})
@@ -61,13 +74,33 @@ def played(prompt):
     return intent.seed_artists
 
 
+def test_a_nickname_belongs_to_whoever_is_far_better_known():
+    def named(fans):
+        rows = [artist(1, "Slim", fans=fans), song(1, "One"),
+                artist(2, "Eminem", fans=9_000_000, aka="Slim"), song(2, "Two")]
+        return Matcher(Atlas(rows)).read("songs by Slim").seed_artists
+    assert named(20_000) == ["Eminem"] and named(5_000_000) == ["Slim"]
+
+
 @pytest.mark.parametrize(("prompt", "name"), [
     ("arctic monkey songs", "Arctic Monkeys"), ("artic monkeys", "Arctic Monkeys"), ("cold play", "Coldplay"),
     ("colplay for a drive", "Coldplay"), ("Tayler Swift songs", "Taylor Swift"),
     ("3 doors down", "Three Doors Down"), ("the rolling stone songs", "The Rolling Stones"),
+    ("greenday", "Green Day"), ("fleet wood mac", "Fleetwood Mac"), ("drkae vibes", "Drake"),
+    ("lana del ray", "Lana Del Rey"), ("bob dillan", "Bob Dylan"), ("brittany spears", "Britney Spears"),
+    ("the cranberrys", "The Cranberries"), ("pheobe bridgers", "Phoebe Bridgers"),
+    ("morgan wallan", "Morgan Wallen"), ("songs by brian adams", "Bryan Adams"),
+    ("songs by ryan adams", "Ryan Adams"),
 ])
 def test_names_are_known_by_other_spellings(prompt, name):
     assert played(prompt) == [name]
+
+
+@pytest.mark.parametrize("prompt", [
+    "gas station roses", "block party", "green days", "cold plays", "darker songs", "lana lubany",
+])
+def test_other_words_are_no_misspelled_names(prompt):
+    assert played(prompt) == []
 
 
 @pytest.mark.parametrize(("prompt", "name"), [
@@ -116,10 +149,11 @@ def test_what_sounds_like_an_artist_is_not_by_them(prompt, like):
 
 @pytest.mark.parametrize(("prompt", "titles"), [
     ("bohemian rhapsody", ["Bohemian Rhapsody"]), ("blinding lights vibes", ["Blinding Lights"]),
-    ("songs like yellow by coldplay", ["Yellow"]), ("yellow", []), ("summertime", []),
+    ("songs like yellow by coldplay", ["Yellow"]), ("yellow", ["Yellow"]), ("paradise", []),
     ("a bass line like billie jean", ["Billie Jean"]),
     ("something to mix out of hotel california", ["Hotel California"]),
-    ("songs like good times", []), ("songs like Through The Wire", ["Through The Wire"]),
+    ("songs like good times", ["Good Times"]), ("good times", []),
+    ("songs like Through The Wire", ["Through The Wire"]),
     ("through the wire by kanye west", ["Through The Wire"]),
 ])
 def test_a_famous_title_alone_is_the_song(prompt, titles):
@@ -133,7 +167,8 @@ def test_a_famous_title_alone_is_the_song(prompt, titles):
     ("songs that feel like bohemian rhapsody", "Queen"),
     ("songs that feel like falling in love", None),
     ("stand by me by oasis", "Oasis"), ("songs like jolene", "Dolly Parton"),
-    ("songs like i will always love you", "Whitney Houston"), ("songs like kiss", None),
+    ("songs like i will always love you", "Whitney Houston"),
+    ("songs like kiss", "Prince"), ("music like kiss", None),
 ])
 def test_a_title_is_its_best_known_recording(prompt, singer):
     assert [t.artist for t in matcher().read(prompt).reference_tracks] == ([singer] if singer else [])
@@ -178,7 +213,7 @@ def test_one_song_can_be_left_out(prompt, names, titles):
     ("coldplay covers of other songs", []), ("prince covers", ["Prince"]),
     ("queen covers for the gym", ["Queen"]),
     ("songs by coldplay sung by others", ["Coldplay"]),
-    ("boyce avenue covers", []),  # who mostly sings covers
+    ("boyce avenue covers", []),
 ])
 def test_covers_of_an_artist_are_not_by_them(prompt, names):
     intent = matcher().read(prompt)
@@ -193,7 +228,7 @@ def test_covers_of_an_artist_are_not_by_them(prompt, names):
     ("my first coldplay concert is tomorrow", None), ("my old coldplay records", None),
     ("new coldplay fan", None),
     ("old coldplay and queen", (2000, 2006)),
-    ("old queen", None),  # two songs don't show what is old for them
+    ("old queen", None),
 ])
 def test_old_and_new_are_measured_by_the_artists_own_years(prompt, years):
     assert matcher().read(prompt).facets.era == years
@@ -248,7 +283,7 @@ def test_an_artist_can_be_the_measure(prompt, like):
 ])
 def test_capitals_everywhere_name_nobody(prompt, names):
     asked = []
-    matcher().read(prompt, asked.append)
+    matcher().read(prompt, lambda name, doubtful: asked.append(name))
     assert asked == names
 
 
@@ -299,3 +334,143 @@ def everyday_matcher():
 ])
 def test_greetings_numbers_and_other_everyday_words_are_no_artists(prompt, names):
     assert everyday_matcher().read(prompt).seed_artists == names
+
+
+@pytest.mark.parametrize(("prompt", "name", "title"), [
+    ("queen bohemian rhapsody", "Queen", "Bohemian Rhapsody"),
+    ("eagles hotel california", "Eagles", "Hotel California"),
+    ("hotel california eagles", "Eagles", "Hotel California"), ("Coldplay - Yellow", "Coldplay", "Yellow"),
+    ("songs like coldplay higher power", "Coldplay", "Higher Power"),
+])
+def test_an_artist_beside_one_of_their_songs(prompt, name, title):
+    i = matcher().read(prompt)
+    assert i.seed_artists == [name] and [t.name for t in i.reference_tracks] == [title]
+
+
+@pytest.mark.parametrize("prompt", ["coldplay live", "taylor swift lover songs", "queen for a kiss"])
+def test_an_artist_beside_an_everyday_word(prompt):
+    assert not matcher().read(prompt).reference_tracks
+
+
+@pytest.mark.parametrize(("prompt", "names"), [
+    ("he's into queen", ["Queen"]), ("I'm into Queen", ["Queen"]), ("big fan of queen", ["Queen"]),
+    ("queen radio", ["Queen"]),
+    ("getting into the zone", []), ("i'm into train rides", []), ("radio for a train ride", []),
+])
+def test_everyday_names_after_words_of_liking(prompt, names):
+    assert played(prompt) == names
+
+
+def test_a_dislike_with_a_word_after_the_name():
+    assert matcher().read("i don't like the eagles man").exclude_artists == ["Eagles"]
+
+
+def test_a_song_can_be_the_measure_without_its_artist():
+    for prompt in ("songs like bohemian rhapsody but not queen", "songs like bohemian rhapsody → no queen"):
+        i = matcher().read(prompt)
+        assert [t.name for t in i.reference_tracks] == ["Bohemian Rhapsody"]
+        assert i.exclude_artists == ["Queen"]
+
+
+@lru_cache(maxsize=1)
+def recordings():
+    rows = []
+    for key, (name, fans, options, titles) in enumerate([
+        ("Elton John", 3_000_000, {}, [("Rocket Man (I Think It's Going To Be A Long Time)", {"pop": 86})]),
+        ("Taron Egerton", 16_000, {}, [("Rocket Man", {"pop": 49, "marks": "V3"})]),
+        ("Mariah Carey", 3_400_000, {}, [("Shake It Off", {"pop": 61})]),
+        ("Taylor Swift", 12_800_000, {}, [("Shake It Off (Taylor's Version)", {"pop": 70, "marks": "V3"})]),
+        ("Lionel Richie", 1_300_000, {}, [("Hello", {"pop": 77})]),
+        ("Adele", 15_500_000, {}, [("Hello", {"pop": 70})]),
+        ("Hello", 3_000, {"common": "sw"}, []), ("LoveJoy", 700_000, {}, []),
+        ("ABBA", 6_500_000, {}, [("Dancing Queen", {"pop": 91}), ("Summer Night City", {"pop": 60})]),
+        ("Eagles", 3_900_000, {}, [("Hotel California", {"pop": 98}), ("Take on Me", {"pop": 90})]),
+        ("Kylie", 3_000_000, {}, [("Something New", {"pop": 95}), ("Summer Nights", {"pop": 90}),
+                                  ("The Beach", {"pop": 90}), ("Lonely Day", {"pop": 79}),
+                                  ("I Feel Like Dancing", {"pop": 55}),
+                                  ("Get the Party Started", {"pop": 60}), ("Losing Sleep", {"pop": 90}),
+                                  ("Under Pressure", {"pop": 70, "marks": "N3"}), ("Snow", {"pop": 90}),
+                                  ("Getting Older", {"pop": 60}), ("I'm Not Okay", {"pop": 80})]),
+        ("Journey", 700_000, {"common": "w"}, []), ("The Features", 3_400, {"common": "w"}, []),
+        ("Please", 300, {"common": "w"}, []), ("Paris", 900, {"common": "w"}, []),
+        ("Joy Division", 800_000, {}, []),
+        ("FINNEAS", 250_000, {}, [("The 90s", {"pop": 60})]),
+        ("New Star", 9_000_000, {}, [("Landslide", {"pop": 80})]),
+        ("Old Band", 2_000_000, {}, [("Landslide", {"pop": 75, "marks": "T3"})]),
+    ], 1):
+        rows.append(artist(key, name, fans, **options))
+        rows += [song(100 * key + n, title, **more) for n, (title, more) in enumerate(titles)]
+    return Matcher(Atlas(rows))
+
+
+@pytest.mark.parametrize(("prompt", "singer"), [
+    ("songs like Rocket Man", "Elton John"), ("songs like Shake It Off", "Taylor Swift"),
+    ("adele songs like hello", "Adele"), ("songs like Hello", "Lionel Richie"),
+    ("songs like Landslide", "Old Band"), ("songs like Landslide by New Star", "New Star"),
+])
+def test_the_recording_a_title_means(prompt, singer):
+    assert [t.artist for t in recordings().read(prompt).reference_tracks] == [singer]
+
+
+def test_a_decade_is_no_title():
+    i = recordings().read("songs that sound like the 90s")
+    assert not i.reference_tracks and i.facets.era == (1990, 1999)
+
+
+def test_a_name_in_full_comes_before_one_put_together():
+    assert recordings().read("I love Joy Division").seed_artists == ["Joy Division"]
+    assert recordings().read("songs by love joy").seed_artists == ["LoveJoy"]
+
+
+@pytest.mark.parametrize(("prompt", "title"), [
+    ("dancing queen", "Dancing Queen"), ("Hotel California!", "Hotel California"),
+    ("take on me", "Take on Me"),
+    ("get the party started", "Get the Party Started"),
+    ("something new", None), ("summer nights", None), ("the beach", None), ("lonely day", None),
+    ("i feel like dancing", None), ("under pressure", "Under Pressure"),
+    ("songs like under pressure", "Under Pressure"),
+    ("snow", None), ("songs like snow", None), ("im not okay", None),
+    ("songs like something new", "Something New"),
+    ("getting older", None), ("songs like the beach", "The Beach"), ("music for the beach", None),
+])
+def test_a_well_known_title_can_be_all_a_request_says(prompt, title):
+    assert [t.name for t in recordings().read(prompt).reference_tracks] == ([title] if title else [])
+
+
+@pytest.mark.parametrize(("prompt", "wanted"), [
+    ("no features, abba", ["ABBA"]), ("no features please, abba", ["ABBA"]),
+    ("songs by the features", ["The Features"]),
+    ("journey but not the new singer", ["Journey"]), ("paris but not touristy", []),
+])
+def test_a_word_about_songs_is_no_band(prompt, wanted):
+    i = recordings().read(prompt)
+    assert (i.seed_artists, i.exclude_artists) == (wanted, [])
+
+
+@lru_cache(maxsize=1)
+def namesakes():
+    """Artists and songs that are called like a sound."""
+    rows = []
+    for key, (name, fans, options, titles) in enumerate([
+        ("Rock", 30_000, {"common": "w"}, ["Stein"]), ("B.A.P", 400_000, {"aka": "BAP"}, ["One Shot"]),
+        ("Psy", 1_500_000, {}, ["Gentleman"]), ("Poppy", 500_000, {"common": "w"}, ["Scary Mask"]),
+        ("Led Zeppelin", 5_000_000, {}, ["Rock and Roll"]), ("Hans Zimmer", 2_000_000, {}, ["Time"]),
+        ("Walker Hayes", 300_000, {}, ["90's Country"]), ("Nu", 9_000, {}, ["Man O To"]),
+    ], 1):
+        rows.append(artist(key, name, fans, **options))
+        rows += [song(100 * key + n, title, pop=80) for n, title in enumerate(titles)]
+    return Matcher(Atlas(rows))
+
+
+@pytest.mark.parametrize(("prompt", "names", "titles"), [
+    ("country that sounds like rock", [], []), ("songs like nu-metal", [], []), ("90s boom-bap", [], []),
+    ("sounds like psy-trance", [], []), ("new country that sounds like 90s country", [], []),
+    ("songs like rock and roll", [], []),
+    ("songs like Rock and Roll", ["Led Zeppelin"], ["Rock and Roll"]),
+    ("songs like rock and roll by led zeppelin", ["Led Zeppelin"], ["Rock and Roll"]),
+    ("k-pop like bap", ["B.A.P"], []), ("songs like psy", ["Psy"], []), ("songs like poppy", ["Poppy"], []),
+    ("something like hans zimmer style", ["Hans Zimmer"], []),
+])
+def test_a_sound_is_not_an_artist_or_a_song_of_that_name(prompt, names, titles):
+    intent = namesakes().read(prompt)
+    assert (intent.seed_artists, [t.name for t in intent.reference_tracks]) == (names, titles)

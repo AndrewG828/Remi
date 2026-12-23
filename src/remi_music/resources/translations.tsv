@@ -2,7 +2,7 @@
 # A block starts with "@code<TAB>words that show the language". They are looked up after names are found.
 # A phrase that is listed elsewhere stands for itself.
 # Korean and Japanese rows match inside words, so theirs only names the letters.
-@es	para|con|una|que|los|las|por|quiero|quisiera|canciones|pero|algo|ponme|hola|muy|música|del|mi|mis|y|el|sin|necesito|hacer|favor
+@es	para|con|una|que|los|las|por|quiero|quisiera|canciones|pero|algo|ponme|hola|muy|música|del|mi|mis|y|el|sin|necesito|hacer|favor|baladas|como
 para bailar	para bailar
 para dormir	para dormir
 para estudiar	para estudiar
@@ -35,7 +35,9 @@ lenta|lentas|lento	slow
 rápida|rápidas|rápido	fast
 oscura|oscuras|oscuro	dark
 viejitas|viejas|antiguas	old
-novio|novia	boyfriend
+novio	boyfriend
+novia	girlfriend
+baladas	ballads
 terminé con|me dejó|ruptura|desamor	breakup
 en inglés	in english
 vulgar	explicit
@@ -47,9 +49,10 @@ estudiar	studying
 dormir	fall asleep
 triste|tristes	sad
 romántica|románticas|romántico|románticos	romantic
-@pt	para|com|uma|que|músicas|mas|não|você|quero|minha|meu|dos|das|os|as|em|um|oi|olá|sem|por|preciso|favor
+@pt	para|com|uma|que|músicas|mas|não|você|quero|minha|meu|dos|das|os|as|em|um|oi|olá|sem|por|preciso|favor|pra|como
 sem palavrões|sem palavrão|sem palavras feias	clean
 sem letra|sem voz|sem vocais|sem vozes	instrumental
+relaxar	relaxing
 sem|nada de|não quero	no
 não muito|não tão|nada muito	not too
 para correr|correr	running
@@ -118,7 +121,7 @@ danser	dancing
 dormir	fall asleep
 triste|tristes	sad
 été	summer
-@de	für|mit|und|der|das|ist|ich|zum|bitte|mir|musik|aber|auf|ein|eine|einen|meine|mein|aus|ohne|keine|wir|brauche
+@de	für|mit|und|der|das|ist|ich|zum|bitte|mir|musik|aber|auf|ein|eine|einen|meine|mein|aus|ohne|keine|wir|brauche|etwas|wie
 ohne schimpfwörter|ohne schimpfworte|jugendfrei	clean
 ohne gesang|ohne worte|ohne text|ohne stimme|ohne stimmen	instrumental
 ohne|kein|keine|keinen|nichts	no
@@ -139,6 +142,7 @@ morgens|am morgen|samstagmorgen|sonntagmorgen	in the morning
 abends|nachts|am abend	at night
 regnet|regen|regnerisch	rainy
 traurig|traurige|trauriges|traurigen	sad
+lieder	songs
 fröhliche|fröhlich|glückliche	happy
 ruhig|ruhige|ruhiges|entspannt|entspannte	calm
 langsam|langsame	slow

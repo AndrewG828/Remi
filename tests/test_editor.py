@@ -68,7 +68,7 @@ def test_it_never_hears_about_the_listener():
     out = edit(editor(model), matcher, request, "upbeat pop", local, 6, taste)
     message = json.dumps(model.sent[0])
     assert mine.name not in message and secret.name not in message
-    assert [c.track.key for c in out if taste.known(c.track)] == known  # still in the mix
+    assert [c.track.key for c in out if taste.known(c.track)] == known
     assert len(out) == len(local)
 
 
@@ -128,6 +128,15 @@ def test_added_songs_must_exist_and_fit():
     assert len(out) == 6
 
 
+def test_the_model_may_add_any_song_of_an_artist_in_a_blend():
+    prompt = "some Adele and 90s hits"
+    matcher, request, local = mix_for(prompt)
+    added = [{"title": "Easy On Me", "artist": "Adele"}, {"title": "DtMF", "artist": "Bad Bunny"}]
+    model = Model({"picks": [1], "add": added})
+    names = {c.track.name for c in edit(editor(model), matcher, request, prompt, local, 6, Taste())}
+    assert "Easy On Me" in names and "DtMF" not in names
+
+
 @pytest.mark.parametrize(("prompt", "title", "used"), [
     ("upbeat pop", "New", True), ("upbeat pop", "New (Live)", False), ("pop from the 2010s", "New", False),
     ("upbeat pop for a wedding", "New", False), ("upbeat pop, no Tiësto", "New (feat. Tiësto)", False),
@@ -161,6 +170,12 @@ def test_one_artist_cannot_take_over():
     assert len(out) == 8 and max(counts.values()) <= 2
 
 
+def test_the_request_can_limit_the_songs_by_one_artist():
+    matcher, request, local = mix_for("sad songs, one song per artist", n=8)
+    out = edit(editor(Model({"picks": list(range(1, 25))})), matcher, request, "", local, 8, Taste())
+    assert len(out) == 8 == len({norm(c.track.artist) for c in out})
+
+
 def test_long_mixes_stay_local():
     matcher, request, local = mix_for("pop", n=60)
     model = Model({"picks": [1]})
@@ -168,7 +183,6 @@ def test_long_mixes_stay_local():
     assert model.sent == []
 
 
-# ---- songs the model didn't choose, and what it's told ---------------------------
 def rising() -> Matcher:
     """Nine pop songs by as many artists, each more energetic than the one before."""
     rows = [row for k in range(1, 10) for row in (

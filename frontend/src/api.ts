@@ -15,7 +15,7 @@ export interface Track {
   contributions?: Contributions;
   sources?: string[];
   tags?: string[];
-  fits?: string[]; // what about it answers the request, in plain words
+  fits?: string[];
   known?: boolean;
   weight?: number;
 }
@@ -32,7 +32,6 @@ export function mixContext({ starter_artists, starter_tracks, has_direction }: P
   return { starter_artists, starter_tracks, has_direction };
 }
 
-/** One thing Remi understood from a request, such as "Skip: Drake". */
 export interface Heard {
   kind: "seed" | "mood" | "genre" | "energy" | "meta" | "skip";
   label: string;
@@ -117,7 +116,6 @@ export interface SaveResult {
   missing: string[];
 }
 
-// Bind writes to the session that mounted this document, never a later status refresh.
 let sessionTag: string | undefined;
 export function bindSession(tag: string) {
   sessionTag = tag;
@@ -132,14 +130,12 @@ async function handle<T>(r: Response): Promise<T> {
       if (typeof body.detail === "string") msg = body.detail;
       else if (Array.isArray(body.detail)) msg = body.detail.map((d: { msg: string }) => d.msg).join("; ");
     } catch {
-      /* keep the status text */
     }
     throw new Error(msg);
   }
   return r.status === 204 ? undefined as T : r.json() as Promise<T>;
 }
 
-/** Browsers describe a lost connection as "Failed to fetch" or "Load failed". */
 const send = (path: string, init: RequestInit) => fetch(path, init).catch((e: Error) => {
   throw e.name === "AbortError" ? e : new Error("Can’t reach Remi. Check that it’s running, then try again.");
 });
@@ -159,7 +155,6 @@ export const api = {
     }).then((r) => handle<T>(r)),
 };
 
-/** Start a background job and poll it until it finishes. */
 export async function runJob<R>(
   path: string,
   body: unknown,
@@ -170,7 +165,6 @@ export async function runJob<R>(
   return pollJob(job_id, onUpdate, signal);
 }
 
-/** Resume an existing job without submitting another one. */
 export async function pollJob<R>(
   jobId: string,
   onUpdate: (job: Job<R>) => void,
@@ -186,7 +180,6 @@ export async function pollJob<R>(
   }
 }
 
-/** Opens a song in Spotify without using the app's API requests. */
 export function spotifyLink({ name, artist, spotify_uri }: Pick<Track, "name" | "artist" | "spotify_uri">) {
   const id = spotify_uri?.match(/^spotify:track:(\w+)$/)?.[1];
   return id ? `https://open.spotify.com/track/${id}`

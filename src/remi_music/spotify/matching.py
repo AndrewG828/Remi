@@ -17,11 +17,10 @@ from ..cache import Cache
 from ..models import norm
 from ..names import fold
 
-KEEP = 90 * 24 * 3600  # a recording's address rarely changes
-RETRY = 7 * 24 * 3600  # a song that wasn't there may be added
-_MOST = 200  # songs remembered per artist
+KEEP = 90 * 24 * 3600
+RETRY = 7 * 24 * 3600
+_MOST = 200
 
-# How good a match is. Anything up to SAME is the recording that was asked for.
 EXACT, SAME, OTHER_TAKE, NO = 0, 1, 2, 9
 _TAKE = re.compile(r"\b(?:live|remix(?:ed)?|rmx|acoustic|instrumental|demo|sped up|speed up|slowed|reverb|"
                    r"cover|a ?cappella|unplugged|orchestral|piano version|reprise|nightcore|8d|rework|"
@@ -70,7 +69,7 @@ def fit(row: Recording, title: str, artist: str) -> int:
     if row.name.casefold() == title.casefold() or _plain(row.name) and _plain(row.name) == _plain(title):
         return EXACT
     one, other = norm(row.name), norm(title)
-    for words in _takes(row.name) | _takes(title):  # "Pressure Live" without a dash or brackets
+    for words in _takes(row.name) | _takes(title):
         one, other = (" ".join(re.sub(rf"\b{re.escape(words)}\b", " ", x).split()) or x for x in (one, other))
     if one != other and (min(len(one), len(other)) < 10 or SequenceMatcher(None, one, other).ratio() < 0.88):
         return NO
