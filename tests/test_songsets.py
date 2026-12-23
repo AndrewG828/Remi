@@ -15,6 +15,26 @@ Dreams	Tame Impala
 Eye of the Tiger	Survivor
 @heat	film
 Heat Song	Somebody
+@star wars	film
+The Imperial March	John Williams
+@the hunger games|hunger games	film
+Safe & Sound	Taylor Swift
+@the bear	show
+New Noise	Refused
+@friends	show
+I'll Be There for You	The Rembrandts
+@cars	film
+Life Is a Highway	Rascal Flatts
+@prom|prom songs	event
+Time After Time	Cyndi Lauper
+@father daughter dance|father daughter	event
+My Girl	The Temptations
+@queen covers|queen	producer
+Dreams	Tame Impala
+@a cappella|vocals only	sound
+Hello	Adele
+@songs everybody knows	list
+Dancing Queen	ABBA
 @max martin|songs by max martin	producer
 Blank Space	Taylor Swift
 @metro boomin|metro	producer
@@ -22,6 +42,20 @@ Mask Off	Future
 @saxophone|sax|sax solo	sound
 Careless Whisper	George Michael
 @piano	sound
+Hello	Adele
+@a trumpet	sound
+Hello	Adele
+@string section|rock with strings|songs with strings	sound
+Hello	Adele
+@shrek	film
+Hello	Adele
+@top gun	film
+Hello	Adele
+@home alone	film
+Hello	Adele
+@just dance	game
+Hello	Adele
+@scarface|scarface movie	film
 Hello	Adele
 @one hit wonders|one-hit wonders	list
 Come On Eileen	Dexys Midnight Runners
@@ -61,6 +95,8 @@ def facets(matcher: Matcher, prompt: str) -> Facets:
     ("Songs with saxophones", ["saxophone"]),
     ("love songs with piano", ["piano"]),
     ("one-hit wonders", ["one hit wonders"]),
+    ("hard bop with lots of trumpet", ["a trumpet"]), ("jazz with a trumpet", ["a trumpet"]),
+    ("trumpet players", []), ("songs from the scarface movie", ["scarface"]),
 ])
 def test_names_are_understood_in_context(sets, prompt, wanted):
     assert facets(sets, prompt).sets == wanted
@@ -74,6 +110,85 @@ def test_names_are_understood_in_context(sets, prompt, wanted):
 def test_ordinary_words_stay_ordinary(sets, prompt):
     f = facets(sets, prompt)
     assert not f.sets and not f.like_sets
+
+
+@pytest.mark.parametrize(("prompt", "wanted", "like"), [
+    ("My son loves Rocky, happy songs for the car", ["rocky"], []),
+    ("My daughter is obsessed with Cars and Shrek", ["cars", "shrek"], []),
+    ("We just watched Friends and want something calm", [], ["friends"]),
+    ("my friend loves Queen", [], []), ("we saw Queen live", [], []),
+])
+def test_films_that_children_love_and_shows_somebody_watched(sets, prompt, wanted, like):
+    f = facets(sets, prompt)
+    assert (f.sets, f.like_sets) == (wanted, like)
+
+
+@pytest.mark.parametrize(("prompt", "wanted"), [
+    ("songs from star wars", ["star wars"]),
+    ("music from star wars and the hunger games", ["star wars", "the hunger games"]),
+    ("anything from the bear please", ["the bear"]),
+    ("songs from cars", ["cars"]),
+    ("music for the bear", []),
+    ("songs from friends and family", []),
+    ("star wars playlist", ["star wars"]), ("top gun songs", ["top gun"]), ("home alone songs", []),
+    ("just dance songs", []), ("songs from top gun and shrek", ["top gun", "shrek"]),
+    ("songs from top gun and home", ["top gun"]),
+    ("the hunger games", ["the hunger games"]),
+])
+def test_titles_in_lower_case_count_where_only_a_title_fits(sets, prompt, wanted):
+    assert facets(sets, prompt).sets == wanted
+
+
+@pytest.mark.parametrize(("prompt", "wanted"), [
+    ("music like in star wars", ["star wars"]),
+    ("something like in the hunger games", ["the hunger games"]),
+    ("a drive like in the old days", []),
+    ("shrek vibes", ["shrek"]), ("scarface movie vibes", ["scarface"]), ("heat vibes", []),
+])
+def test_like_in_a_film_compares_to_it(sets, prompt, wanted):
+    assert facets(sets, prompt).like_sets == wanted
+
+
+@pytest.mark.parametrize(("prompt", "wanted"), [
+    ("queen covers", []),
+    ("queen songs", []),
+    ("songs by queen", []),
+    ("songs written by queen", ["queen covers"]),
+    ("songs queen wrote", ["queen covers"]),
+    ("songs by max martin", ["max martin"]),
+    ("max martin type beats", ["max martin"]),
+])
+def test_an_artist_is_not_what_they_wrote_for_others(sets, prompt, wanted):
+    assert facets(sets, prompt).sets == wanted
+
+
+def test_an_event_is_also_a_mood(sets):
+    f = facets(sets, "songs for prom")
+    assert f.sets == ["prom"] and f.cues and f.moments
+    f = facets(sets, "happy songs, no prom songs")
+    assert f.avoid_sets == ["prom"] and "romantic" not in f.cues
+    assert not facets(sets, "father daughter road trip").sets
+
+
+@pytest.mark.parametrize("prompt", ["rock with strings", "rock with a string section"])
+def test_a_sound_leaves_the_style_it_is_in(sets, prompt):
+    f = facets(sets, prompt)
+    assert f.sets == ["string section"] and [ask.genres[0] for ask in f.asks] == ["rock"]
+
+
+@pytest.mark.parametrize(("prompt", "sets_named", "like"), [
+    ("star wars piano", ["star wars"], []), ("star wars battle music", ["star wars"], []),
+    ("songs from the bear season 2", ["the bear"], []), ("songs like the ones from shrek", [], ["shrek"]),
+])
+def test_what_follows_a_title_belongs_to_it(sets, prompt, sets_named, like):
+    f = facets(sets, prompt)
+    assert (f.sets, f.like_sets) == (sets_named, like)
+
+
+def test_words_that_say_more_than_a_collection(sets):
+    f = facets(sets, "female vocals only")
+    assert f.vocals == "f" and not f.sets
+    assert facets(sets, "songs everybody knows").popularity == 1
 
 
 def test_like_a_film_is_not_only_the_film(sets):

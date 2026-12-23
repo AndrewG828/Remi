@@ -9,13 +9,14 @@ from remi_music.facets import read
 from remi_music.match import Matcher
 from remi_music.mix import Taste, build
 
+from .sample import artist, song
+
 
 def table(songs):
     """One song per artist, all alike except for what they're about."""
     rows = []
     for k, about in enumerate(songs, 1):
-        rows.append(f"@{k}\tArtist {k}\t9000\ten\tm\tpop\t\t\t")
-        rows.append(f"{k}0\tSong {k}\t2010\t80\tpop\t555\tcalm\t\t{about}\t3\t200\t{k}\t")
+        rows += [artist(k, f"Artist {k}"), song(f"{k}0", f"Song {k}", about=about)]
     return Matcher(Atlas(rows))
 
 

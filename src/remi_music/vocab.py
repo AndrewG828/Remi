@@ -7,13 +7,23 @@ be fixed by editing one line of `resources/atlas.tsv`.
 
 from __future__ import annotations
 
+import itertools
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from functools import lru_cache
 
-# Titles of songs and records nobody wants outside the holidays.
-SEASONAL = re.compile(r"\b(?:christmas|xmas|navidad|santa|jingle|winter wonderland|silent night|mistletoe|sleigh|rudolph|no[eë]l|"
-                      r"yule\w*|weihnacht\w*|natale?|hanukkah|halloween|advent|holidays?)\b", re.I)
+# Titles of songs and records nobody wants outside the holidays. A plain "Holiday" is a day off, "Santa" before
+# a name is a saint or a place, and "Joy to the World" is as often the Three Dog Night hit.
+SEASONAL = re.compile(
+    r"\b(?:christmas\w*|x-?mas|navidad(?:es)?|no[eë]l|natale?|weihnacht\w*|yule\w*|hanukkah|halloween|"
+    r"santa(?=['’]s|,| (?!(?:\w*[aá]|cruz|f[eéè]|muerte|de|no|y)\b)\w)|(?:oh|hey|dear|please|secret|must be) santa|"
+    r"happy holidays?|the holidays|holidays are coming|holiday (?:season|album|collection|classics|songs?|wishes)|"
+    r"jingle|mistletoe|sleigh|rudolph|grinch|winter wonderland|marshmallow world|let it snow|frosty the snowman|"
+    r"(?:silent|holy) night|silver bells|carol of the bells|drummer boy|deck the halls?|away in a manger|"
+    r"baby,? it.?s cold outside|wonderful time of the year|auld lang syne|herald angels|angels we have heard|"
+    r"we three kings|god rest (?:ye|you)|town of bethlehem|all ye faithful|adeste fidel[ei]s|what child is this|"
+    r"do you hear what i hear|o tannenbaum|stille nacht|noche de paz|douce nuit)\b", re.I)
 
 # ---- genres ----------------------------------------------------------------
 # "parent: child, child". A request for a parent accepts every descendant.
@@ -304,211 +314,146 @@ def _fusions() -> dict[frozenset[str], tuple[str, ...]]:
     return {frozenset(pair.split("+")): tuple(x for x in labels.split(", ") if x in _INDEX) for pair, _, labels in cells}
 
 
-def fusion(one: str, other: str) -> tuple[str, ...]:
-    """Labels for music that is both sounds at once, closest families first. Empty if there is no such style."""
-    for a in (one, *sorted(ancestors(one))):
-        for b in (other, *sorted(ancestors(other))):
-            if a != b and (hit := _fusions().get(frozenset((a, b)))):
-                return hit
-    return ()
+def fusion(one: Iterable[str], other: Iterable[str]) -> tuple[str, ...]:
+    """Labels for music that is both sounds at once. Empty if it has no name of its own."""
+    pairs = (frozenset(pair) for pair in itertools.product(one, other))
+    return next((_fusions()[pair] for pair in pairs if pair in _fusions()), ())
 
 
-# ---- songs: moods and scenes -------------------------------------------------
-MOODS = tuple("""happy uplifting playful confident hype aggressive rebellious epic romantic sensual tender dreamy
-calm melancholic sad heartbroken longing bitter dark moody nostalgic hopeful empowering smooth intense funny
-spiritual lonely gritty""".split())
-SCENES = tuple(s.strip() for s in """workout, running, party, club, pregame, dance practice, driving, road trip,
-night drive, late night, morning, study, work, sleep, relax, dinner, cooking, cleaning, brunch, beach, summer, pool,
-cookout, rainy day, winter, autumn, wedding, first dance, date night, breakup, singalong, campfire, gaming, yoga,
-commute, sunset, stargazing, stadium, celebration, girls night, family, church, holiday, travel, line dance, tailgate,
-coffee shop""".replace("\n", " ").split(","))
+# ---- songs: how they feel and what they're for --------------------------------
+# What each digit of a song's "feel" column in atlas.tsv rates, in this order. 0 is the opposite, 5 is
+# passable, and 9 is a first choice.
+FEELINGS = tuple("""gentle smooth dreamy sad dark angry happy hopeful playful romantic sexy nostalgic hype confident epic
+fast party club workout driving night study sleep dinner morning summer cozy singalong family celebration""".split())
 
 
 @dataclass(frozen=True)
 class Cue:
-    """What a requested mood or scene sounds like, on 1-9 scales. Ranges are preferences, not filters."""
+    """What a requested mood or setting sounds like. The ranges, from 1 to 9, are preferences, not filters."""
 
     energy: tuple[float, float] | None = None
     valence: tuple[float, float] | None = None
     dance: tuple[float, float] | None = None
-    moods: dict[str, float] = field(default_factory=dict)
-    scenes: dict[str, float] = field(default_factory=dict)
-    avoid: frozenset[str] = frozenset()
-    acoustic: float = 0.0  # >0 prefers acoustic recordings
+    feel: dict[str, float] = field(default_factory=dict)  # which of FEELINGS it asks for, and how much
     clean: bool = False  # prefer family-friendly songs
 
 
-def _cue(energy=None, valence=None, dance=None, moods="", scenes="", avoid="", **kw) -> Cue:
-    def weighted(text: str) -> dict[str, float]:
-        out = {}
-        for part in filter(None, (p.strip() for p in text.split(","))):
-            name, _, weight = part.partition("=")
-            out[name] = float(weight or 1)
-        return out
-
-    m, s = weighted(moods), weighted(scenes)
-    skip = frozenset(p.strip() for p in avoid.split(",") if p.strip())
-    unknown = (set(m) | skip) - set(MOODS) - set(SCENES) | set(s) - set(SCENES)
-    if unknown:
-        raise ValueError(f"Unknown labels: {sorted(unknown)}")
-    return Cue(energy, valence, dance, m, s, skip, **kw)
+def _cue(energy=None, valence=None, dance=None, feel="", clean=False) -> Cue:
+    wanted = {}
+    for name, _, weight in (part.strip().partition("=") for part in feel.split(",")):
+        if name not in FEELINGS:
+            raise ValueError(f"Unknown feeling: {name}")
+        wanted[name] = float(weight or 1)
+    return Cue(energy, valence, dance, wanted, clean)
 
 
-_LOW = "aggressive, hype, party, club, workout"
-_DOWN = "sad, heartbroken, lonely, melancholic, bitter"
 CUES: dict[str, Cue] = {
     # moods
-    "chill": _cue((2, 5), (4, 8), None, "calm, smooth, dreamy=.6, tender=.4", "relax, sunset=.5, coffee shop=.5",
-                  _LOW + ", heartbroken"),
-    "mellow": _cue((2, 4.5), (3, 7), None, "calm, smooth, tender=.7, dreamy=.6, melancholic=.3",
-                   "relax, coffee shop=.6, dinner=.4", _LOW),
-    "soft": _cue((1, 4), (3, 7), None, "tender, calm, dreamy=.7, romantic=.4", "relax, sleep=.6, coffee shop=.5", _LOW),
-    "smooth": _cue((2, 5.5), (4, 8), None, "smooth, sensual=.6, romantic=.6, calm=.5", "dinner=.7, date night=.6, relax=.6",
-                   "aggressive, hype, gritty, workout"),
-    "sad": _cue((1, 5), (1, 3.5), None, "sad, heartbroken, melancholic=.8, lonely=.8, longing=.6", "breakup=.7, rainy day=.4",
-                "happy, hype, party, celebration, playful, club"),
-    "melancholy": _cue((1, 5), (1, 4), None, "melancholic, sad=.8, lonely=.7, longing=.7, moody=.5", "rainy day=.7",
-                       "happy, hype, party, playful, club"),
-    "heartbreak": _cue((1, 6), (1, 4), None, "heartbroken, sad=.9, longing=.7, bitter=.6, lonely=.7", "breakup",
-                       "happy, hype, party, celebration, club, wedding"),
-    "moody": _cue((2, 5.5), (2, 5), None, "moody, dark=.6, melancholic=.6, sensual=.4, lonely=.4",
-                  "late night=.7, night drive=.7", "happy, playful, party, singalong"),
-    "dark": _cue((3, 8), (1, 4), None, "dark, moody=.8, intense=.7, gritty=.6, aggressive=.4", "late night=.5",
-                 "happy, playful, tender, wedding"),
-    "happy": _cue((5, 8), (7, 9), (5, 9), "happy, uplifting=.8, playful=.7", "summer=.5, singalong=.4", _DOWN + ", dark"),
-    "uplifting": _cue((5, 8), (6.5, 9), None, "uplifting, hopeful=.9, happy=.7, empowering=.8", "morning=.4", _DOWN + ", dark"),
-    "hopeful": _cue((3, 7), (5, 8.5), None, "hopeful, uplifting=.9, tender=.4, spiritual=.3", "morning=.4", "bitter, dark, aggressive"),
-    "playful": _cue((5, 8), (6.5, 9), (5, 9), "playful, happy=.8, funny=.7", "party=.4, girls night=.4", _DOWN + ", dark"),
-    "funny": _cue((4, 8), (6, 9), None, "funny, playful=.9", "", _DOWN),
-    "romantic": _cue((2, 5.5), (4.5, 8.5), None, "romantic, tender=.8, sensual=.5", "date night, wedding=.5, first dance=.5",
-                     "heartbroken, bitter, aggressive, hype, dark, lonely, breakup"),
-    "love": _cue((2, 7), (5, 9), None, "romantic, tender=.7, happy=.4", "date night=.7, wedding=.7",
-                 "heartbroken, bitter, aggressive, dark, breakup"),
-    "sensual": _cue((2, 6), (4, 7.5), None, "sensual, romantic=.7, smooth=.7", "date night, late night=.8",
-                    "aggressive, funny, sad, workout"),
-    "dreamy": _cue((1, 5), (3.5, 7.5), None, "dreamy, calm=.6, tender=.4, moody=.3", "stargazing=.9, sleep=.5, sunset=.5, night drive=.4",
-                   _LOW + ", gritty"),
-    "atmospheric": _cue((2, 6), (2, 7), None, "dreamy, moody=.7, dark=.4, calm=.4", "night drive=.6, late night=.6", "funny, playful"),
-    "nostalgic": _cue((2, 7), (3.5, 8), None, "nostalgic, tender=.5, longing=.5, hopeful=.3", "road trip=.4, singalong=.4", "aggressive, dark"),
-    "bittersweet": _cue((2, 6.5), (3, 6), None, "nostalgic, melancholic=.9, longing=.8, hopeful=.5, tender=.5", "", "aggressive, funny, party"),
-    "calm": _cue((1, 3.5), (4, 7.5), None, "calm, tender=.6, dreamy=.6", "relax, yoga=.6, sleep=.5", _LOW + ", intense, dark"),
-    "energetic": _cue((7, 9), (5, 9), (5, 9), "hype=.7, happy=.6, uplifting=.6, confident=.4", "workout=.6, party=.6, running=.6",
-                      "calm, sad, heartbroken, sleep, melancholic, tender"),
-    "hype": _cue((7, 9), (4.5, 9), (5, 9), "hype, confident=.8, aggressive=.4, epic=.4", "pregame, workout=.8, party=.7, stadium=.6",
-                 "calm, sad, tender, sleep, melancholic, heartbroken, romantic"),
-    "aggressive": _cue((7, 9), (1, 5.5), None, "aggressive, intense=.8, gritty=.7, rebellious=.8, bitter=.6, dark=.4", "workout=.4",
-                       "calm, tender, romantic, happy, sleep, playful, relax, dreamy"),
-    "rebellious": _cue((6, 9), (3, 8), None, "rebellious, aggressive=.6, confident=.6, gritty=.6", "", "calm, tender, sleep"),
-    "intense": _cue((7, 9), (2, 7), None, "intense, epic=.7, aggressive=.6, dark=.4", "workout=.6", "calm, tender, sleep, playful"),
-    "epic": _cue((6, 9), (4, 8.5), None, "epic, intense=.6, uplifting=.6", "stadium, celebration=.6", "calm, funny, sleep"),
-    "confident": _cue((5.5, 9), (5, 9), (5, 9), "confident, empowering=.9, hype=.6, playful=.4", "girls night=.6, pregame=.6, workout=.4",
-                      _DOWN + ", tender, longing"),
-    "empowering": _cue((5, 9), (5, 9), None, "empowering, confident=.9, uplifting=.7, hopeful=.5", "girls night=.5, workout=.4",
-                       "heartbroken, lonely, sad, longing"),
-    "ballad": _cue((1.5, 4.5), None, (1, 4.5), "tender, romantic=.8, longing=.7, sad=.5, dreamy=.4", "first dance=.4, relax=.3",
-                   _LOW + ", funny"),
-    "lonely": _cue((1, 5), (1, 4), None, "lonely, sad=.8, longing=.8, melancholic=.8", "late night=.5, rainy day=.4", "happy, party, hype"),
-    "gritty": _cue((5, 9), (2, 6), None, "gritty, dark=.6, aggressive=.6, rebellious=.5", "", "tender, dreamy, playful"),
-    "spiritual": _cue((2, 7), (4, 9), None, "spiritual, hopeful=.7, uplifting=.7", "church, morning=.3", "aggressive, sensual, dark"),
-    "cozy": _cue((1.5, 4.5), (4.5, 8), None, "calm, tender=.8, smooth=.5, nostalgic=.4", "coffee shop, rainy day=.7, winter=.6, relax=.8",
-                 _LOW, acoustic=.5),
+    "chill": _cue((2, 5), (4, 8), None, "smooth, gentle=.6"),
+    "mellow": _cue((2, 4.5), (3, 7), None, "smooth, gentle=.8"),
+    "soft": _cue((1, 4), (3, 7), None, "gentle"),
+    "smooth": _cue((2, 5.5), (4, 8), None, "smooth"),
+    "sad": _cue((1, 5), (1, 3.5), None, "sad"),
+    "melancholy": _cue((1, 5), (1, 4), None, "sad=.9, dreamy=.3"),
+    "heartbreak": _cue((1, 6), (1, 4), None, "sad"),
+    "moody": _cue((2, 5.5), (2, 5), None, "dark=.7, night=.6, smooth=.3"),
+    "dark": _cue((3, 8), (1, 4), None, "dark"),
+    "happy": _cue((5, 8), (7, 9), (5, 9), "happy"),
+    "uplifting": _cue((5, 8), (6.5, 9), None, "hopeful, happy=.5"),
+    "hopeful": _cue((3, 7), (5, 8.5), None, "hopeful"),
+    "playful": _cue((5, 8), (6.5, 9), (5, 9), "playful"),
+    "funny": _cue((4, 8), (6, 9), None, "playful"),
+    "romantic": _cue((2, 5.5), (4.5, 8.5), None, "romantic"),
+    "love": _cue((2, 7), (5, 9), None, "romantic"),
+    "sensual": _cue((2, 6), (4, 7.5), None, "sexy"),
+    "dreamy": _cue((1, 5), (3.5, 7.5), None, "dreamy"),
+    "atmospheric": _cue((2, 6), (2, 7), None, "dreamy"),
+    "nostalgic": _cue((2, 7), (3.5, 8), None, "nostalgic"),
+    "bittersweet": _cue((2, 6.5), (3, 6), None, "nostalgic=.7, sad=.6"),
+    "calm": _cue((1, 3.5), (4, 7.5), None, "gentle, smooth=.5"),
+    "energetic": _cue((7, 9), (5, 9), (5, 9), "hype=.7, workout=.7"),
+    "hype": _cue((7, 9), (4.5, 9), (5, 9), "hype"),
+    "aggressive": _cue((7, 9), (1, 5.5), None, "angry, hype=.3"),
+    "rebellious": _cue((6, 9), (3, 8), None, "angry=.6, confident=.6"),
+    "intense": _cue((7, 9), (2, 7), None, "epic=.5, angry=.5, hype=.3"),
+    "epic": _cue((6, 9), (4, 8.5), None, "epic"),
+    "confident": _cue((5.5, 9), (5, 9), (5, 9), "confident"),
+    "empowering": _cue((5, 9), (5, 9), None, "confident=.8, hopeful=.6"),
+    "ballad": _cue((1.5, 4.5), None, (1, 4.5), "gentle=.7"),
+    "lonely": _cue((1, 5), (1, 4), None, "sad=.8, night=.4"),
+    "gritty": _cue((5, 9), (2, 6), None, "angry=.4, dark=.5, confident=.4"),
+    "spiritual": _cue((2, 7), (4, 9), None, "hopeful=.8, gentle=.3"),
+    "cozy": _cue((1.5, 4.5), (4.5, 8), None, "cozy"),
     # time and weather
-    "late night": _cue((2, 6), (2.5, 7), None, "moody, sensual=.7, smooth=.7, dreamy=.6, dark=.3", "late night, night drive=.8",
-                       "happy, singalong, morning, family, funny"),
-    "night": _cue((2.5, 7), (3, 7.5), None, "moody=.7, smooth=.6, sensual=.5, dreamy=.5", "late night, night drive=.8", "morning, family"),
-    "morning": _cue((2.5, 6), (5.5, 9), None, "hopeful, happy=.8, calm=.7, uplifting=.8, tender=.5", "morning, coffee shop=.6, brunch=.6",
-                    "dark, aggressive, late night, club, heartbroken, party"),
-    "sunday morning": _cue((1.5, 4.5), (5.5, 8.5), None, "calm, tender=.8, hopeful=.7, smooth=.6, happy=.5",
-                           "morning, coffee shop=.8, brunch=.7, relax=.8", _LOW + ", dark, heartbroken", acoustic=.4),
-    "afternoon": _cue((3, 6.5), (5, 8.5), None, "calm=.6, happy=.7, smooth=.5, playful=.4", "relax=.5, summer=.5", "dark, aggressive, late night"),
-    "sunset": _cue((3, 6), (5, 8.5), None, "dreamy, smooth=.8, calm=.7, hopeful=.5, nostalgic=.5, romantic=.4", "sunset, beach=.6, relax=.5",
-                   "aggressive, dark, workout"),
-    "summer": _cue((5, 8.5), (6.5, 9), (5, 9), "happy, playful=.7, uplifting=.6", "summer, beach=.9, pool=.9, party=.4, road trip=.4",
-                   _DOWN + ", winter, rainy day, dark, holiday"),
-    "winter": _cue((1.5, 5.5), (3, 7), None, "calm=.7, tender=.6, melancholic=.6, dreamy=.6, nostalgic=.5", "winter, coffee shop=.5", "summer, beach, pool"),
-    "autumn": _cue((2, 5), (3, 7), None, "nostalgic, calm=.6, melancholic=.7, tender=.7", "autumn, coffee shop=.7, rainy day=.5",
-                   "summer, beach, pool, club, hype", acoustic=.4),
-    "rainy": _cue((1.5, 4.5), (2.5, 6), None, "melancholic, calm=.8, dreamy=.7, moody=.7, tender=.6, lonely=.4", "rainy day, coffee shop=.5",
-                  _LOW + ", summer, beach, pool"),
+    "late night": _cue((2, 6), (2.5, 7), None, "night"),
+    "night": _cue((2.5, 7), (3, 7.5), None, "night"),
+    "morning": _cue((2.5, 6), (5.5, 9), None, "morning"),
+    "sunday morning": _cue((1.5, 4.5), (5.5, 8.5), None, "morning, gentle=.4"),
+    "afternoon": _cue((3, 6.5), (5, 8.5), None, "morning=.5, summer=.4, smooth=.4"),
+    "sunset": _cue((3, 6), (5, 8.5), None, "summer=.5, smooth=.6, dreamy=.4"),
+    "summer": _cue((5, 8.5), (6.5, 9), (5, 9), "summer"),
+    "winter": _cue((1.5, 5.5), (3, 7), None, "cozy=.8"),
+    "autumn": _cue((2, 5), (3, 7), None, "cozy=.8, nostalgic=.4"),
+    "rainy": _cue((1.5, 4.5), (2.5, 6), None, "cozy"),
     # activities
-    "workout": _cue((7.5, 9), (4.5, 9), (5, 9), "hype, confident=.7, aggressive=.5, empowering=.6, intense=.6, epic=.5", "workout, running=.7, stadium=.3",
-                    "calm, sad, tender, sleep, romantic, heartbroken, melancholic, dreamy, dinner, relax, lonely, longing"),
-    "lifting": _cue((7.5, 9), (3, 8), (4, 9), "hype, aggressive=.8, confident=.8, intense=.8, gritty=.5", "workout, stadium=.3",
-                    "calm, sad, tender, sleep, romantic, heartbroken, melancholic, dreamy, dinner, relax, longing"),
-    "running": _cue((7, 9), (5.5, 9), (6, 9), "uplifting, hype=.8, happy=.6, empowering=.7, confident=.6, epic=.5", "running, workout=.8",
-                    "calm, sad, tender, sleep, heartbroken, melancholic, dreamy, dinner, relax, lonely"),
-    "yoga": _cue((1, 3.5), (4.5, 8), None, "calm, dreamy=.7, spiritual=.6, tender=.4", "yoga, relax=.8, sleep=.4", _LOW + ", bitter, heartbroken"),
-    "party": _cue((6.5, 9), (6, 9), (7, 9), "hype, playful=.8, happy=.8, confident=.7", "party, club=.8, pregame=.7, celebration=.7",
-                  "calm, sad, tender, sleep, heartbroken, melancholic, lonely, dreamy, study, longing"),
-    "club": _cue((7, 9), (5, 9), (7.5, 9), "hype, sensual=.5, confident=.7", "club, party=.8, pregame=.6",
-                 "calm, sad, tender, sleep, heartbroken, melancholic, lonely, study, singalong"),
-    "pregame": _cue((7, 9), (6, 9), (6.5, 9), "hype, confident=.9, playful=.6", "pregame, party=.9, club=.6, girls night=.5",
-                    "calm, sad, tender, sleep, heartbroken, melancholic, lonely, romantic"),
-    "danceable": _cue((6, 9), (5.5, 9), (7.5, 9), "hype=.6, happy=.6, playful=.6, confident=.5", "dance practice, party=.8, club=.8",
-                      "calm, sleep, sad, melancholic, study, heartbroken"),
-    "driving": _cue((4.5, 8), (4.5, 8.5), None, "uplifting=.5, nostalgic=.5, confident=.4, hopeful=.4, epic=.4", "driving, road trip, night drive=.4, singalong=.4",
-                    "sleep, study, heartbroken, church"),
-    "road trip": _cue((5, 8), (5.5, 9), None, "uplifting, happy=.7, nostalgic=.7, rebellious=.3", "road trip, driving=.9, singalong=.7, summer=.4",
-                      "sleep, study, heartbroken, lonely, dark"),
-    "night drive": _cue((3.5, 7), (3, 7), None, "moody, dreamy=.8, smooth=.7, nostalgic=.4, sensual=.4", "night drive, late night=.8, driving=.6",
-                        "funny, morning, family, singalong"),
-    "commute": _cue((4, 7.5), (5, 8.5), None, "uplifting=.7, confident=.5, hopeful=.5, happy=.5", "commute, driving=.8, morning=.4", "sleep, club, heartbroken"),
-    "travel": _cue((3, 6.5), (4.5, 8), None, "dreamy=.7, hopeful=.7, uplifting=.5, nostalgic=.5, calm=.4", "travel, road trip=.6, commute=.4, stargazing=.3",
-                   "aggressive, club, bitter"),
-    "focus": _cue((2, 5), (4, 7.5), None, "calm, smooth=.7, dreamy=.6", "study, work=.9, coffee shop=.6, relax=.3",
-                  "party, aggressive, hype, singalong, funny, heartbroken, club, intense"),
-    "study": _cue((1.5, 4.5), (3.5, 7.5), None, "calm, dreamy=.7, smooth=.7, tender=.3", "study, work=.8, coffee shop=.7, relax=.4",
-                  "party, aggressive, hype, singalong, funny, club, intense, bitter"),
-    "work": _cue((3, 6.5), (5, 8.5), None, "smooth=.7, calm=.6, happy=.5, uplifting=.5", "work, study=.5, coffee shop=.6", "party, aggressive, dark, club, heartbroken"),
-    "sleep": _cue((1, 2.8), (3.5, 7.5), None, "calm, dreamy=.9, tender=.8", "sleep, relax=.6, stargazing=.4",
-                  _LOW + ", intense, dark, bitter, funny, singalong, epic, driving", acoustic=.3),
-    "relax": _cue((1.5, 4.5), (4.5, 8), None, "calm, smooth=.8, tender=.6, dreamy=.6, hopeful=.3", "relax, coffee shop=.5, sunset=.5",
-                  _LOW + ", bitter, dark, heartbroken, intense"),
-    "dinner": _cue((2, 4.8), (5, 8.5), None, "smooth, romantic=.7, tender=.7, calm=.7, nostalgic=.3", "dinner, date night=.6, coffee shop=.5, relax=.4, cooking=.5",
-                   _LOW + ", bitter, dark, heartbroken, gritty, sad", clean=True),
-    "cooking": _cue((4, 7), (6, 9), None, "happy, smooth=.8, playful=.7, uplifting=.5", "cooking, dinner=.5, brunch=.6, cleaning=.4", "dark, heartbroken, aggressive, sleep"),
-    "cleaning": _cue((6, 8.5), (6.5, 9), (6, 9), "happy, playful=.8, uplifting=.8, empowering=.6, confident=.6", "cleaning, singalong=.7, party=.5",
-                     "sleep, sad, dark, melancholic, calm, lonely"),
-    "brunch": _cue((3, 6), (6, 9), None, "happy=.8, smooth, playful=.6, calm=.4, uplifting=.5", "brunch, morning=.6, coffee shop=.6, cooking=.5",
-                   "dark, aggressive, sleep, heartbroken, sad", clean=True),
-    "coffee": _cue((2, 4.5), (4.5, 8), None, "calm, tender=.7, smooth=.7, hopeful=.4", "coffee shop, morning=.6, study=.4, brunch=.4", _LOW, acoustic=.5),
-    "cookout": _cue((5, 8), (6.5, 9), (5.5, 9), "happy, playful=.8, smooth=.5, nostalgic=.5", "cookout, summer=.8, party=.6, family=.5, pool=.5, tailgate=.4",
-                    _DOWN + ", dark, sleep, aggressive"),
-    "pool": _cue((5, 8), (6.5, 9), (6, 9), "happy, playful=.8, sensual=.4, smooth=.4", "pool, summer, beach=.9, party=.5", _DOWN + ", dark, sleep, winter"),
-    "beach": _cue((3.5, 7.5), (6, 9), None, "happy, smooth=.7, playful=.6, calm=.4, dreamy=.4", "beach, summer=.9, pool=.7, sunset=.5",
-                  _DOWN + ", dark, aggressive, winter"),
-    "rooftop": _cue((4, 7), (5, 8.5), (5.5, 9), "smooth, sensual=.6, confident=.5, dreamy=.4", "sunset=.8, late night=.5, party=.5, date night=.4", "sad, sleep, aggressive"),
-    "date night": _cue((2.5, 5.5), (5, 8.5), None, "romantic, sensual=.8, smooth=.8, tender=.5", "date night, dinner=.6, late night=.4",
-                       "heartbroken, bitter, aggressive, hype, dark, lonely, breakup, sad"),
-    "wedding": _cue((4, 8), (6.5, 9), None, "romantic, happy=.9, uplifting=.7, tender=.5", "wedding, first dance=.6, celebration=.6, party=.4, singalong=.4",
-                    "heartbroken, bitter, aggressive, dark, sad, breakup, lonely", clean=True),
-    "first dance": _cue((1.5, 4.5), (5.5, 9), None, "romantic, tender=.9", "first dance, wedding=.9, date night=.4",
-                        "heartbroken, bitter, aggressive, dark, sad, breakup, hype, lonely, longing", clean=True),
-    "breakup": _cue((1.5, 6.5), (1, 4.5), None, "heartbroken, sad=.8, longing=.7, bitter=.7, lonely=.6", "breakup", "happy, wedding, party, celebration, first dance, romantic"),
-    "moving on": _cue((4.5, 8.5), (4.5, 8.5), None, "empowering, confident=.8, bitter=.5, hopeful=.7, uplifting=.6", "breakup=.8, girls night=.4",
-                      "romantic, longing, wedding"),
-    "singalong": _cue((5, 8.5), (5, 9), None, "uplifting=.6, nostalgic=.6, happy=.6, epic=.5", "singalong, party=.4, stadium=.4, road trip=.4", "sleep, study"),
-    "campfire": _cue((2, 5), (4.5, 8), None, "nostalgic, tender=.8, calm=.7, hopeful=.5", "campfire, singalong=.5, stargazing=.4", _LOW, acoustic=.9),
-    "gaming": _cue((6.5, 9), (3, 8), None, "hype, intense=.8, epic=.7, aggressive=.5, dark=.3", "gaming, workout=.4", "tender, sad, sleep, romantic, wedding"),
-    "stadium": _cue((7, 9), (5.5, 9), None, "epic, hype=.9, confident=.7, uplifting=.5", "stadium, celebration=.7, workout=.4, singalong=.5",
-                    "sad, tender, sleep, calm, heartbroken, melancholic"),
-    "celebration": _cue((6, 9), (7, 9), (5, 9), "happy, uplifting=.9, epic=.6, confident=.6, playful=.6", "celebration, party=.8, stadium=.5, singalong=.4",
-                        _DOWN + ", dark, sleep, calm"),
-    "girls night": _cue((6, 9), (6, 9), (6.5, 9), "playful, confident=.9, empowering=.8, hype=.6, happy=.6", "girls night, pregame=.7, party=.7, singalong=.6",
-                        "sad, sleep, dark, melancholic, lonely"),
-    "family": _cue((3, 7), (6, 9), None, "happy, nostalgic=.6, tender=.6, uplifting=.6", "family, cookout=.5, singalong=.5, dinner=.4",
-                   "sensual, aggressive, dark, club, bitter", clean=True),
-    "church": _cue((2, 7), (5, 9), None, "spiritual, hopeful=.8, uplifting=.7", "church", "sensual, aggressive, dark, party", clean=True),
-    "holiday": _cue((2, 8), (5, 9), None, "happy=.7, nostalgic=.7, tender=.4", "holiday, winter=.4, family=.5", "summer, beach, dark", clean=True),
-    "line dance": _cue((5.5, 8.5), (6, 9), (6.5, 9), "playful, happy=.8, confident=.4", "line dance, party=.7, tailgate=.5, wedding=.3", _DOWN + ", sleep, calm"),
-    "tailgate": _cue((6, 8.5), (6, 9), (5, 9), "playful, happy=.8, hype=.7, rebellious=.5, confident=.5", "tailgate, party=.8, cookout=.7, stadium=.6, summer=.4",
-                     _DOWN + ", sleep, calm, tender"),
-    "stargazing": _cue((1, 4), (3.5, 7.5), None, "dreamy, calm=.8, tender=.5, romantic=.4, longing=.3", "stargazing, late night=.6, sleep=.4", _LOW + ", gritty, funny"),
-    "bath": _cue((1.5, 4), (4.5, 8), None, "calm, sensual=.6, smooth=.8, dreamy=.6, tender=.5", "relax, late night=.4, date night=.3", _LOW + ", intense, dark"),
-    "shower": _cue((5.5, 8), (6.5, 9), (5, 9), "happy, confident=.8, playful=.8, empowering=.6", "singalong, morning=.5, cleaning=.5", "sad, sleep, dark, melancholic"),
+    "workout": _cue((7.5, 9), (4.5, 9), (5, 9), "workout"),
+    "lifting": _cue((7.5, 9), (3, 8), (4, 9), "workout, hype=.6"),
+    "running": _cue((7, 9), (5.5, 9), (6, 9), "workout"),
+    "yoga": _cue((1, 3.5), (4.5, 8), None, "gentle=.8, sleep=.5"),
+    "party": _cue((6.5, 9), (6, 9), (7, 9), "party"),
+    "club": _cue((7, 9), (5, 9), (7.5, 9), "club"),
+    "pregame": _cue((7, 9), (6, 9), (6.5, 9), "party=.7, hype=.8"),
+    "danceable": _cue((6, 9), (5.5, 9), (7.5, 9), "club=.9, party=.5"),
+    "driving": _cue((4.5, 8), (4.5, 8.5), None, "driving"),
+    "road trip": _cue((5, 8), (5.5, 9), None, "driving, singalong=.4"),
+    "night drive": _cue((3.5, 7), (3, 7), None, "driving=.7, night=.8"),
+    "commute": _cue((4, 7.5), (5, 8.5), None, "driving=.6, morning=.4"),
+    "travel": _cue((3, 6.5), (4.5, 8), None, "driving=.7, hopeful=.3"),
+    "focus": _cue((2, 5), (4, 7.5), None, "study"),
+    "study": _cue((1.5, 4.5), (3.5, 7.5), None, "study"),
+    "work": _cue((3, 6.5), (5, 8.5), None, "study=.6, smooth=.4"),
+    "sleep": _cue((1, 2.8), (3.5, 7.5), None, "sleep"),
+    "relax": _cue((1.5, 4.5), (4.5, 8), None, "smooth=.6, gentle=.7"),
+    "dinner": _cue((2, 4.8), (5, 8.5), None, "dinner", clean=True),
+    "cooking": _cue((4, 7), (6, 9), None, "dinner=.6, happy=.6"),
+    "cleaning": _cue((6, 8.5), (6.5, 9), (6, 9), "happy=.6, party=.5, singalong=.3"),
+    "brunch": _cue((3, 6), (6, 9), None, "dinner=.6, morning=.6, happy=.3", clean=True),
+    "coffee": _cue((2, 4.5), (4.5, 8), None, "morning=.8, cozy=.5"),
+    "cookout": _cue((5, 8), (6.5, 9), (5.5, 9), "summer=.8, party=.5, family=.4"),
+    "pool": _cue((5, 8), (6.5, 9), (6, 9), "summer, party=.4"),
+    "beach": _cue((3.5, 7.5), (6, 9), None, "summer"),
+    "rooftop": _cue((4, 7), (5, 8.5), (5.5, 9), "summer=.5, smooth=.6, night=.3"),
+    "date night": _cue((2.5, 5.5), (5, 8.5), None, "romantic=.7, smooth=.4, sexy=.4"),
+    "wedding": _cue((4, 8), (6.5, 9), None, "celebration=.8, romantic=.7", clean=True),
+    "first dance": _cue((1.5, 4.5), (5.5, 9), None, "romantic, gentle=.5", clean=True),
+    "breakup": _cue((1.5, 6.5), (1, 4.5), None, "sad=.8"),
+    "moving on": _cue((4.5, 8.5), (4.5, 8.5), None, "hopeful=.5, confident=.7"),
+    "singalong": _cue((5, 8.5), (5, 9), None, "singalong"),
+    "campfire": _cue((2, 5), (4.5, 8), None, "cozy=.5, singalong=.6, gentle=.4"),
+    "gaming": _cue((6.5, 9), (3, 8), None, "hype=.5, epic=.5, workout=.4"),
+    "stadium": _cue((7, 9), (5.5, 9), None, "hype=.7, singalong=.7, epic=.4"),
+    "celebration": _cue((6, 9), (7, 9), (5, 9), "celebration"),
+    "girls night": _cue((6, 9), (6, 9), (6.5, 9), "party=.7, confident=.5, singalong=.5"),
+    "family": _cue((3, 7), (6, 9), None, "family", clean=True),
+    "church": _cue((2, 7), (5, 9), None, "hopeful=.8, gentle=.3", clean=True),
+    "holiday": _cue((2, 8), (5, 9), None, "family=.6, celebration=.6, cozy=.4", clean=True),
+    "line dance": _cue((5.5, 8.5), (6, 9), (6.5, 9), "party=.6, club=.4"),
+    "tailgate": _cue((6, 8.5), (6, 9), (5, 9), "party=.7, singalong=.5"),
+    "stargazing": _cue((1, 4), (3.5, 7.5), None, "dreamy, gentle=.5"),
+    "bath": _cue((1.5, 4), (4.5, 8), None, "gentle=.8, smooth=.6"),
+    "shower": _cue((5.5, 8), (6.5, 9), (5, 9), "singalong=.7, happy=.5"),
 }
 # Cues that describe how music feels. The rest are times, places and activities.
 DESCRIPTIVE = frozenset(list(CUES)[:list(CUES).index("late night")])
+
+
+def opposite(one: str, other: str) -> bool:
+    """Whether two moods pull apart: "sad" and "happy" do, "sad" and "calm" don't."""
+    if one not in DESCRIPTIVE or other not in DESCRIPTIVE:
+        return False
+    a, b = CUES[one], CUES[other]
+    ranges = (a.energy, b.energy), (a.valence, b.valence)
+    return any(x and y and (x[0] > y[1] or y[0] > x[1]) for x, y in ranges)
 
 
 def _topics(text: str) -> dict[str, dict[str, float]]:
@@ -574,62 +519,6 @@ workout: resilience=.3, fighting=.3, self-love=.2
 lifting: fighting=.4, resilience=.3
 running: resilience=.4, freedom=.3
 stadium: fighting=.5, celebration=.4, success=.4
-""")
-_HAPPY_OFF = "grief, breakup=.8, mental health=.8, loneliness=.6, toxic love=.7, drugs=.5"
-_LOVE_OFF = "breakup, cheating, revenge, grief, moving on, loneliness=.8, toxic love, unrequited love=.7, street life, anger"
-_CLEAN_OFF = "sex, drugs, weed, street life, cheating, drinking=.8, toxic love=.7, horror=.6, partying=.4"
-_QUIET_OFF = "street life, anger, horror=.8, sex=.5, partying=.6, rapping=.7"
-# Subjects that spoil a cue even when the song sounds right.
-CUE_OFF_TOPICS = _topics(f"""
-love: {_LOVE_OFF}
-romantic: {_LOVE_OFF}
-wedding: {_LOVE_OFF}, sex=.5
-first dance: {_LOVE_OFF}, sex=.6
-date night: {_LOVE_OFF}
-sensual: breakup=.8, grief, cheating=.6, anger
-happy: {_HAPPY_OFF}
-uplifting: {_HAPPY_OFF}
-hopeful: anger=.6, cheating, revenge, street life=.7, sex=.5
-morning: {_HAPPY_OFF}, street life=.8, partying=.5
-sunday morning: {_HAPPY_OFF}, street life, partying=.6, sex=.4
-summer: {_HAPPY_OFF}
-beach: {_HAPPY_OFF}, street life=.6
-pool: {_HAPPY_OFF}
-cookout: {_HAPPY_OFF}, street life=.6
-party: grief, mental health=.8, loneliness=.6, breakup=.4
-pregame: grief, mental health=.8, loneliness=.6, breakup=.5
-club: grief, mental health=.8, loneliness=.5
-danceable: grief=.8, mental health=.6
-celebration: {_HAPPY_OFF}
-line dance: grief, breakup=.6
-tailgate: grief, breakup=.7, mental health
-road trip: grief, mental health=.7, breakup=.5
-family: {_CLEAN_OFF}, grief=.7
-church: {_CLEAN_OFF}, breakup=.7
-dinner: {_CLEAN_OFF}, breakup=.6, grief=.8
-brunch: grief, breakup=.6, street life, anger
-cooking: grief, street life=.7, mental health=.6
-cleaning: grief, mental health=.7
-sleep: {_QUIET_OFF}, cheating=.6
-calm: {_QUIET_OFF}
-relax: {_QUIET_OFF}, breakup=.4
-chill: anger, grief=.5
-cozy: {_QUIET_OFF}, breakup=.5
-yoga: {_QUIET_OFF}, breakup=.7, cheating
-study: {_QUIET_OFF}
-focus: {_QUIET_OFF}
-coffee: {_QUIET_OFF}, breakup=.4
-work: street life=.7, anger=.7, grief=.7, sex=.4
-workout: grief, breakup=.6, loneliness=.8, sex=.3
-running: grief, breakup=.6, loneliness=.8
-lifting: grief, breakup=.7, love=.4, loneliness=.8
-stadium: grief, breakup=.7, loneliness, sex=.4
-empowering: grief, unrequited love, toxic love=.6, breakup=.5
-confident: grief, unrequited love, breakup=.6, loneliness
-moving on: unrequited love, love=.4
-girls night: grief, loneliness, mental health=.7
-bath: anger, street life, grief=.6
-shower: grief, mental health
 """)
 # Labels used by earlier versions of the parser and in saved playlists.
 CUE_ALIASES = {

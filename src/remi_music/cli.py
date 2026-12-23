@@ -11,6 +11,7 @@ from .config import Settings, load_settings
 from .deezer import Deezer
 from .editor import Editor
 from .embed import make_embedder
+from .explain import heard
 from .history import TasteProfile, build_from_spotify, merge_streaming_export
 from .intent import HeuristicIntentParser, LLMIntentParser
 from .match import load_matcher
@@ -121,7 +122,7 @@ def playlist(
     save: bool = typer.Option(False, "--save", help="Create the playlist in your Spotify."),
     public: bool = typer.Option(False, "--public"),
     explain: bool = typer.Option(False, "--explain", help="Show feature scores per track."),
-    engine: str = typer.Option("auto", "--engine", "-E", help=ENGINE_HELP),
+    engine: str = typer.Option("auto", "--engine", "-E", help=f"{ENGINE_HELP}. Only auto uses song facts."),
 ) -> None:
     """Build a playlist from a natural-language prompt."""
     s = load_settings()
@@ -140,9 +141,8 @@ def playlist(
         intent, seeds = understand(prompt, ranking.matcher(), catalog, parser, taste_profile)
     if length:
         intent.length = length
-    console.print(f"[dim]Seeds: {intent.seed_artists or '-'} | moods: {intent.moods or '-'} | "
-                  f"genres: {intent.genres or '-'} | energy: {intent.energy or '-'} | "
-                  f"{intent.length} songs[/dim]")
+    facts = [f"{fact['label']}: {fact['value']}" for fact in heard(intent)] or [*intent.moods, *intent.genres]
+    console.print(" | ".join([*facts, f"{intent.length} songs"]), style="dim", markup=False)
     with console.status("Finding and ranking songs..."):
         if engine == "auto":
             tracks = ranking.playlist(catalog, SharedEncoder(s.embedding_model), taste_profile, intent,

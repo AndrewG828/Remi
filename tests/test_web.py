@@ -201,6 +201,13 @@ def test_playlist_job_returns_tracks_with_art_and_breakdown(env):
     assert abs(sum(fw["contributions"].values()) - fw["score"]) < 0.01
 
 
+def test_a_playlist_is_named_after_the_whole_first_request(env):
+    second_thought = "Drake, no wait, SZA"
+    for prompt, title in [(second_thought, second_thought), ("Drake vibes → more upbeat", "Drake vibes")]:
+        key = _run(env, "/api/playlist", {"prompt": prompt, "length": 5})["playlist_id"]
+        assert next(p["title"] for p in env[0].get("/api/playlists").json() if p["id"] == key) == title
+
+
 def test_recommend_job(env):
     client = env[0]
     _run(env, "/api/playlist", {"prompt": "Drake vibes"})

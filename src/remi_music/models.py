@@ -4,17 +4,21 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
+_BRACKETS = re.compile(r"\(.*?\)|\[.*?\]")
+_AFTER_DASH = re.compile(r"\s-\s.*$")
+_OTHER = re.compile(r"[^a-z0-9 ]+")
+
 
 def _without_version(s: str) -> str:
-    s = re.sub(r"\(.*?\)|\[.*?\]", " ", s)  # drop "(feat. X)", "[Remastered]"
-    return re.sub(r"\s-\s.*$", " ", s)  # drop " - Remastered 2011"
+    s = _BRACKETS.sub(" ", s)  # drop "(feat. X)", "[Remastered]"
+    return _AFTER_DASH.sub(" ", s)  # drop " - Remastered 2011"
 
 
 def norm(s: str) -> str:
     """Preserve nonempty historical keys used by saved profiles and trained models."""
-    ascii_name = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+    ascii_name = s if s.isascii() else unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
     base = _without_version(ascii_name.lower().replace("'", ""))
-    legacy = " ".join(re.sub(r"[^a-z0-9 ]+", " ", base).split())
+    legacy = " ".join(_OTHER.sub(" ", base).split())
     if legacy:
         return legacy
 
@@ -61,6 +65,16 @@ class Ask:
     genres: list[str]
     era: tuple[int, int] | None = None
     style: str = ""  # an entry in resources/schools.tsv, when particular artists define the sound
+    also: list[str] = field(default_factory=list)  # genres mixed into it: "country with a trap beat"
+
+
+@dataclass(frozen=True)
+class Before:
+    """The mood of a request before somebody asked for a mix that is "calmer" or "more upbeat"."""
+
+    cues: dict[str, float]
+    energy: tuple[float, float] | None
+    shift: tuple[float, float, float] | None
 
 
 @dataclass
@@ -70,6 +84,7 @@ class Facets:
     genres: list[str] = field(default_factory=list)
     asks: list[Ask] = field(default_factory=list)  # the same genres, one entry per sound named
     cues: dict[str, float] = field(default_factory=dict)  # mood or scene -> weight
+    moments: dict[str, float] = field(default_factory=dict)  # everyday situations in moments.tsv -> weight
     energy: tuple[float, float] | None = None  # 1-9
     era: tuple[int, int] | None = None
     languages: list[str] = field(default_factory=list)
@@ -81,6 +96,7 @@ class Facets:
     arc: str | None = None  # "build" or "fade"
     minutes: int | None = None  # playing time of the whole mix
     seconds: tuple[int, int] | None = None  # length of each song
+    tempo: tuple[int, int] | None = None  # beats per minute
     topics: dict[str, float] = field(default_factory=dict)  # what the songs should be about -> weight
     about: list[str] = field(default_factory=list)  # subjects asked for that aren't a topic
     apart: bool = False  # "love and war" is two subjects. "Leaving a small town" is one with two sides.
@@ -97,8 +113,12 @@ class Facets:
     sets: list[str] = field(default_factory=list)  # entries in resources/collections.tsv: "from Shrek"
     like_sets: list[str] = field(default_factory=list)  # "like the Shrek soundtrack"
     avoid_sets: list[str] = field(default_factory=list)
+    # Each title, and its artist if one was said: "no Hello by Adele".
+    avoid_songs: list[tuple[str, str]] = field(default_factory=list)
+    covers: list[str] = field(default_factory=list)  # artists whose songs others should play
     titled: list[str] = field(default_factory=list)  # "with moon in the title"
     shift: tuple[float, float, float] | None = None  # "but slower": energy, positivity, danceability
+    before: Before | None = None  # what later steps in `shift` are measured from
 
     def __bool__(self) -> bool:
         return self != Facets(words=self.words, like=self.like)

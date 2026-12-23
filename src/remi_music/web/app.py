@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..config import load_settings
 from ..explain import heard
-from ..followup import extend, resize, same, split
+from ..followup import ARROW, extend, resize, same
 from ..models import Candidate, Intent, Track, norm
 from ..spotify.usage import SpotifyUsage
 from . import engine, eval_ranker, language, prompt_match, search
@@ -551,7 +551,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
             rows = candidates_json(cands, slots.discovery, True, taste, job)
             for row in rows[:len(picks)]:
                 row["pinned"] = True
-            prompt = " ".join(split(body.prompt)[0].split())
+            prompt = " ".join(body.prompt.split(ARROW)[0].split())
             if len(prompt) > 48:
                 prompt = prompt[:46].rstrip() + "…"
             title = i.title or prompt[:1].upper() + prompt[1:]
@@ -589,11 +589,12 @@ def create_app(services: Services, jobs: JobManager | None = None,
     def refresh(body: RefreshIn) -> dict:
         owner = playlist_owner()
 
-        def revise(job: Job, taste, lib, pinned: list[Track]) -> dict:
+        def revise(job: Job, taste, lib, pinned: list[Track], old: tuple[str, ...]) -> dict:
             """Read the change as part of the request. Unpinned songs that still fit may stay."""
             prompt = extend(body.prompt, body.change)
             if len(prompt) > 500:
                 raise ValueError("That's a lot of changes for one mix. Start a new one instead.")
+            stay = [Track(t.name, t.artist, t.spotify_uri) for t in body.tracks if t.key in old]
             before, _ = parse_prompt(body, taste)
             i, seeds = parse_prompt(body.model_copy(update={"prompt": prompt}), taste)
             if same(before, i):
@@ -609,12 +610,11 @@ def create_app(services: Services, jobs: JobManager | None = None,
             cat = ProgressCatalog(services.catalog, job, expected_calls(i, taste))
             cands = ranking.playlist(cat, services.embedder, taste, slots, tuple(seeds),
                                      lib.contains if lib else None, pool_key=owner, pinned=tuple(pinned),
-                                     less_keys=feedback.keys(owner), library=lib.tracks if lib else ())
+                                     less_keys=feedback.keys(owner), library=lib.tracks if lib else (),
+                                     stay=stay)
             if not cands:
                 raise ValueError("Nothing matches with that change. Try something a little different.")
             tracks = candidates_json(cands, slots.discovery, True, taste, job)
-            if [r["key"] for r in tracks] == [t.key for t in body.tracks if not getattr(t, "pinned", False)]:
-                raise ValueError("Every song here already fits that.")
             for k, t in enumerate(body.tracks):
                 if getattr(t, "pinned", False):
                     tracks.insert(k, t.model_dump(exclude_unset=True))
@@ -630,7 +630,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
                 raise ValueError("Unpin a song to refresh this mix.")
             lib = library()
             if body.change and body.prompt:
-                return revise(job, taste, lib, pinned)
+                return revise(job, taste, lib, pinned, old)
             if body.prompt:
                 i, seeds = parse_prompt(body, taste)
                 i.length, i.discovery = len(body.tracks), body.discovery
@@ -761,13 +761,14 @@ def create_app(services: Services, jobs: JobManager | None = None,
         app.post("/api/login")(login)
 
     if warm:
-        def warm_taste() -> None:
-            try:
-                taste_view()
-            except Exception:  # best-effort; the request path will retry
-                pass
+        def warm_up() -> None:
+            for load in (ranking.matcher, taste_view):
+                try:
+                    load()
+                except Exception:  # best-effort; the request path will retry
+                    pass
 
-        threading.Thread(target=warm_taste, daemon=True, name="warm-taste").start()
+        threading.Thread(target=warm_up, daemon=True, name="warm-up").start()
 
     mount_frontend(app, static_dir)
     return app

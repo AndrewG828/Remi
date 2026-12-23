@@ -1,0 +1,245 @@
+# What people say in other languages, and the English that this reader knows: "words|other words<TAB>English".
+# A block starts with "@code<TAB>words that show the language". They are looked up after names are found.
+# A phrase that is listed elsewhere stands for itself.
+# Korean and Japanese rows match inside words, so theirs only names the letters.
+@es	para|con|una|que|los|las|por|quiero|quisiera|canciones|pero|algo|ponme|hola|muy|música|del|mi|mis|y|el|sin|necesito|hacer|favor
+para bailar	para bailar
+para dormir	para dormir
+para estudiar	para estudiar
+para llorar	para llorar
+sin malas palabras|sin groserías|sin palabrotas|apta para niños|para toda la familia	clean
+sin letra|sin letras|sin voz|sin voces|sin vocales|sin cantar	instrumental
+sin|nada de|que no sea|que no sean|no quiero	no
+pero no	but no
+no muy|no tan|no demasiado|nada muy|nada demasiado	not too
+para correr|correr	running
+para limpiar|limpiar la casa|limpiar|limpiando	cleaning
+para trabajar|trabajar	work
+para cocinar|cocinando	cooking
+para entrenar|gimnasio|para el gym	workout
+manejando|manejar|conducir|en carretera|viaje largo|viaje por carretera	road trip
+fiesta de quince años|quinceañera|fiesta	party
+cena	dinner
+desayuno	breakfast
+por la mañana|en la mañana	in the morning
+por la noche|de noche|en la noche	at night
+lluvioso|lluviosa|lluvia|llueve	rainy
+playa	beach
+verano	summer
+navidad|navideñas	christmas
+alegre|alegres|animada|animadas|animado	happy upbeat
+tranquila|tranquilas|tranquilo|relajante|relajantes|calmada	calm
+piano suave	soft piano
+movida|movido|mucha energía|con energía	high energy
+lenta|lentas|lento	slow
+rápida|rápidas|rápido	fast
+oscura|oscuras|oscuro	dark
+viejitas|viejas|antiguas	old
+novio|novia	boyfriend
+terminé con|me dejó|ruptura|desamor	breakup
+en inglés	in english
+vulgar	explicit
+los 80 y 90|años 80 y 90	80s and 90s
+sin canciones|sin música|nada de canciones|no canciones	no songs
+cumpleaños	birthday
+bailar	dancing
+estudiar	studying
+dormir	fall asleep
+triste|tristes	sad
+romántica|románticas|romántico|románticos	romantic
+@pt	para|com|uma|que|músicas|mas|não|você|quero|minha|meu|dos|das|os|as|em|um|oi|olá|sem|por|preciso|favor
+sem palavrões|sem palavrão|sem palavras feias	clean
+sem letra|sem voz|sem vocais|sem vozes	instrumental
+sem|nada de|não quero	no
+não muito|não tão|nada muito	not too
+para correr|correr	running
+para limpar|limpar a casa|limpar	cleaning
+para estudar|estudar	studying
+para trabalhar|trabalhar	work
+para cozinhar	cooking
+para treinar|treinar|academia	workout
+para dormir|dormir	fall asleep
+churrasco	barbecue
+praia	beach
+festa	party
+jantar	dinner
+café da manhã	breakfast
+viagem de carro|viagem	road trip
+chuva|chove|chovendo	rainy
+à noite|noite	night
+manhã	morning
+triste|tristes	sad
+chorar	crying sad
+calmas|calma|tranquilas|tranquila|relaxante	calm
+animadas|animada|animado	upbeat
+alegres|alegre	happy
+pesado|pesada	heavy
+lenta|lento	slow
+rápida|rápido	fast
+antigas|antigo|antiga	old
+sem músicas|sem música|nada de músicas	no songs
+aniversário	birthday
+para dançar|dançar	dancing
+romântica|românticas|romântico	romantic
+verão	summer
+@fr	pour|avec|une|des|les|mais|pas|je|que|sur|dans|est|chansons|musique|salut|mon|ma|mes|du|et|le|sans|tu|bonjour|peux
+pour danser	pour danser
+pour dormir	pour dormir
+sans gros mots|sans insultes|sans vulgarité	clean
+sans paroles|sans voix|sans chant|pas de voix|instrumentale	instrumental
+sans|pas de|pas d'|pas des|rien de|mais pas	no
+pas trop|pas très|rien de trop	not too
+pour courir|courir	running
+pour travailler|travailler	work
+pour étudier|étudier	studying
+pour cuisiner|cuisiner	cooking
+faire le ménage|ménage	cleaning
+pour lire|lire	reading
+soirée entre amis|fête	party
+dîner	dinner
+voiture|route	driving
+pluie|il pleut|pluvieux	rainy
+matin	morning
+nuit|soir|soirée	evening
+joyeuse|joyeuses|joyeux|gaie	happy
+calme|calmes	calm
+douce|douces|doux	soft
+beaucoup d'énergie|énergique	high energy
+lent|lente|lentes	slow
+rapide|rapides	fast
+larguer|rupture|quittée|quitté	breakup
+plage	beach
+noël	christmas
+anciennes|vieilles|vieux	old
+pas trop fort	not too loud
+pas de chansons|sans chansons|pas de musique	no songs
+anniversaire	birthday
+danser	dancing
+dormir	fall asleep
+triste|tristes	sad
+été	summer
+@de	für|mit|und|der|das|ist|ich|zum|bitte|mir|musik|aber|auf|ein|eine|einen|meine|mein|aus|ohne|keine|wir|brauche
+ohne schimpfwörter|ohne schimpfworte|jugendfrei	clean
+ohne gesang|ohne worte|ohne text|ohne stimme|ohne stimmen	instrumental
+ohne|kein|keine|keinen|nichts	no
+nicht zu|nicht so|nicht allzu|nichts zu	not too
+zum laufen|laufen|joggen|zum joggen	running
+zum lernen|lernen	studying
+zum arbeiten|bei der arbeit	work
+zum kochen|kochen	cooking
+zum putzen|putzen	cleaning
+zum einschlafen|einschlafen|zum schlafen|schlafen	fall asleep
+zum tanzen|tanzen	dancing
+zum trainieren|trainieren|fitnessstudio|fürs training	workout
+autofahrt|im auto	road trip
+geburtstagsparty|geburtstagsfeier	birthday party
+abendessen	dinner
+frühstück	breakfast
+morgens|am morgen|samstagmorgen|sonntagmorgen	in the morning
+abends|nachts|am abend	at night
+regnet|regen|regnerisch	rainy
+traurig|traurige|trauriges|traurigen	sad
+fröhliche|fröhlich|glückliche	happy
+ruhig|ruhige|ruhiges|entspannt|entspannte	calm
+langsam|langsame	slow
+schnell|schnelle	fast
+laut|laute	loud
+hart|harte	hard
+leise	quiet
+romantische|romantisch	romantic
+viel energie|energisch	high energy
+schluss gemacht|trennung	breakup
+strand	beach
+weihnachten|weihnachtslieder	christmas
+keine lieder|keine songs|keine musik|ohne lieder	no songs
+geburtstag	birthday
+sommer	summer
+@it	per|con|una|che|canzoni|musica|ma|di|il|le|gli|un|del|degli|ciao|mi|nonni|senza|vorrei|dei|della
+senza parolacce|senza volgarità	clean
+senza parole|senza voce|senza testo|senza voci	instrumental
+senza|niente|niente di	no
+non troppo|non molto|niente di troppo	not too
+per correre|correre	running
+per studiare|studiare	studying
+per lavorare|lavorare	work
+per cucinare|cucinare	cooking
+per pulire|pulire casa|pulire	cleaning
+per dormire|dormire	fall asleep
+per allenarsi|palestra	workout
+per ballare	dancing
+viaggio in macchina|in macchina	road trip
+cena	dinner
+colazione	breakfast
+mattina	morning
+sera|notte	night
+pioggia|piove|piovoso|piovosa	rainy
+tristi|triste	sad
+allegra|allegre|felice|felici	happy
+tranquilla|tranquille|rilassante|calma	calm
+dolce|dolci	soft
+energica|energico	energetic
+lenta|lento	slow
+veloce	fast
+romantica|romantiche	romantic
+mi ha lasciato|mi ha lasciata|rottura	breakup
+spiaggia	beach
+estate	summer
+festa	party
+senza canzoni|niente canzoni|niente musica	no songs
+compleanno	birthday
+ballare	dancing
+natale	christmas
+@ko	\uac00-\ud7af
+욕설 없는|욕설 없이|욕 없는|욕 없이	clean
+가사 없는|가사 없이|노래 없이|보컬 없는|보컬 없이|가사없는	instrumental
+공부	studying
+운동	workout
+달리기|러닝	running
+잠잘|잠들|자기 전|수면|자장가	fall asleep
+드라이브	driving
+파티	party
+카페	coffee shop
+비 오는|비오는|비가	rainy
+새벽|밤	night
+아침	morning
+슬픈|슬프	sad
+신나는|신나	upbeat
+잔잔한|조용한|차분한|편안한	calm
+이별|헤어진|헤어지	breakup
+발라드	ballads
+인디	indie
+케이팝|k팝	k-pop
+힙합	hip hop
+알앤비	r&b
+피아노	piano
+시티팝	city pop
+댄스	dance
+여자 아이돌|걸그룹	k-pop girl groups
+너무 시끄럽지 않|시끄럽지 않	not loud
+요리	cooking
+청소	cleaning
+집중	focus
+@ja	\u3040-\u30ff
+下品な言葉なし|汚い言葉なし	clean
+歌なし|ボーカルなし|歌詞なし|歌詞のない|インスト	instrumental
+勉強|作業	studying
+ランニング|走る	running
+寝る前|眠れる|睡眠	fall asleep
+ドライブ	driving
+雨の日|雨	rainy
+夜	night
+朝	morning
+料理	cooking
+掃除	cleaning
+カフェ	coffee shop
+失恋	breakup
+泣きたい|泣ける|悲しい	sad
+楽しい|明るい|元気	happy upbeat
+静かな|静か|落ち着く|リラックス	calm
+盛り上がる	hype
+ピアノ	piano
+シティポップ	city pop
+ロック	rock
+バラード	ballads
+アニソン	anime songs
+カラオケ	karaoke

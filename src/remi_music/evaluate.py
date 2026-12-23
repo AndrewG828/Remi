@@ -32,6 +32,7 @@ import random
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
+from typing import Any
 
 import numpy as np
 
@@ -179,7 +180,9 @@ class Scorer:
         for p in p_grid:
             for e in self.models:
                 out[f"{e}_knn[p={p:g}]"] = self.knn(e, q, p)
-        emb = _mm(out[{"item2vec": "item2vec_knn"}.get(self.hybrid_engine, self.hybrid_engine)])
+        # A model saved without playlists has only the factor half of the blend.
+        engine = {"item2vec": "item2vec_knn", "blend": "als" if baskets is None else "blend"}
+        emb = _mm(out[engine.get(self.hybrid_engine, self.hybrid_engine)])
         for h in hybrids:
             out[f"hybrid[{h.label}]"] = h.emb * emb + h.taste * aff + h.pop * self.pop
         return out
@@ -292,6 +295,12 @@ def _fold_mean(folds: list[dict], view: str) -> dict:
     return out
 
 
+def _best(options: dict[Any, str], results: dict[str, dict], default: Any) -> Any:
+    """The option whose result scored highest, or the default when no playlist could be scored."""
+    scores = {x: m["ndcg@10"] + m["ndcg@50"] for x, name in options.items() if (m := results.get(name))}
+    return max(scores, key=scores.get, default=default)
+
+
 def train_models(corpus: Sequence[Playlist], i2v_cfg: Item2VecConfig, als_cfg: ALSConfig,
                  log: Callable[[str], None]) -> tuple[ItemModel, ALSModel]:
     return train_item2vec(corpus, i2v_cfg, log), train_als(corpus, als_cfg, log)
@@ -317,20 +326,16 @@ def run_eval(playlists: Sequence[Playlist], taste: TasteProfile | None, cfg: Eva
 
     log("tuning the multi-anchor exponent, blend and hybrid weights on validation playlists...")
     val_res = continuation(scorer, val, cfg, p_grid=P_GRID, shares=BLEND_GRID)
-
-    def obj(m: dict | None) -> float:  # None when no validation playlist qualified
-        return m["ndcg@10"] + m["ndcg@50"] if m else 0.0
-
-    best_p = {e: max(P_GRID, key=lambda p, e=e: obj(val_res.get(f"{e}_knn[p={p:g}]"))) for e in scorer.models}
+    best_p = {e: _best({p: f"{e}_knn[p={p:g}]" for p in P_GRID}, val_res, scorer.p[e]) for e in scorer.models}
     scorer.p = best_p
-    best_share = max(BLEND_GRID, key=lambda x: obj(val_res.get(f"blend[als={x:g}]")))
+    best_share = _best({x: f"blend[als={x:g}]" for x in BLEND_GRID}, val_res, scorer.share)
     scorer.share = best_share
     engines = {"blend": f"blend[als={best_share:g}]", "als": "als",
                "item2vec": f"item2vec_knn[p={best_p['item2vec']:g}]"}
-    best_engine = max(engines, key=lambda e: obj(val_res.get(engines[e])))
+    best_engine = _best(engines, val_res, scorer.hybrid_engine)
     scorer.hybrid_engine = best_engine
     val_h = continuation(scorer, val, cfg, hybrids=GRID)
-    best = max(GRID, key=lambda h: obj(val_h.get(f"hybrid[{h.label}]")))
+    best = _best({h: f"hybrid[{h.label}]" for h in GRID}, val_h, HybridWeights())
     log(f"val: p={best_p}, blend als={best_share:g}, engine={best_engine}, hybrid {best.label}")
 
     def tidy(res: dict) -> dict:

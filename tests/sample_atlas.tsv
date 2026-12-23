@@ -1,141 +1,141 @@
 # A few artists from src/remi_music/resources/atlas.tsv, for tests.
 @75798	Adele	15571740	en	f	soul,pop ballad,adult contemporary	65		
-82715364	Skyfall	2012	95	orchestral,pop ballad,soundtrack	533	epic,dark,intense	night drive,late night	loyalty,ending	3	286	8307448
-1522223672	Easy On Me	2021	92	pop ballad,soul	322	sad,tender,melancholic	breakup,rainy day,late night	divorce,forgiveness	3	224	265655342
-1557137132	Oh My God	2021	81	pop,contemporary rnb	656	confident,sensual,playful	driving,girls night,cleaning	temptation,new romance	3	225	273425942
-1557137152	I Drink Wine	2021	75	soul,pop ballad	444	melancholic,hopeful,nostalgic	late night,singalong	drinking,self-reflection,growing up	3	376	273425942
-1174603032	Set Fire to the Rain	2011	72	pop,pop ballad	634	intense,heartbroken,epic	breakup,singalong,driving,rainy day	breakup,heartbreak	3	242	192713382
+82715364	Skyfall	2012	95	pop ballad 8,soundtrack 7,pop 6,orchestral 5,soul 4	533	445562131324249310147223125743	loyalty,ending	3	286	8307448		*Ipr
+1522223672	Easy On Me	2021	92	pop ballad 9,pop 7,adult contemporary 7,soul 4,piano 4	322	734830231316125200137234317763	divorce,forgiveness	3	224	265655342		!bcFpt
+1557137132	Oh My God	2021	81	pop 8,contemporary rnb 4,soul 4,dance pop 4	656	243331443334565664565213443643	temptation,new romance	3	225	273425942		HMNqv
+1557137152	I Drink Wine	2021	75	pop ballad 7,soul 6,pop 6,adult contemporary 5	444	744520453316134310135233325552	drinking,self-reflection,growing up	3	376	273425942		c
+1174603032	Set Fire to the Rain	2011	72	pop 8,pop ballad 6,adult contemporary 6,soul 5,pop rock 4	634	122754121324547554566001223924	breakup,heartbreak	3	242	192713382		!cGLmNOPQv
 @10583405	Bad Bunny	8132649	es	m	latin trap,reggaeton		Benito	
-3171003131	DtMF	2025	98	african folk,latin alternative	656	nostalgic,longing,tender	sunset,party,celebration,singalong	memories,puerto rico,gratitude	E3	237	693008911
-3171002981	NUEVAYoL	2025	98	dembow,salsa,reggaeton	868	hype,nostalgic,confident	party,summer,club	new york,heritage	3	183	693008911
-1741494317	Tití Me Preguntó	2022	98	dembow,reggaeton	867	playful,hype,confident	party,club,pregame	womanizing,relationships	E3	243	316164367
-3171003001	BAILE INoLVIDABLE	2025	97	salsa	766	nostalgic,longing,bitter	party,dance practice,celebration	lost love,dancing	E3	367	693008911
+3171003131	DtMF	2025	98	latin 8,latin alternative 6,reggaeton 3	656	354621455639456655467112485956	memories,puerto rico,gratitude	E3	237	693008911		!abKPT
+3171002981	NUEVAYoL	2025	98	latin 9,dembow 7,reggaeton 6,salsa 5	868	231011746337886787775101584746	new york,heritage	3	183	693008911		*klmVX
+1741494317	Tití Me Preguntó	2022	98	latin 9,dembow 8,reggaeton 7,bachata 3	867	131122628265885678775100473933	womanizing,relationships	E3	243	316164367		!eLMnPV
+3171003001	BAILE INoLVIDABLE	2025	97	salsa 8,latin 8,latin alternative 3	766	354531756747756797565114575968	lost love,dancing	E3	367	693008911		!CKMPvX
 @9635624	Billie Eilish	9353160	en	f	alternative rock,indie pop,electropop	11573699	Billie	
-2801558052	BIRDS OF A FEATHER	2024	96	indie pop,synthpop,pop	665	romantic,dreamy,longing	driving,sunset,singalong,date night	devotion,love,death	3	210	586786102
-486928932	lovely	2018	95	electropop,pop ballad,alternative rnb	334	melancholic,dark,sad	late night,rainy day	loneliness,depression,fear	3	199	61392882	Khalid
-2801558062	WILDFLOWER	2024	93	indie folk,pop ballad,alternative rock	333	sad,longing,bitter	late night,rainy day,breakup	guilt,love triangle,jealousy	3	261	586786102
-2801558042	CHIHIRO	2024	93	electronic,alternative rnb,house	645	moody,longing,dreamy	night drive,late night	love,confusion,spirited away	3	303	586786102
-655095962	when the party's over	2018	92	pop ballad,art pop	212	heartbroken,lonely,sad	breakup,late night,rainy day	breakup,loneliness	3	199	91598612
+2801558052	BIRDS OF A FEATHER	2024	96	pop 9,synthpop 7,indie pop 5,electropop 4	665	666421635945336565477323456944	devotion,love,death	3	210	586786102		!ADELMOPQSUVWX
+486928932	lovely	2018	95	pop ballad 7,pop 6,electropop 5,art pop 5	334	757953122224137221259344118733	loneliness,depression,fear	3	199	61392882	Khalid	*BPrt
+2801558062	WILDFLOWER	2024	93	pop ballad 7,pop 7,indie pop 6,soft rock 4,indie folk 4	333	757932012436125320149445128742	guilt,love triangle,jealousy	3	261	586786102		*bcpT
+2801558042	CHIHIRO	2024	93	electropop 7,electronic 6,art pop 6,alternative rnb 5,house 4	645	467543123324446565478323224622	love,confusion,spirited away	3	303	586786102		*aJmQR
+655095962	when the party's over	2018	92	pop ballad 8,art pop 6,pop 6,electropop 3	212	957963011316116111169456118731	breakup,loneliness	3	199	91598612		!BCjPRTz
 @6982223	BTS	3889691	ko	m	k-pop,k-pop dance,k-hip-hop	2810121		
-3907717261	SWIM	2026	93	k-pop,synthpop,dance pop	556	smooth,hopeful,dreamy	driving,summer,commute	perseverance,love,ocean	2:en	159	942227361
-1564465082	Dynamite	2020	83	k-pop dance,disco,dance pop	788	happy,uplifting,confident	party,dance practice,cleaning,workout,celebration	happiness,dancing	3:en	199	275045842
-3907717191	Body to Body	2026	82	k-hip-hop,k-pop	867	epic,hype,uplifting	stadium,party	unity,korean roots,crowd	2	189	942227361
-3907717241	2.0	2026	80	k-hip-hop,trap	757	confident,hype	workout,pregame	reinvention,comeback	2	169	942227361
+3907717261	SWIM	2026	93	k-pop 7,synthpop 5,dance pop 5	556	466332464435445654566323363543	perseverance,love,ocean	2:en	159	942227361		*AjqruW
+1564465082	Dynamite	2020	83	k-pop dance 8,dance pop 8,k-pop 8,disco 7	788	443000999326854797865115885999	happiness,dancing	3:en	199	275045842		!EfLMoPQUVX
+3907717191	Body to Body	2026	82	k-pop 7,k-hip-hop 6,k-pop dance 6	867	233122756455866777754101252545	unity,korean roots,crowd	2	189	942227361		hlm
+3907717241	2.0	2026	80	k-hip-hop 7,trap 6,k-pop 6	757	132134536133886676854000131613	reinvention,comeback	2	169	942227361
 @11573699	Clairo	491624	en	f	indie pop,bedroom pop,soft rock	1058631,9635624,1350335		
-3958766981	Bags	2019	68	indie rock,indie pop,bedroom pop	444	longing,moody,tender	driving,late night,rainy day,commute	queer love,uncertainty	3	260	960824481
-3958767001	Hello?	2018	67	bedroom pop,indie pop,hip-hop	545	playful,dreamy,smooth	commute,late night,study	long distance,crush	E3	135	960824501	Rejjie Snow
-2759124521	Juna	2024	67	indie pop,soft rock,neo soul	466	sensual,playful,smooth	date night,morning,relax,coffee shop	desire,intimacy	3	195	575769721
-3958766971	Sofia	2019	66	indie pop,bedroom pop,indie rock	556	romantic,dreamy,playful	driving,commute,summer,late night	queer love,crush	3	188	960824471
-2759124491	Slow Dance	2024	61	indie pop,soft rock	345	melancholic,longing,smooth	late night,relax	casual love,loneliness	2	234	575769721
+3958766981	Bags	2019	68	indie pop 8,indie rock 7,bedroom pop 6	444	554621233638222442368445447632	queer love,uncertainty	3	260	960824481		!CKOPQRTu
+3958767001	Hello?	2018	67	bedroom pop 7,indie pop 6,lo-fi 5,alternative hip-hop 3	545	686421434645231442247535546332	long distance,crush	E3	135	960824501	Rejjie Snow	*qRv
+2759124521	Juna	2024	67	indie pop 8,soft rock 5,neo soul 4,jazz 3	466	774111647875232441358546647432	desire,intimacy	3	195	575769721		!ADEJMPQRUVW
+3958766971	Sofia	2019	66	indie pop 9,bedroom pop 8,indie rock 5,pop 5	556	565311746746332655475435675753	queer love,crush	3	188	960824471		!DEMOPQUV
+2759124491	Slow Dance	2024	61	indie pop 7,soft rock 6	345	885521233647112321148667638332	casual love,loneliness	2	234	575769721		*AdmrvWY
 @246791	Drake	24176223	en	m	melodic rap,pop rap,contemporary rnb	165930,5531258		
-124603270	One Dance	2016	96	dancehall,afrobeats,pop rap	669	playful,romantic,smooth	party,club,summer,beach	love,dancing,drinking	3	174	13082992	Wizkid|Kyla
-533609232	God's Plan	2018	94	pop rap,trap	656	confident,smooth,bitter	driving,party,pregame	loyalty,fate,success	E3	198	69319552
-124603286	Hotline Bling	2015	93	contemporary rnb,pop rap	557	longing,smooth,playful	party,driving,late night	ex,jealousy,phone calls	3	267	13082992
-4022917771	Janice STFU	2026	93	trap,hip-hop	655	confident,bitter	driving,pregame	rivals,bravado	E1	237	983236081
-70697364	Hold On, We're Going Home (Album Version)	2013	84	contemporary rnb,soul,synthpop	557	romantic,smooth,tender	party,date night,driving,wedding	love,reassurance	3	227	6941024	Majid Jordan
-144572210	Passionfruit	2017	84	dancehall,house,alternative rnb	557	smooth,longing,melancholic	summer,driving,party,late night,relax	distrust,love,distance	E3	299	15685208
+124603270	One Dance	2016	96	dancehall 6,afrobeats 6,dance pop 6,pop rap 5,uk garage 3	669	473210626555554679458212284636	love,dancing,drinking	3	174	13082992	Wizkid|Kyla	!AELMOpUVWX
+533609232	God's Plan	2018	94	pop rap 8,hip-hop 8,trap 7,melodic rap 6	656	353321565226676582567111253924	loyalty,fate,success	E3	198	69319552		!FlPq
+124603286	Hotline Bling	2015	93	contemporary rnb 7,pop rap 6,rnb 6,hip-hop 5,pop 5	557	454421325456463575368213144735	ex,jealousy,phone calls	3	267	13082992		!AcemP
+4022917771	Janice STFU	2026	93	trap 7,hip-hop 7,melodic rap 4	655	243243335242684575545111332421	rivals,bravado	E1	237	983236081
+70697364	Hold On, We're Going Home (Album Version)	2013	84	contemporary rnb 8,rnb 6,synthpop 5,pop 5,soul 4	557	575310536878344565369324254745	love,reassurance	3	227	6941024	Majid Jordan	!ADEmPQvWX
+144572210	Passionfruit	2017	84	alternative rnb 6,contemporary rnb 6,dance pop 5,dancehall 5,house 5	557	697420443655232565479445486533	distrust,love,distance	E3	299	15685208		*AJMQUVW
 @248	Earth, Wind & Fire	1282832	en	m	funk,disco,soul		EWF|Earth Wind and Fire	
-487484142	September	1978	90	disco,funk,soul	789	happy,nostalgic,uplifting	party,wedding,celebration,cookout,family	love,memories,dancing	3	215	61504292
-27533081	Boogie Wonderland (with The Emotions)	1979	85	disco,funk	889	uplifting,hype,happy	party,club,wedding,dance practice,celebration	dancing,nightlife	3	288	2606651	The Emotions
-27533911	Let's Groove	1981	85	funk,disco,electro	789	happy,playful,hype	party,club,dance practice,wedding,cookout	dancing	3	336	2606691
+487484142	September	1978	90	funk 9,disco 9,soul 6	789	254100987647866789776215786989	love,memories,dancing	3	215	61504292		!EKLMNOPQsUVX
+27533081	Boogie Wonderland (with The Emotions)	1979	85	disco 9,funk 7,soul 5	889	151011865348897799875013363968	dancing,nightlife	3	288	2606651	The Emotions	!eLMNOPqVX
+27533911	Let's Groove	1981	85	funk 9,disco 8,electro 4,soul 4	789	264100978465876789775114675879	dancing	3	336	2606691		!EhLMNOPQUVX
 @1350335	Frank Ocean	1289587	en	m	alternative rnb,neo soul,rnb	5531258,11573699,134790		
-717273862	Pink + White	2016	86	neo soul,alternative rnb	464	dreamy,nostalgic,calm	sunset,relax,summer,driving,beach	gratitude,loss,mortality	3	184	104660202
-717273852	Ivy	2016	84	alternative rnb,indie rock,dream pop	433	nostalgic,longing,heartbroken	late night,night drive,rainy day	first love,youth,regret	E3	249	104660202
-717273922	Nights	2016	83	alternative rnb,trap,melodic rap	545	moody,nostalgic,dreamy	night drive,late night,commute	work,hustle,past relationship	E3	307	104660202
-97328588	Pink Matter	2012	81	neo soul,alternative rnb,alternative hip-hop	434	sensual,moody,longing	late night,relax	sex,women,philosophy	E3	269	9908666	André 3000
-97328580	Lost	2012	81	alternative rnb,pop,electropop	667	longing,smooth,playful	driving,summer,party,travel	drug smuggling,love,travel	E3	234	9908666
+717273862	Pink + White	2016	86	neo soul 8,alternative rnb 8,rnb 7,soul 6	464	777411655559235443457434685522	gratitude,loss,mortality	3	184	104660202		!AEJkpqSWY
+717273852	Ivy	2016	84	alternative rnb 8,indie rock 5,rnb 5,dream pop 4	433	545721332659236412267333245743	first love,youth,regret	E3	249	104660202		!BCKPQt
+717273922	Nights	2016	83	alternative rnb 9,rnb 7,melodic rap 5,trap 3	545	456532234329446443389312244722	work,hustle,past relationship	E3	307	104660202		!HjKQR
+97328588	Pink Matter	2012	81	alternative rnb 8,neo soul 8,rnb 7,alternative hip-hop 4	434	667532224574235332269323236511	sex,women,philosophy	E3	269	9908666	André 3000	*jr
+97328580	Lost	2012	81	alternative rnb 7,electropop 5,pop 5,contemporary rnb 5	667	475431635545443676485334384734	drug smuggling,love,travel	E3	234	9908666		*aEMPq
 @76053262	Fred again..	130323	en	m	house,uk garage,electronic	434	Fred again	
-1239694902	Marea (we’ve lost dancing)	2021	77	house,electronic	656	hopeful,longing,nostalgic,uplifting	party,club,driving,sunset	dancing,pandemic	3	285	206690092	The Blessed Madonna
-3413895391	Victory Lap	2025	71	grime,bass music,uk rap	847	hype,confident,aggressive	party,club,workout,pregame	bravado,victory	E3	165	772246171	Skepta|PlaqueBoyMax
-1832599647	Turn On The Lights again.. (feat. Future)	2022	66	house,electronic	757	hype,moody,uplifting	party,club,driving,pregame	lights,love	3	267	337847327	Swedish House Mafia|Future
-3635565332	Talk of the Town	2025	66	uk garage,house	656	playful,smooth	party,club	gossip	E1	193	849461672	Sammy Virji|Reggie
+1239694902	Marea (we’ve lost dancing)	2021	77	house 8,electronic 8	656	246521372238657678668212342425	dancing,pandemic	3	285	206690092	The Blessed Madonna
+3413895391	Victory Lap	2025	71	bass music 7,electronic 7,uk rap 4,uk garage 4,grime 3	847	021056325033985789835000131501	bravado,victory	E3	165	772246171	Skepta|PlaqueBoyMax
+1832599647	Turn On The Lights again.. (feat. Future)	2022	66	house 8,electronic 7,progressive house 4	757	124232443443757789767101242523	lights,love	3	267	337847327	Swedish House Mafia|Future
+3635565332	Talk of the Town	2025	66	electronic 6,house 6,uk garage 5	656	132022635243763688655101262413	gossip	E1	193	849461672	Sammy Virji|Reggie
 @8473	Frédéric Chopin	981172	xx	i	piano,romantic era,classical		Chopin	
-79034866	Nocturne Op.9 - No.2	1832	53	piano,romantic era	242	romantic,tender,nostalgic	relax,sleep,dinner,study		I3	138	7857432
-79034867	Raindrop Prélude	1839	47	piano,romantic era	332	melancholic,dreamy,moody	rainy day,study,relax		I3	298	7857432
-74783830	Waltz No. 7 in C Sharp Minor - Op. 64	1847	45	piano,romantic era	434	melancholic,romantic,moody	study,rainy day,late night		I3	218	7391705
-66393512	Prélude in E Minor Op. 28, No.4 (Piano)	1839	45	piano,romantic era	121	sad,melancholic,dark	rainy day,late night,study		I3	203	6494530
+79034866	Nocturne Op.9 - No.2	1832	53	romantic era 9,piano 9,classical 9	242	989420243926004200018989639083		I3	138	7857432		!ADJKRSWXYZ
+79034867	Raindrop Prélude	1839	47	piano 9,romantic era 9,classical 9	332	857540132415015110027877429051		I3	298	7857432		!AbJRTYZ
+74783830	Waltz No. 7 in C Sharp Minor - Op. 64	1847	45	romantic era 9,piano 9,classical 9	434	865641224617015600025756427062		I3	218	7391705		*BKTWy
+66393512	Prélude in E Minor Op. 28, No.4 (Piano)	1839	45	piano 9,romantic era 9,classical 9	121	757960010215014110029765328041		I3	203	6494530		*BIRT
 @165930	Future	4008765	en	m	trap,southern hip-hop,melodic rap	246791		w
-142337683	Mask Off	2017	83	trap,southern hip-hop	647	confident,dark,smooth	pregame,driving,party,workout	drugs,money,fame	E3	204	15384917
-122703266	Low Life (feat. The Weeknd)	2016	78	trap,alternative rnb	536	dark,sensual,moody	late night,night drive,club	drugs,partying,fame	E3	315	12844078	The Weeknd
-847699482	Life Is Good (feat. Drake)	2020	78	trap,pop rap	757	confident,hype,playful	party,driving,pregame,workout	success,money,hustle	E3	237	125628232	Drake
-380537271	Solo	2017	76	trap,melodic rap	435	melancholic,lonely,smooth	late night,night drive	loneliness,relationships	E2	265	44182161
+142337683	Mask Off	2017	83	trap 9,hip-hop 9,southern hip-hop 7	647	266242222033652556567322121511	drugs,money,fame	E3	204	15384917		!ILnPQr
+122703266	Low Life (feat. The Weeknd)	2016	78	trap 7,hip-hop 7,alternative rnb 6,melodic rap 5	536	145253211063542455458111011410	drugs,partying,fame	E3	315	12844078	The Weeknd	*jlpR
+847699482	Life Is Good (feat. Drake)	2020	78	trap 8,hip-hop 8,pop rap 6	757	142132425032772666655101141612	success,money,hustle	E3	237	125628232	Drake	!LMPQU
+380537271	Solo	2017	76	melodic rap 7,trap 7,hip-hop 6	435	556731222334231331257322113310	loneliness,relationships	E2	265	44182161		ABrT
 @2810121	IU	308413	ko	f	k-pop,k-pop ballads,k-indie	6982223		
-2633284812	Love wins all	2024	50	k-pop ballads,pop ballad	332	tender,epic,longing,hopeful	late night,rainy day,wedding	love against the world	3	271	538912442
-952261162	eight(Prod.&Feat. SUGA of BTS)	2020	44	k-pop,pop rock,synthpop	655	nostalgic,melancholic,longing	summer,driving,night drive	youth,loss,memories	3	167	146579982	SUGA
-1286394242	LILAC	2021	42	city pop,disco,k-pop	777	nostalgic,happy,hopeful	morning,driving,summer,celebration	goodbye to twenties,spring	3	214	217565572
-4265696532	Dear my crazy soulmate	2026	40	k-indie,k-pop	565	playful,tender	commute,coffee shop	soulmate,love	1	156	1070724042
+2633284812	Love wins all	2024	50	k-pop ballads 9,k-pop 7,pop ballad 6,orchestral 3	332	734731164816229222146344128552	love against the world	3	271	538912442		*BcdfpX
+952261162	eight(Prod.&Feat. SUGA of BTS)	2020	44	k-pop 8,pop rock 6,synthpop 5	655	344531463328445654676213455854	youth,loss,memories	3	167	146579982	SUGA	!bCFKOPQu
+1286394242	LILAC	2021	42	k-pop 9,city pop 6,disco 5,k-pop dance 5	777	455321764537446666676322684775	goodbye to twenties,spring	3	214	217565572		!EHkLMNOPQUV
+4265696532	Dear my crazy soulmate	2026	40	k-pop 6,k-indie 5	565	443221757734443554565322555565	soulmate,love	1	156	1070724042
 @6464	John Denver	209249	en	m	folk,country folk,soft rock	405		
-769749602	Take Me Home, Country Roads	1971	67	country folk,folk	575	nostalgic,longing,happy	road trip,driving,singalong,campfire,travel	home,nature,west virginia	3	197	113845392
-571387062	Rudolph the Red Nosed Reindeer	1975	62	holiday,country folk	576	playful,happy	holiday,family	christmas,reindeer	HKV2	103	76184692
-87934965	Leaving on a Jet Plane	1969	51	folk,country folk	343	longing,tender,melancholic	travel,campfire,singalong,rainy day	leaving,love,travel	A3	217	8879951
+769749602	Take Me Home, Country Roads	1971	67	country folk 9,country 7,folk 7,classic country 6,singer-songwriter 6	575	531210763319336562294115657999	home,nature,west virginia	3	197	113845392		!AEKLPQsUV
+571387062	Rudolph the Red Nosed Reindeer	1975	62	holiday 9,country folk 5,children's 5	576	652000847005211541122224419796	christmas,reindeer	HKV2	103	76184692
+87934965	Leaving on a Jet Plane	1969	51	folk 8,singer-songwriter 7,country folk 6,country 3	343	832720232717013320154346427881	leaving,love,travel	A3	217	8879951		!BPT
 @405	Johnny Cash	1833400	en	m	classic country,outlaw country,country	6464,399990		
-128846783	Hurt	2002	81	americana,country folk	311	sad,melancholic,lonely	rainy day,late night	regret,addiction,aging	AV3	216	13619731
-75298616	The Little Drummer Boy	1959	71	holiday,classic country	343	spiritual,calm,nostalgic	holiday,family,church	christmas,nativity	HV3	153	7452478
-65690342	One	2000	71	americana,country folk	322	melancholic,tender,lonely	late night,rainy day	love,forgiveness	AV3	231	6439862
-856630	Ring of Fire	1963	68	classic country	576	romantic,playful,nostalgic	singalong,driving,campfire,cookout	love,passion	3	155	97550
+128846783	Hurt	2002	81	americana 8,country folk 6,country 5,alternative country 5,singer-songwriter 4	311	724981011327129210028213117531	regret,addiction,aging	AV3	216	13619731		!BciKpRT
+75298616	The Little Drummer Boy	1959	71	holiday 9,classic country 5,country 4	343	643220362216125431123335317485	christmas,nativity	HV3	153	7452478
+65690342	One	2000	71	americana 8,country folk 6,country 5,singer-songwriter 4	322	743760142624136332158325226433	love,forgiveness	AV3	231	6439862
+856630	Ring of Fire	1963	68	classic country 9,country 9	576	341121636635455664464214454865	love,passion	3	155	97550		!DLMPqVX
 @399990	Kacey Musgraves	83571	en	f	country pop,country folk,modern country		Kacey	
-3991431871	Mexico Honey	2026	66	country,country pop	566	romantic,playful,smooth	summer,travel	love,mexico	E1	223	971813221
-4358409682	Weekend In Texas	2026	63	country	565	nostalgic,playful	driving,travel	texas,travel	1	173	1125807852
-3991431771	Dry Spell	2026	63	country	455	playful,longing	driving	celibacy,loneliness	2	197	971813221
-482643382	Slow Burn	2018	62	country folk,americana,psychedelic rock	354	calm,dreamy,nostalgic	relax,morning,sunset,road trip	living slowly,growing up	3	247	60649622
+3991431871	Mexico Honey	2026	66	country 6,country pop 5	566	676110635765243443266336575533	love,mexico	E1	223	971813221
+4358409682	Weekend In Texas	2026	63	country 7	565	565210646535243443285335565533	texas,travel	1	173	1125807852
+3991431771	Dry Spell	2026	63	country 7,honky tonk 4	455	565321339365243453257224354422	celibacy,loneliness	2	197	971813221
+482643382	Slow Burn	2018	62	country folk 6,americana 6,country 5,country pop 5,psychedelic rock 3	354	877210554427144330178657747541	living slowly,growing up	3	247	60649622
 @5328540	Khruangbin	101145	xx	i	psychedelic rock,funk,world	134790		
-828216172	Texas Sun	2020	74	soul,psychedelic rock,americana	465	romantic,longing,smooth	road trip,sunset,driving,relax	texas,travel,love	3	252	122307052	Leon Bridges
-560120782	Christmas Time Is Here	2018	65	holiday,psychedelic rock,downtempo	354	calm,dreamy,nostalgic	holiday,winter,relax		HIV3	207	74164852
-2582328662	A Love International	2024	63	psychedelic rock,funk	555	smooth,calm,dreamy	relax,study,sunset,cooking		I3	255	522962182
-3595955292	White Gloves ii	2025	62	psychedelic rock,soul	354	dreamy,smooth,calm	relax,late night,sunset	grief,love	V3	291	835659212
-1549465652	Mariella	2022	62	psychedelic rock,soul	344	longing,smooth,dreamy	late night,dinner,relax	love,distance	3	311	271892812	Leon Bridges
+828216172	Texas Sun	2020	74	soul 6,psychedelic rock 5,americana 5,neo soul 4,country 3	465	675210443537122531287457576451	texas,travel,love	3	252	122307052	Leon Bridges
+560120782	Christmas Time Is Here	2018	65	holiday 8,downtempo 6,chillout 6,psychedelic rock 5	354	867311543427012311137778639486		HIV3	207	74164852
+2582328662	A Love International	2024	63	psychedelic rock 7,funk 6,indie rock 5,soul 4	555	463000746334433665465445674335		I3	255	522962182
+3595955292	White Gloves ii	2025	62	psychedelic rock 7,chillout 6,downtempo 5,soul 5	354	787411333544122321258777657253	grief,love	V3	291	835659212
+1549465652	Mariella	2022	62	soul 6,psychedelic rock 6,chillout 5,downtempo 4	344	775622233547123321268545547333	love,distance	3	311	271892812	Leon Bridges
 @65	Mariah Carey	3483721	en	f	contemporary rnb,pop ballad,90s rnb		Mariah	
-62710442	All I Want for Christmas Is You	1994	99	holiday,pop,soul	897	happy,romantic,playful	holiday,party,singalong,family	christmas,love	H3	241	6155526
-62710444	Christmas (Baby Please Come Home)	1994	99	holiday,pop,soul	855	longing,happy,uplifting	holiday,party,family	christmas,missing someone	HV3	153	6155526
-62710443	O Holy Night	1994	96	holiday,gospel,adult contemporary	362	spiritual,epic,tender	holiday,church,winter	christmas,faith	HV3	267	6155526
-1166772522	Oh Santa! (feat. Ariana Grande & Jennifer Hudson)	2020	89	holiday,pop,contemporary rnb	887	happy,playful,uplifting	holiday,party,girls night	christmas,santa,love	HV3	200	191117892	Ariana Grande|Jennifer Hudson
+62710442	All I Want for Christmas Is You	1994	99	holiday 9,pop 8,adult contemporary 5,soul 4	897	341010957747657773653114427999	christmas,love	H3	241	6155526		!eLP
+62710444	Christmas (Baby Please Come Home)	1994	99	holiday 9,pop 7,soul 5	855	231220756637658763653113325877	christmas,missing someone	HV3	153	6155526
+62710443	O Holy Night	1994	96	holiday 9,gospel 6,adult contemporary 5,christian 5	362	653210483415239211134334328585	christmas,faith	HV3	267	6155526
+1166772522	Oh Santa! (feat. Ariana Grande & Jennifer Hudson)	2020	89	holiday 9,pop 7,contemporary rnb 5	887	231010859324655785653113324675	christmas,santa,love	HV3	200	191117892	Ariana Grande|Jennifer Hudson
 @119	Metallica	8206499	en	m	thrash metal,heavy metal	415		
-2114515	The Memory Remains	1997	64	heavy metal,hard rock	744	dark,moody,gritty	driving,workout	fame,madness	3	279	212388
-136338498	Fight Fire With Fire (Remastered)	1984	55	thrash metal	932	aggressive,intense,dark	workout,gaming	nuclear war	3	284	14581762
-136408134	Enter Sandman	1991	54	heavy metal,metal,hard rock	844	dark,intense,hype	workout,stadium,driving,gaming	nightmares,childhood fear	3	331	14590596
-2114578	Am I Evil?	1984	51	heavy metal,thrash metal	933	aggressive,dark,epic	workout,gaming	revenge,evil	VE3	465	212391
+2114515	The Memory Remains	1997	64	heavy metal 7,hard rock 7,metal 7	744	121674122216657431556001112762	fame,madness	3	279	212388		p
+136338498	Fight Fire With Fire (Remastered)	1984	55	thrash metal 9,metal 9,heavy metal 5	932	001289001002847910942000000310	nuclear war	3	284	14581762		g
+136408134	Enter Sandman	1991	54	heavy metal 9,metal 9,hard rock 7,rock 6,thrash metal 3	844	011296112015978562987100120922	nightmares,childhood fear	3	331	14590596		!HILPQ
+2114578	Am I Evil?	1984	51	heavy metal 9,metal 8,thrash metal 5	933	010189112114978651864001011761	revenge,evil	VE3	465	212391		h
 @1910	Miles Davis	1122453	xx	i	cool jazz,bebop,jazz fusion			
-2711780	Blue in Green (feat. John Coltrane & Bill Evans)	1959	69	cool jazz	121	melancholic,tender,calm	late night,rainy day,relax,study		I3	337	262078	Bill Evans|John Coltrane
-2711778	So What (feat. John Coltrane, Cannonball Adderley & Bill Evans)	1959	63	cool jazz	444	smooth,calm,moody	dinner,late night,study,coffee shop		I3	562	262078	Bill Evans|John Coltrane|Cannonball Adderley
-1180378	It Never Entered My Mind	1959	62	cool jazz,jazz	232	tender,melancholic,calm	late night,dinner,rainy day		IV3	326	126117
-2711793	On Green Dolphin Street (feat. John Coltrane, Cannonball Adderley & Bill Evans)	1958	61	cool jazz	454	smooth,romantic,calm	dinner,coffee shop,late night		IV3	589	262078	Bill Evans|John Coltrane|Cannonball Adderley
+2711780	Blue in Green (feat. John Coltrane & Bill Evans)	1959	69	cool jazz 9,jazz 9	121	988830121636013100019997418060		I3	337	262078	Bill Evans|John Coltrane	!ABJRTYZ
+2711778	So What (feat. John Coltrane, Cannonball Adderley & Bill Evans)	1959	63	cool jazz 9,jazz 9	444	797230433456142510058959726071		I3	562	262078	Bill Evans|John Coltrane|Cannonball Adderley	!AQRWY
+1180378	It Never Entered My Mind	1959	62	jazz 9,cool jazz 8	232	988820111727013110039889319161		IV3	326	126117		aBDKrTyZ
+2711793	On Green Dolphin Street (feat. John Coltrane, Cannonball Adderley & Bill Evans)	1958	61	jazz 9,cool jazz 8,bebop 5	454	775220443525133442247758536162		IV3	589	262078	Bill Evans|John Coltrane|Cannonball Adderley	aSwy
 @415	Nirvana	10139777	en	m	grunge,alternative rock	119		
-70466227	Heart-Shaped Box	1993	79	grunge,alternative rock	733	dark,intense,bitter	driving,late night	obsession,dependence	3	281	6916355
-70466228	Rape Me	1993	79	grunge,alternative rock	822	bitter,rebellious,intense		abuse,defiance	3	170	6916355
-70466230	Dumb	1993	73	grunge,alternative rock	433	melancholic,calm,lonely	rainy day,late night	alienation,happiness	3	151	6916355
-529900441	About A Girl	1989	71	grunge,indie rock,alternative rock	655	melancholic,playful,longing	driving,coffee shop	relationship,dependence	3	166	68614721
+70466227	Heart-Shaped Box	1993	79	grunge 9,alternative rock 8,rock 7	733	223764111334657443456111112641	obsession,dependence	3	281	6916355		!bIpR
+70466228	Rape Me	1993	79	grunge 9,alternative rock 8	822	122678111004655543544011011620	abuse,defiance	3	170	6916355		*gip
+70466230	Dumb	1993	73	alternative rock 8,grunge 7	433	643731223216122443256322226541	alienation,happiness	3	151	6916355		*ABT
+529900441	About A Girl	1989	71	grunge 8,alternative rock 8,rock 7,indie rock 6	655	332422234426333540564212223732	relationship,dependence	3	166	68614721		*ACpqt
 @1058631	Phoebe Bridgers	214412	en	f	indie rock,indie folk,singer-songwriter	11573699,9635624		
-397301612	Scott Street	2017	74	indie folk,indie rock	333	melancholic,longing,nostalgic	rainy day,late night,commute	lost love,loneliness	E3	305	46673272
-4214712742	I Can’t Wait	2026	71	indie folk,indie rock	333	longing,melancholic	late night	anticipation	1	217	1050716582
-4214712642	The Governor’s Waltz	2026	70	indie folk,singer-songwriter	233	melancholic,tender,nostalgic	late night		1	207	1050716582
-4214712632	Kill Me	2026	70	indie folk,singer-songwriter	222	dark,sad,melancholic	late night,rainy day	despair	1	282	1050716582
-429728952	Have Yourself a Merry Little Christmas	2017	69	indie folk,holiday	222	sad,tender,melancholic	holiday,winter	christmas,hope	HV3	179	51786412
+397301612	Scott Street	2017	74	indie folk 8,singer-songwriter 7,indie rock 6	333	854821132329113311148445328541	lost love,loneliness	E3	305	46673272		!ABCJKPqRTYZ
+4214712742	I Can’t Wait	2026	71	indie folk 7,indie rock 6,singer-songwriter 6	333	757542234536124311058433325331	anticipation	1	217	1050716582
+4214712642	The Governor’s Waltz	2026	70	indie folk 7,singer-songwriter 7	233	757542233327124401047443326331		1	207	1050716582
+4214712632	Kill Me	2026	70	indie folk 7,singer-songwriter 7	222	746764122334124301048333316320	despair	1	282	1050716582
+429728952	Have Yourself a Merry Little Christmas	2017	69	holiday 9,indie folk 7,singer-songwriter 4	222	967831143527013201039555449452	christmas,hope	HV3	179	51786412
 @412	Queen	12921353	en	m	classic rock,hard rock	1		w
-4092348411	Thank God It's Christmas	1984	97	holiday,pop rock	465	nostalgic,hopeful,tender	holiday,family,winter	christmas,hope	H3	259	1007462751
-4091937401	Bohemian Rhapsody	1975	96	progressive rock,classic rock,hard rock	644	epic,intense,melancholic	singalong,road trip,stadium	murder,guilt,fate	3	354	1007321681
-4091932171	Under Pressure (feat. David Bowie)	1981	95	classic rock,new wave,pop rock	665	intense,uplifting,hopeful	singalong,driving,stadium,party	pressure,love,society	3	247	1007319811	David Bowie
-4092329741	Don't Stop Me Now	1978	94	classic rock,pop rock	987	hype,happy,confident	party,running,workout,singalong,celebration	having fun,freedom	3	212	1007455791
+4092348411	Thank God It's Christmas	1984	97	holiday 9,pop rock 6,soft rock 5	465	554421463727236331125214218776	christmas,hope	H3	259	1007462751
+4091937401	Bohemian Rhapsody	1975	96	classic rock 9,rock 9,progressive rock 7,hard rock 6	644	335643234217759543367000124975	murder,guilt,fate	3	354	1007321681		!lPq
+4091932171	Under Pressure (feat. David Bowie)	1981	95	classic rock 8,rock 8,pop rock 7,new wave 5	665	233432474435658654575113334866	pressure,love,society	3	247	1007319811	David Bowie	*flmpQR
+4092329741	Don't Stop Me Now	1978	94	classic rock 8,pop rock 8,rock 8	987	121000978334967897965002662978	having fun,freedom	3	212	1007455791		!EfHLMNOPQSUVX
 @7793	September	19069	en	f	eurodance,dance pop,trance			sw
-15543742	Cry for You	2005	79	eurodance,dance pop	858	empowering,bitter,nostalgic	party,workout,club,breakup	breakup,moving on	3	210	1436576
+15543742	Cry for You	2005	79	dance pop 8,eurodance 7,europop 6,electronic 4	858	232731233527755798886101353943	breakup,moving on	3	210	1436576
 @5531258	SZA	1360545	en	f	alternative rnb,contemporary rnb	1350335,246791		
-2055292087	Snooze	2022	81	contemporary rnb,alternative rnb	455	romantic,longing,smooth	late night,date night,night drive,relax	love,devotion	E3	201	383703577
-2055292027	Kill Bill	2022	80	alternative rnb,pop	546	playful,dark,bitter	breakup,driving,singalong,girls night	jealousy,revenge,ex	3	153	383703577
-1189202982	Good Days	2020	73	alternative rnb,neo soul,dream pop	455	dreamy,hopeful,calm	morning,relax,sunset,study	healing,hope	E3	279	195663212
-2055292207	Open Arms (feat. Travis Scott)	2022	73	acoustic pop,alternative rnb,singer-songwriter	333	tender,melancholic,longing	breakup,rainy day,late night	insecurity,letting go	3	239	383703577	Travis Scott
-370426101	Normal Girl	2017	72	alternative rnb,contemporary rnb	434	melancholic,longing,moody	late night,breakup	insecurity,acceptance	E3	253	42724001
+2055292087	Snooze	2022	81	contemporary rnb 9,rnb 9,alternative rnb 7,slow jams 5	455	676311545975243443368323357934	love,devotion	E3	201	383703577		!ADPQrSVWX
+2055292027	Kill Bill	2022	80	alternative rnb 7,rnb 7,pop 6,contemporary rnb 6	546	564573218435344453366333254931	jealousy,revenge,ex	3	153	383703577		!cILPqV
+1189202982	Good Days	2020	73	alternative rnb 8,rnb 7,neo soul 6,dream pop 4	455	678431385336235443467434667622	healing,hope	E3	279	195663212		!AFJpQSY
+2055292207	Open Arms (feat. Travis Scott)	2022	73	acoustic pop 6,alternative rnb 6,singer-songwriter 5,rnb 4	333	865721243856123332257323238622	insecurity,letting go	3	239	383703577	Travis Scott	bCp
+370426101	Normal Girl	2017	72	alternative rnb 8,contemporary rnb 7,rnb 7	434	455632234335243443357312235621	insecurity,acceptance	E3	253	42724001		*BT
 @134790	Tame Impala	1199973	en	m	psychedelic rock,indie pop,synthpop	5328540,1350335		
-3818963601	Dracula (with JENNIE)	2026	98	dance pop,synthpop,house	757	dark,playful,sensual	party,club,night drive	night,temptation	VE2	209	910510411	JENNIE
-3602329332	Loser	2025	97	psychedelic rock,synthpop,indie pop	546	melancholic,playful,moody	night drive,driving	self-doubt,failure,love	E3	223	837961612
-103052650	Let It Happen	2015	94	psychedelic rock,electronic,synthpop	656	dreamy,hopeful,intense	driving,night drive,running	change,acceptance	3	469	10709540
-103052662	The Less I Know The Better	2015	94	psychedelic rock,funk,indie pop	657	longing,bitter,smooth	driving,party,summer,night drive	jealousy,unrequited love,cheating	E3	217	10709540
-872345282	Borderline	2019	90	synthpop,psychedelic rock,disco	657	smooth,moody,dreamy	driving,night drive,party,summer	risk,fame,uncertainty	3	238	130876272
+3818963601	Dracula (with JENNIE)	2026	98	dance pop 8,synthpop 6,electropop 6,house 4,psychedelic rock 3	757	255353335455666688577211353654	night,temptation	VE2	209	910510411	JENNIE	*ILMNpqR
+3602329332	Loser	2025	97	psychedelic rock 6,indie pop 6,synthpop 5,funk 4,alternative rock 4	546	256532113234322555357312233331	self-doubt,failure,love	E3	223	837961612		*LmpR
+103052650	Let It Happen	2015	94	psychedelic rock 7,synthpop 6,electronic 5,indie rock 5,disco 4	656	247331243225447655578432344432	change,acceptance	3	469	10709540		!FJlMNOPQRu
+103052662	The Less I Know The Better	2015	94	psychedelic rock 7,indie pop 7,indie rock 6,funk 5,disco 4	657	264432114455335566378323354852	jealousy,unrequited love,cheating	E3	217	10709540		!CLMPQrUV
+872345282	Borderline	2019	90	synthpop 7,indie pop 7,psychedelic rock 5,disco 4	657	276321223344333566368424354542	risk,fame,uncertainty	3	238	130876272		!AELMPQRUVW
 @1	The Beatles	8209228	en	m	classic rock,pop rock	412	Beatles	
-116348656	Let It Be (Remastered 2009)	1970	89	classic rock,soft rock,gospel	465	hopeful,spiritual,tender	singalong,church,relax,campfire	comfort,mother,hope	3	243	12047958
-116348632	Hey Jude (Remastered 2015)	1968	86	classic rock,pop rock	576	uplifting,hopeful,tender	singalong,stadium,campfire,road trip	encouragement,love,comfort	3	429	12047956
-116348464	Here Comes The Sun (Remastered 2009)	1969	86	folk rock,classic rock	485	hopeful,happy,calm	morning,summer,road trip,relax,wedding	sunshine,hope,winter	A3	184	12047952
-116348452	Come Together (Remastered 2009)	1969	84	classic rock,blues rock	556	smooth,gritty,confident	driving,night drive,relax	nonsense,unity	3	258	12047952
+116348656	Let It Be (Remastered 2009)	1970	89	classic rock 8,pop rock 6,rock 6,soft rock 6,gospel 3	465	744410482218238332146434637995	comfort,mother,hope	3	243	12047958		!FP
+116348632	Hey Jude (Remastered 2015)	1968	86	classic rock 9,pop rock 8,rock 7,pop 5	576	543310683428448443255324656996	encouragement,love,comfort	3	429	12047956		!FP
+116348464	Here Comes The Sun (Remastered 2009)	1969	86	classic rock 8,folk rock 7,pop rock 7,rock 6	485	865100995538125542277557997897	sunshine,hope,winter	A3	184	12047952		!AEFpqSUwx
+116348452	Come Together (Remastered 2009)	1969	84	classic rock 9,rock 8,blues rock 6,psychedelic rock 4	556	165353224146484455475314353735	nonsense,unity	3	258	12047952		*HIqR
 @434	Tiësto	4113461	en	x	edm,progressive house,trance	76053262,7793		
-1986024307	10:35	2022	76	dance pop,house,edm	768	playful,romantic,confident	party,club,girls night,pregame	love,night,attraction	3	172	370313207	Tate McRae
-1087667882	The Business	2020	75	slap house,deep house,edm	658	confident,dark,smooth	party,club,night drive,workout	business,desire,determination	3	164	174941092
-1522607422	The Motto	2021	73	dance pop,slap house,house	768	confident,playful,hype	party,club,girls night,pregame	drinking,partying,luxury	3	164	265749042	Ava Max
-4385829311	Need To Feel Loved	2025	72	trance,progressive trance,edm	756	longing,uplifting,dreamy	club,running,night drive	love,longing	V1	184	1136602981	Reflekt|delline bass
+1986024307	10:35	2022	76	dance pop 8,edm 7,house 6	768	244111756654542688665214573635	love,night,attraction	3	172	370313207	Tate McRae	!DElMoPqRUVX
+1087667882	The Business	2020	75	slap house 8,dance pop 7,edm 7,house 5,deep house 4	658	263351324353665688667211153524	business,desire,determination	3	164	174941092		!CHILMNqR
+1522607422	The Motto	2021	73	dance pop 8,slap house 8,edm 7,house 6	768	142121635164881689765102273735	drinking,partying,luxury	3	164	265749042	Ava Max	!HLMPquX
+4385829311	Need To Feel Loved	2025	72	trance 7,edm 7,progressive trance 4,dance pop 4	756	268421454654546678667321153433	love,longing	V1	184	1136602981	Reflekt|delline bass	D

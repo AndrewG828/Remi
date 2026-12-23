@@ -46,6 +46,7 @@
 90s rave classics	breakbeat,classic house
 90s rnb	90s rnb
 a cappella choir	choral
+a voice and a piano	pop ballad,singer-songwriter
 abstract hip hop	alternative hip-hop
 ac radio	adult contemporary
 acid house	acid house
@@ -67,6 +68,7 @@ african songs	african
 afro bangers	afrobeats
 afro beat	afrobeat
 afro beats	afrobeats
+afro cuban	latin jazz,latin,salsa
 afro cuban jazz	latin jazz
 afro funk	afrobeat
 afro fusion	afrobeats
@@ -75,6 +77,7 @@ afro music	african
 afro pop	afrobeats
 afro swing	afrobeats
 afro tech	afro house
+afro-cuban	latin jazz,latin,salsa
 afro-cuban jazz	latin jazz
 afro-funk	afrobeat
 afro-fusion	afrobeats
@@ -152,6 +155,7 @@ arias	opera
 art pop	art pop
 art rock	progressive rock
 art-pop	art pop
+atlanta hip hop	trap
 atlanta rap	trap
 atlanta trap	trap
 atmospheric drum and bass	liquid drum and bass
@@ -196,6 +200,8 @@ bass drops	dubstep
 bass house	bass house
 bass music	bass music
 basshouse	bass house
+bassline house	uk garage,house
+bay area hip hop	west coast hip-hop
 bay area rap	west coast hip-hop
 be-bop	bebop
 beach club music	chillout
@@ -204,9 +210,8 @@ beatdown	hardcore punk
 beats to study to	lo-fi
 bebop	bebop
 bedroom pop	bedroom pop
-bedroom r&b	slow jams
-bedroom rnb	slow jams
 bedroom-pop	bedroom pop
+bedroompop	bedroom pop
 beer drinking country	bro country
 berlin techno	techno
 bhajans	indian classical
@@ -224,6 +229,7 @@ binaural beats	new age
 black gospel	gospel
 black metal	death metal
 blackgaze	shoegaze
+blast beats	death metal,metal
 blue eyed soul	classic soul
 blue grass	bluegrass
 blue-eyed soul	classic soul
@@ -238,6 +244,7 @@ blues rock	blues rock
 blues singers	blues
 blues songs	blues
 blues-rock	blues rock
+bluesy	blues
 bluesy rock	blues rock
 bolero	bolero
 bolero music	bolero
@@ -255,6 +262,8 @@ boom bap	boom bap
 boom-bap	boom bap
 boombap	boom bap
 bop jazz	bebop
+bosa nova	bossa nova
+bosanova	bossa nova
 bossa	bossa nova
 bossa nova	bossa nova
 bossa-nova	bossa nova
@@ -266,6 +275,7 @@ boy bands	teen pop
 boy group kpop	k-pop
 boybands	teen pop
 braindance	idm
+brass band music	jazz,funk
 brazil	brazilian
 brazilian	brazilian
 brazilian country	sertanejo
@@ -274,6 +284,7 @@ brazilian jazz	bossa nova
 brazilian music	brazilian
 brazilian phonk	brazilian funk
 brazilian pop	brazilian pop
+break beat	breakbeat
 breakbeat	breakbeat
 breakbeat hardcore	breakbeat
 breakbeats	breakbeat
@@ -296,6 +307,8 @@ broadway	musical theatre
 broadway hits	musical theatre
 broadway songs	musical theatre
 brooklyn drill	drill
+brooklyn hip hop	boom bap
+brooklyn rap	boom bap
 brostep	dubstep
 brutal death metal	death metal
 bubblegum	teen pop
@@ -304,6 +317,7 @@ butt rock	hard rock
 c-pop	mandopop
 cabaret	vocal jazz
 cafe del mar	chillout
+cajun	country folk,traditional folk
 cali rap	west coast hip-hop
 cali reggae	reggae
 calm piano	piano
@@ -334,7 +348,9 @@ chants	choral
 chart pop	pop
 chicago blues	electric blues
 chicago drill	drill
+chicago hip hop	hip-hop
 chicago house	classic house
+chicago rap	hip-hop
 children's	children's
 children's music	children's
 children's songs	children's
@@ -377,12 +393,14 @@ christmas classics	holiday
 christmas music	holiday
 christmas pop	holiday
 christmas songs	holiday
+chugging riffs	metalcore,metal
 church choir	gospel
 cinematic	film score
 cinematic music	film score
 cinematic scores	film score
 city pop	city pop
 citypop	city pop
+clasical	classical
 classic country	classic country
 classic house	classic house
 classic metal	heavy metal
@@ -409,6 +427,7 @@ club tracks	house,dance pop
 coffee house music	acoustic pop
 coffeehouse	acoustic pop
 coffeehouse music	acoustic pop
+cold wave	post-punk,synthpop,new wave
 coldwave	post-punk
 college rock	alternative rock
 comedy	comedy
@@ -464,8 +483,10 @@ country songs	country
 country trap	country rap
 country-pop	country pop
 country-rock	country rock
+countryish	country
 cowboy music	classic country
 cowboy songs	classic country
+cowpunk	punk,country rock
 cpop	mandopop
 crooner	vocal jazz
 crooners	vocal jazz
@@ -524,12 +545,15 @@ deephouse	deep house
 delta blues	acoustic blues
 dembow	dembow
 dembow music	dembow
+dembow riddim	dembow
 dentist office music	adult contemporary
 desert rock	hard rock
 desi	bollywood
 desi indie	indian indie
 desi music	bollywood
 desi songs	bollywood
+detroit hip hop	hip-hop
+detroit rap	hip-hop
 detroit techno	techno
 deutschrap	german rap
 digicore	hyperpop
@@ -540,6 +564,7 @@ disco house	french house
 disco music	disco
 disco songs	disco
 disco-house	french house
+discoey	disco
 disney	disney
 disney classics	disney
 disney music	disney
@@ -557,6 +582,7 @@ doo wop	classic soul
 doo-wop	classic soul
 doom	doom metal
 doom metal	doom metal
+doomy	doom metal
 down south rap	southern hip-hop
 down tempo	downtempo
 downbeat	downtempo
@@ -567,16 +593,21 @@ dreampop	dream pop
 drift phonk	phonk
 drill	drill
 drone	ambient
+droney	ambient
 drum & bass	drum and bass
 drum 'n' bass	drum and bass
+drum and base	drum and bass
 drum and bass	drum and bass
+drum n base	drum and bass
 drum n bass	drum and bass
 drum'n'bass	drum and bass
 drumandbass	drum and bass
 dub	dub
 dub music	dub
 dub reggae	dub
+dub step	dubstep
 dub techno	minimal techno
+dubby	dub
 dubstep	dubstep
 duranguense	regional mexican
 dutch house	electro house
@@ -613,6 +644,7 @@ electronic pop	electropop
 electronica	electronic
 electronics	electronic
 electropop	electropop
+electropunk	post-punk,electronic,punk
 electrotango	tango
 elevator music	smooth jazz
 emo	emo
@@ -678,6 +710,8 @@ folk songs	folk
 folk-pop	folk pop
 folk-rock	folk rock
 folksy	folk
+folktronica	downtempo,indie folk
+folky	folk
 folky country	country folk
 footwork	bass music
 forro	brazilian
@@ -749,7 +783,7 @@ ghanaian highlife	highlife
 ghazal	indian classical
 ghazals	indian classical
 ghetto house	bass house
-ghibli	film score
+ghettotech	electro,house,techno
 girl group kpop	k-pop
 girl groups of the 60s	classic soul
 glam metal	glam metal
@@ -769,6 +803,7 @@ gospel house	classic house
 gospel music	gospel
 gospel rap	christian hip-hop
 gospel songs	gospel
+gospelly	gospel
 goth	post-punk
 goth music	post-punk
 goth rock	post-punk
@@ -788,6 +823,7 @@ groovy jazz	jazz funk
 groovy soca	soca
 grunge	grunge
 grunge music	grunge
+guaracha	latin,house
 guitar bands	rock
 guitar rock	rock
 gypsy brass	balkan
@@ -795,6 +831,7 @@ gypsy jazz	jazz
 hair band	glam metal
 hair bands	glam metal
 hair metal	glam metal
+half rapped half sung	melodic rap
 hands up	eurodance
 hans zimmer style	film score
 hanukkah songs	holiday
@@ -817,7 +854,6 @@ harpsichord	baroque
 healing music	new age
 heartland country	country rock
 heartland rock	classic rock
-heavy bass	dubstep
 heavy blues	blues rock
 heavy dubstep	dubstep
 heavy metal	heavy metal
@@ -848,6 +884,7 @@ hong kong pop	cantopop
 honky tonk	honky tonk
 honky-tonk	honky tonk
 honkytonk	honky tonk
+horrorcore	hip-hop,gangsta rap
 hotel lobby jazz	smooth jazz
 hotel lobby music	smooth jazz
 house	house
@@ -857,7 +894,10 @@ house classics	classic house
 house music	house
 house set	house
 house tracks	house
+housey	house
+houston hip hop	southern hip-hop
 houston rap	southern hip-hop
+housy	house
 hybrid trap	bass music
 hymn	worship
 hymns	worship
@@ -904,6 +944,7 @@ industrial metal	industrial rock
 industrial music	industrial rock
 industrial rock	industrial rock
 industrial techno	techno
+indy rock	indie rock
 instrumental jazz	jazz
 intelligent dance music	idm
 irish drinking songs	celtic
@@ -978,6 +1019,7 @@ jukebox	rock and roll
 jump up dnb	drum and bass
 jungle dnb	drum and bass
 jungle music	drum and bass
+jungle techno	drum and bass,breakbeat
 k ballads	k-pop ballads
 k hip hop	k-hip-hop
 k indie	k-indie
@@ -1061,6 +1103,7 @@ krap	k-hip-hop
 krautrock	psychedelic rock
 krnb	k-rnb
 kwaito	amapiano
+la hip hop	west coast hip-hop
 la rap	west coast hip-hop
 laid back jazz	cool jazz
 laiko	greek pop
@@ -1118,6 +1161,8 @@ lofi study	lo-fi
 london drill	drill,uk rap
 london jazz	nu jazz
 london rap	uk rap
+los angeles hip hop	west coast hip-hop
+los angeles rap	west coast hip-hop
 lounge	chillout
 lounge electronic	downtempo
 lounge music	chillout
@@ -1125,6 +1170,8 @@ love making music	slow jams
 lover's rock	lovers rock
 lovers rock	lovers rock
 lovers' rock	lovers rock
+low fi	lo-fi
+lowfi	lo-fi
 lullabies for babies	children's
 lyrical hip hop	conscious hip-hop
 lyrical rap	conscious hip-hop
@@ -1167,8 +1214,10 @@ melodic techno	melodic techno
 melodic trap	melodic rap
 melodic-techno	melodic techno
 memphis blues	soul blues
+memphis hip hop	southern hip-hop
 memphis rap	southern hip-hop
 memphis soul	southern soul,classic soul
+merenge	merengue
 merengue	merengue
 merengue music	merengue
 merengue tipico	merengue
@@ -1181,17 +1230,24 @@ metal music	metal
 metal songs	metal
 metalcore	metalcore
 metalheads	metal
+metally	metal
 mexican ballads	mariachi
 mexican music	regional mexican
+mexican pop	latin pop
 mexican regional	regional mexican
 mexican songs	regional mexican
+miami bass	electro,old school hip-hop,bass music
+miami hip hop	southern hip-hop
+miami rap	southern hip-hop
 micro house	minimal techno
+microhouse	minimal techno,deep house
 middle eastern music	arabic pop
 midtempo bass	bass music
 midwest emo	emo
 minimal	minimal techno
 minimal house	minimal techno
 minimal techno	minimal techno
+minimal wave	synthpop,post-punk,new wave
 minimalist classical	modern classical
 minimalist piano	modern classical
 mississippi blues	acoustic blues
@@ -1210,6 +1266,7 @@ modern rnb	contemporary rnb
 modern rock	rock
 modern soul	soul
 moody r&b	alternative rnb
+moombahton	reggaeton,edm
 motown	classic soul
 mountain music	country folk
 movie score	film score
@@ -1252,9 +1309,11 @@ neo soul	neo soul
 neo-classical	modern classical
 neo-soul	neo soul
 neoclassical	modern classical
+neofolk	folk
 neoperreo	reggaeton
 neosoul	neo soul
 neotraditional country	classic country
+nerdcore	hip-hop
 neue deutsche welle	german pop
 neurofunk	drum and bass
 new age	new age
@@ -1262,14 +1321,15 @@ new country	modern country
 new jack	new jack swing
 new jack swing	new jack swing
 new jazz	nu jazz
-new metal	nu metal
 new orleans bounce	southern hip-hop
+new orleans hip hop	southern hip-hop
 new orleans jazz	jazz
 new orleans rap	southern hip-hop
 new r&b	contemporary rnb
 new romantic	synthpop
 new wave	new wave
 new york drill	drill
+new york hip hop	boom bap
 new york rap	boom bap
 new-age	new age
 new-wave	new wave
@@ -1278,10 +1338,11 @@ nigerian music	afrobeats
 nineties country	90s country
 nineties r&b	90s rnb
 nintendo music	video game music
-no wave	new wave
+no wave	post-punk,punk
 nocturne	piano
 nocturnes	piano
 noise kpop	k-pop dance
+noise pop	shoegaze,indie rock
 noise rock	indie rock
 nordic pop	nordic pop
 nortena	norteño
@@ -1310,7 +1371,10 @@ nursery rhymes	children's
 nursery songs	children's
 nwobhm	heavy metal
 ny drill	drill
+ny hip hop	boom bap
 ny rap	boom bap
+oakland hip hop	west coast hip-hop
+oakland rap	west coast hip-hop
 oi	punk
 oklahoma country	red dirt
 old blues	acoustic blues
@@ -1321,6 +1385,7 @@ old school country	classic country
 old school hip hop	old school hip-hop
 old school hip-hop	old school hip-hop
 old school house	classic house
+old school jungle	drum and bass,breakbeat
 old school r&b	90s rnb
 old school rap	old school hip-hop
 old school rave	breakbeat
@@ -1353,6 +1418,7 @@ p-funk	p-funk
 p-pop	opm
 pagode	pagode
 pagodes	pagode
+palm muted riffs	metalcore,metal
 palm wine music	highlife
 parliament funkadelic style	p-funk
 parodies	comedy
@@ -1365,9 +1431,15 @@ peaceful piano	piano
 peak time techno	techno
 perreo	reggaeton
 philadelphia soul	classic soul
+philly hip hop	hip-hop
+philly rap	hip-hop
 philly soul	classic soul
 phonk	phonk
 piano	piano
+piano and a voice	pop ballad,singer-songwriter
+piano and singing	pop ballad,singer-songwriter
+piano and vocals	pop ballad,singer-songwriter
+piano and voice	pop ballad,singer-songwriter
 piano ballad	pop ballad
 piano ballads	pop ballad
 piano bar	piano
@@ -1391,6 +1463,7 @@ pluggnb	trap
 poetry	spoken word
 political hip hop	conscious hip-hop
 political rap	conscious hip-hop
+polka	traditional folk
 pop	pop
 pop ballad	pop ballad
 pop ballads	pop ballad
@@ -1416,6 +1489,7 @@ pop-country	country pop
 pop-punk	pop punk
 pop-rock	pop rock
 poppunk	pop punk
+poppy	pop
 post bop	bebop
 post grunge	post-grunge
 post hardcore	metalcore
@@ -1442,6 +1516,7 @@ prog	progressive rock
 prog house	progressive house
 prog rock	progressive rock
 prog-rock	progressive rock
+proggy	progressive rock
 progressive	progressive rock
 progressive bluegrass	bluegrass
 progressive house	progressive house
@@ -1453,9 +1528,12 @@ prohibition jazz	swing
 protest folk	folk
 psy trance	psytrance
 psy-trance	psytrance
+psybient	ambient,psytrance
+psycadelic	psychedelic rock
 psych	psychedelic rock
 psych folk	folk rock
 psych rock	psychedelic rock
+psychadelic	psychedelic rock
 psychedelia	psychedelic rock
 psychedelic	psychedelic rock
 psychedelic music	psychedelic rock
@@ -1472,6 +1550,9 @@ punk	punk
 punk music	punk
 punk rock	punk
 punk songs	punk
+punkish	punk
+punkrock	punk
+punky	punk
 qawwali	indian classical
 quiet storm	slow jams
 r & b	rnb
@@ -1487,6 +1568,8 @@ raga	indian classical
 ragas	indian classical
 rage rap	trap
 ragga	dancehall
+ragga jungle	drum and bass,breakbeat
+raggaeton	reggaeton
 ragtime	jazz
 rai	arabic pop
 ranchera	mariachi
@@ -1505,6 +1588,7 @@ rap-rock	rap rock
 rapcore	rap rock
 rapper	hip-hop
 rappers	hip-hop
+rapping	hip-hop
 rasta music	roots reggae
 rastafari music	roots reggae
 rat pack	vocal jazz
@@ -1532,6 +1616,8 @@ reggaeton lento	reggaeton
 reggaeton viejo	reggaeton
 reggaetón	reggaeton
 reggaetón viejo	reggaeton
+reggea	reggae
+reggeaton	reggaeton
 regional mexican	regional mexican
 regional mexicano	regional mexican
 regueton	reggaeton
@@ -1563,6 +1649,7 @@ rock music	rock
 rock n roll	rock and roll
 rock pop	pop rock
 rock songs	rock
+rock steady	reggae
 rock'n'roll	rock and roll
 rockabilly	rock and roll
 rocking country	country rock
@@ -1614,19 +1701,23 @@ sea shanties	traditional folk
 sea shanty	traditional folk
 seattle grunge	grunge
 seattle sound	grunge
+second line	jazz,funk
 sensual bachata	bachata
 sertaneja	sertanejo
 sertanejo	sertanejo
 sexy r&b	slow jams
 shaabi	arabic pop
 shibuya-kei	j-pop
+shoe gaze	shoegaze
 shoegaze	shoegaze
+shoegazey	shoegaze
 shoegazing	shoegaze
 show tunes	musical theatre
 showtunes	musical theatre
 sierreno	regional mexican
 sierreño	regional mexican
 sing rap	melodic rap
+sing rapping	melodic rap
 singer songwriter	singer-songwriter
 singer songwriters	singer-songwriter
 singer-songwriter	singer-songwriter
@@ -1642,6 +1733,7 @@ ska music	ska
 ska punk	ska punk
 ska-punk	ska punk
 skate punk	pop punk
+skiffle	rock and roll,folk
 slacker rock	indie rock
 slam poetry	spoken word
 slap house	slap house
@@ -1653,6 +1745,7 @@ slow jams	slow jams
 slowcore	indie rock
 sludge	doom metal
 sludge metal	doom metal
+sludgy	doom metal
 smooth jazz	smooth jazz
 smooth-jazz	smooth jazz
 snap music	southern hip-hop
@@ -1705,6 +1798,7 @@ spanish rock	latin rock
 spanish trap	latin trap
 speakeasy jazz	swing
 speed garage	uk garage
+speedcore	hard techno,hardstyle
 spiritual jazz	jazz
 spoken word	spoken word
 spoken-word	spoken word
@@ -1725,7 +1819,6 @@ string quartets	classical
 stripped down country	country folk
 stripped down pop	acoustic pop
 studio 54	disco
-studio ghibli	film score
 study beats	lo-fi
 sufi	indian classical
 sufi music	indian classical
@@ -1734,6 +1827,8 @@ surf	surf rock
 surf guitar	surf rock
 surf music	surf rock
 surf rock	surf rock
+surfy	surf rock
+swamp pop	rock and roll,southern soul
 swamp rock	southern rock
 swedish pop	nordic pop
 swing	swing
@@ -1753,6 +1848,8 @@ synth-pop	synthpop
 synthpop	synthpop
 synths	synthpop
 synthwave	synthwave
+synthy	synthpop
+syth pop	synthpop
 t-pop	thai pop
 tagalog songs	opm
 taiwanese pop	mandopop
@@ -1768,6 +1865,8 @@ techhouse	tech house
 technical death metal	death metal
 techno	techno
 techno music	techno
+technoey	techno
+tecno	techno
 tecnocumbia	cumbia
 teen idol	teen pop
 teen pop	teen pop
@@ -1795,6 +1894,7 @@ thoughtful rap	conscious hip-hop
 thrash	thrash metal
 thrash metal	thrash metal
 thrash-metal	thrash metal
+thrashy	thrash metal
 throwback r&b	90s rnb
 throwback rnb	90s rnb
 timba	salsa
@@ -1803,6 +1903,8 @@ toddler songs	children's
 tollywood	bollywood
 top 40	pop
 torch songs	vocal jazz
+toronto hip hop	hip-hop
+toronto rap	hip-hop
 tpop	thai pop
 trad folk	traditional folk
 traditional bachata	bachata
@@ -1813,6 +1915,8 @@ trailer music	film score
 trance	trance
 trance classics	trance
 trance music	trance
+trancey	trance
+trancy	trance
 trap	trap
 trap corridos	corridos tumbados
 trap country	country rap
@@ -1821,6 +1925,7 @@ trap en español	latin trap
 trap latino	latin trap
 trap music	trap
 trap soul	alternative rnb
+trappy	trap
 trapsoul	alternative rnb
 tribal house	afro house
 trip hop	trip hop
@@ -1840,6 +1945,7 @@ turkish music	turkish pop
 turkish pop	turkish pop
 turkish songs	turkish pop
 tv soundtracks	soundtrack
+twangy	country
 twee	indie pop
 twee pop	indie pop
 two step garage	uk garage
@@ -1847,6 +1953,7 @@ two tone	ska
 uk bassline	uk garage
 uk drill	drill,uk rap
 uk dubstep	dubstep
+uk funky	uk garage,afro house
 uk garage	uk garage
 uk hardcore	hardstyle
 uk hip hop	uk rap
@@ -1878,6 +1985,7 @@ vocal jazz	vocal jazz
 vocal trance	trance
 vocaloid	j-pop
 vogue beats	classic house
+voice and piano	pop ballad,singer-songwriter
 wall of sound guitars	shoegaze
 waltz	classical
 waltzes	classical
@@ -1894,6 +2002,8 @@ west end	musical theatre
 western swing	classic country
 white noise	ambient
 willie waylon style	outlaw country
+witch house	electronic,downtempo
+wobbles	dubstep
 wonky	bass music
 world fusion	world
 world music	world
@@ -1901,6 +2011,7 @@ worldbeat	world
 worship	worship
 worship music	worship
 worship songs	worship
+wubs	dubstep
 xmas music	holiday
 xmas songs	holiday
 y2k pop	dance pop
@@ -1912,3 +2023,4 @@ yoga music	new age
 yé-yé	french pop
 zelda music	video game music
 zouk	caribbean
+zydeco	blues,traditional folk

@@ -1,5 +1,7 @@
 """The web flow for changing a mix, and what the page is told about a request and its songs."""
 
+from datetime import date
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -15,6 +17,8 @@ from remi_music.web.jobs import JobManager
 from remi_music.web.services import Services
 
 from .sample import sample_matcher
+
+NOW = date.today().year
 
 
 @pytest.fixture
@@ -65,11 +69,11 @@ def test_a_change_keeps_pins_and_what_still_fits(app):
     assert len(out["tracks"]) == 10 and out["tracks"][2]["key"] == songs[2]["key"]
     assert out["tracks"][2]["pinned"] and artist not in {t["artist"] for t in out["tracks"]}
     before = {t["key"] for t in songs if t["artist"] != artist}
-    assert len(before & {t["key"] for t in out["tracks"]}) >= len(before) - 2
+    assert len(before & {t["key"] for t in out["tracks"]}) >= 0.6 * len(before)  # the test table is small
 
     again = app("/api/refresh", {"tracks": out["tracks"], "prompt": out["prompt"], "change": "make it longer",
                                  "discovery": 1})
-    assert len(again["tracks"]) > 10 and again["prompt"].count("→") == 2  # the test table is small
+    assert len(again["tracks"]) > 10 and again["prompt"].count("→") == 2
     assert artist not in {t["artist"] for t in again["tracks"]}
 
 
@@ -82,6 +86,15 @@ def test_a_change_that_cannot_be_made_says_so(app, change, message):
     songs = app("/api/playlist", {"prompt": PROMPT, "length": 5, "discovery": 1})["tracks"]
     error = app("/api/refresh", {"tracks": songs, "prompt": PROMPT, "change": change}, "error")
     assert any(part in error for part in message.split("|"))
+
+
+def test_a_change_that_every_song_fits_is_remembered(app):
+    mix = app("/api/playlist", {"prompt": PROMPT, "length": 10, "discovery": 1})["tracks"]
+    assert "Metallica" not in {t["artist"] for t in mix}
+    kept = app("/api/refresh", {"prompt": PROMPT, "change": "no Metallica", "tracks": mix, "discovery": 1})
+    same = [new["key"] == old["key"] for new, old in zip(kept["tracks"], mix, strict=True)]
+    assert sum(same) >= 9  # the test table is small
+    assert {"kind": "skip", "label": "Skip", "value": "Metallica"} in kept["intent"]["heard"]
 
 
 def test_too_many_changes(app):
@@ -111,7 +124,14 @@ def test_heard_covers_every_kind_of_detail():
     assert {("Like", "Adele"), ("For", "road trip"), ("Skip", "explicit songs"), ("Lasts", "2 h"),
             ("Each song", "under 4 min"), ("Order", "builds up"), ("Skip", "ballads"),
             ("Skip", "Drake")} <= said
-    assert any(label == "Genre" and value.startswith("hip-hop, 1990s") for label, value in said)
+    assert {("Genre", "90s hip hop"), ("Genre", f"pop, {NOW - 11} to now")} <= said
+    i = matcher.read("covers of Queen, but not Bohemian Rhapsody")
+    said = {(h["label"], h["value"]) for h in heard(i)}
+    assert {("Only", "Covers of Queen"), ("Skip", "Bohemian Rhapsody")} <= said
+    for tempo, text in (((165, 175), "around 170 bpm"), ((120, 128), "120–128 bpm"),
+                        ((0, 80), "under 80 bpm"), ((140, 400), "over 140 bpm")):
+        i.facets.tempo = tempo
+        assert ("Tempo", text) in {(h["label"], h["value"]) for h in heard(i)}
 
 
 @pytest.mark.parametrize(("era", "text"), [

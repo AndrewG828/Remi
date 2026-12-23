@@ -32,19 +32,27 @@ import "./mix.css";
 import { usePlayer } from "./player";
 import { Cover, ErrorNote, Progress } from "./ui";
 
-export const FEATURES: { key: string; label: string; color: string }[] = [
+// `less` is what a part is called where it counts against a song.
+export const FEATURES: { key: string; label: string; color: string; less?: string }[] = [
   { key: "set", label: "From what you named", color: "var(--f-seed)" },
   { key: "genre", label: "Genre", color: "var(--f-tag)" },
   { key: "artist", label: "Close to your artists", color: "var(--f-seed)" },
   { key: "sound", label: "Energy and tone", color: "var(--f-vibe)" },
   { key: "mood", label: "Mood", color: "var(--f-vibe)" },
-  { key: "scene", label: "Setting", color: "var(--f-vibe)" },
-  { key: "crowd", label: "On playlists like this", color: "var(--f-emb)" },
+  { key: "picked", label: "An expert’s pick for this", color: "var(--f-tag)" },
+  { key: "moment", label: "Suits the moment", color: "var(--f-vibe)" },
+  { key: "beside", label: "Goes well with your song", color: "var(--f-seed)" },
+  {
+    key: "together",
+    label: "Goes with the rest of the mix",
+    less: "Stands out from the rest of the mix",
+    color: "var(--f-emb)",
+  },
+  { key: "stay", label: "Already in the mix", color: "var(--f-known)" },
   { key: "theme", label: "What it’s about", color: "var(--f-emb)" },
   { key: "popularity", label: "Popularity", color: "var(--f-pop)" },
-  { key: "certainty", label: "How well Remi knows it", color: "var(--f-known)" },
-  { key: "clash", label: "Wrong mood", color: "var(--text-faint)" },
-  { key: "off topic", label: "Wrong subject", color: "var(--text-faint)" },
+  { key: "unwanted", label: "Close to what you’re avoiding", color: "var(--text-faint)" },
+  { key: "certainty", label: "Remi only knows its artist", color: "var(--text-faint)" },
   { key: "version", label: "Alternate version", color: "var(--text-faint)" },
   { key: "language", label: "Unexpected language", color: "var(--text-faint)" },
   // Mixes ranked from live lookups, and saved mixes from before.
@@ -55,7 +63,7 @@ export const FEATURES: { key: string; label: string; color: string }[] = [
   { key: "taste", label: "Your taste", color: "var(--f-taste)" },
   { key: "tag_hit", label: "Mood playlists", color: "var(--f-tag)" },
   { key: "pop", label: "Popularity", color: "var(--f-pop)" },
-  { key: "known", label: "Familiarity", color: "var(--f-known)" },
+  { key: "known", label: "Familiarity", less: "Already in your library", color: "var(--f-known)" },
 ];
 
 function sourceLabel(s: string): string {
@@ -113,7 +121,7 @@ function Why({ t }: { t: Track }) {
           <div key={f.key} className="why__item why__item--neg">
             <dt>
               <i style={{ background: f.color }} aria-hidden />
-              {f.label === "Familiarity" ? "Already in your library" : f.label}
+              {f.less ?? f.label}
             </dt>
             <dd className="mono">{f.v.toFixed(2)}</dd>
           </div>
@@ -369,7 +377,8 @@ export function PlaylistEditor({
       if (change && result.prompt) {
         const had = new Set(tracks.map(t => t.key));
         const kept = result.tracks.filter(t => had.has(t.key)).length;
-        setChanged(`${result.tracks.length - kept} new, ${kept} kept.`);
+        setChanged(kept < Math.max(tracks.length, result.tracks.length) ? `${result.tracks.length - kept} new, ${kept} kept.`
+          : "Every song here already fits. New ones will too.");
         onChanged?.({ prompt: result.prompt, intent: result.intent });
       }
       return true;

@@ -2,18 +2,20 @@
 
 import zlib
 from collections import Counter
+from dataclasses import replace
 from itertools import pairwise
 from math import ceil, floor
 
 import httpx
+import numpy as np
 import pytest
 
 from remi_music.atlas import Atlas
-from remi_music.match import Matcher
-from remi_music.mix import Taste, build, pool
-from remi_music.models import Track
+from remi_music.match import Matcher, Request
+from remi_music.mix import Taste, _stages, build, in_place, pool
+from remi_music.models import Ask, Facets, Track
 
-from .sample import sample_matcher
+from .sample import artist, sample_matcher, song
 
 MATCHER = sample_matcher()
 TABLE = MATCHER.atlas
@@ -60,10 +62,10 @@ def artists(songs):
 def tiny(**songs):
     """A table of 90s grunge: each artist's titles, with a featured artist after "|"."""
     rows = []
-    for k, (artist, titles) in enumerate(songs.items(), 1):
-        rows.append(f"@{k}\t{artist}\t9000\ten\tm\tgrunge\t\t\t")
-        for x, (title, _, guest) in enumerate(t.partition("|") for t in titles):
-            rows.append(f"{k}{x}\t{title}\t{1990 + x}\t80\tgrunge\t644\tdark\t\t\t3\t200\t{k}\t{guest}")
+    for k, (name, titles) in enumerate(songs.items(), 1):
+        rows.append(artist(k, name, genres="grunge"))
+        rows += [song(f"{k}{x}", title, 1990 + x, "grunge 9", "644", "dark", "", guests=guest)
+                 for x, (title, _, guest) in enumerate(t.partition("|") for t in titles)]
     return Matcher(Atlas(rows))
 
 
@@ -79,8 +81,8 @@ def tiny(**songs):
     ("songs under 3 minutes", lambda i: TABLE.seconds[i] <= 180, {"One Dance", "Kill Bill"}),
     ("songs over 5 minutes", lambda i: TABLE.seconds[i] >= 300, {"Let It Happen", "Bohemian Rhapsody"}),
     ("workout music, no metal", lambda i: "metal" not in str(TABLE.genre_names(i)), {"Don't Stop Me Now"}),
-    ("chill music but no jazz", lambda i: "jazz" not in str(TABLE.genre_names(i)), {"Slow Burn"}),
-    ("love songs, nothing sad", lambda i: not {"sad", "heartbroken"} & {*TABLE.tags(i)}, {"Juna", "Snooze"}),
+    ("chill music but no jazz", lambda i: not TABLE.has_genre("jazz")[i], {"Slow Burn"}),
+    ("love songs, nothing sad", lambda i: TABLE.rated("sad")[i] < 6, {"Juna", "Snooze"}),
     ("songs like Bohemian Rhapsody", lambda i: "Bohemian" not in TABLE.titles[i], {"Don't Stop Me Now"}),
     ("family dinner on a winter night", lambda i: not TABLE.explicit[i], {"September"}),
     ("christmas songs", lambda i: TABLE.holiday[i], {"All I Want for Christmas Is You"}),
@@ -96,12 +98,36 @@ def test_a_mix_only_has_what_was_asked_for(prompt, fits, wanted):
         assert all(fits(i) and TABLE.holiday[i] == ("christmas" in prompt) for i in rows)
 
 
+@pytest.mark.parametrize(("tempo", "fits"), [
+    ((165, 175), {"Fast", "Half"}), ((0, 80), {"Slow", "Double", "Trap"}),
+    ((160, 400), {"Fast", "Half"}), ((145, 155), {"Loud", "Double", "Trap"}),
+])
+def test_a_tempo_may_be_listed_at_half_or_twice_its_speed(tempo, fits):
+    rows = [("Fast", 170, "pop 9", "855"), ("Half", 85, "pop 9", "855"), ("Calm", 85, "pop 9", "355"),
+            ("Slow", 75, "pop 9", "355"), ("Double", 150, "pop 9", "355"), ("Loud", 150, "pop 9", "955"),
+            ("Trap", 150, "trap 9,hip-hop 9", "655"), ("Unknown", "", "pop 9", "855")]
+    table = Matcher(Atlas([row for k, (title, bpm, genres, sound) in enumerate(rows, 1) for row in (
+        artist(k, f"Artist {k}"), song(k, title, genres=genres, sound=sound, tempo=bpm))]))
+    request = table.request(replace(table.read("music"), facets=Facets(tempo=tempo)))
+    assert {c.track.name for c in build(table, request, 9)} == fits
+
+
 @pytest.mark.parametrize("prompt", ["rap but no Drake", "songs like Future but not Drake", "NO DRAKE PLEASE"])
 def test_an_artist_left_out_is_gone_everywhere(prompt):
     songs = mix(prompt, 100)
     assert songs and "Drake" not in artists(songs) and "Life Is Good (feat. Drake)" not in names(songs)
     table = tiny(Drake=["Own Song"], Ann=["Drake Said", "Our Duet|Drake"], Bob=["Mandrake Root", "Hi"])
     assert names(mix("grunge but no Drake", matcher=table)) == {"Mandrake Root", "Hi"}
+
+
+def test_a_singer_left_out_is_not_heard_with_their_group():
+    table = Matcher(Atlas([
+        artist(1, "Genesis", aka="+Phil Collins"), song(1, "Mama"), song(2, "Land of Confusion"),
+        artist(2, "Phil Collins"), song(3, "Sussudio"), artist(3, "Ann"), song(4, "Hello")]))
+    assert table.artist("Phil Collins") == 1  # a singer's name is still their own
+    assert names(mix("pop but no Phil Collins", matcher=table)) == {"Hello"}
+    assert names(mix("pop but no Genesis", matcher=table)) == {"Hello", "Sussudio"}
+    assert names(mix("Genesis but no Phil Collins", matcher=table)) == {"Mama", "Land of Confusion", "Hello"}
 
 
 # ---- requests and scores -------------------------------------------------------
@@ -126,11 +152,69 @@ def test_a_better_fit_scores_higher(prompt, better, worse):
     assert score[TABLE.titles.index(better)] > score[TABLE.titles.index(worse)]
 
 
+def test_a_christmas_song_everyone_knows_does_not_need_a_famous_singer():
+    table = Matcher(Atlas([
+        artist(1, "Star", 9_000_000), song(10, "Lesser", 1994, "holiday 9", marks="H3", pop=75),
+        artist(2, "Ann", 900), song(20, "Carol", 1957, "holiday 9", marks="H3", pop=90)]))
+    ranked = mix("christmas songs", matcher=table, loose=10)
+    assert [c.track.name for c in ranked] == ["Carol", "Lesser"]
+
+
 @pytest.mark.parametrize("prompt", ["sad songs", "Adele and Drake for a party", "like Clairo but no jazz"])
 def test_the_parts_of_a_score_explain_all_of_it(prompt):
     taste = Taste(affinity=lambda artist: len(artist) / 20, songs=[Track("New", "Adele", listeners=9000)])
     for c in mix(prompt, 25, taste=taste):
         assert c.features and sum(c.features.values()) == pytest.approx(c.score, abs=1e-3)
+
+
+# ---- songs that go together ----------------------------------------------------
+def club(*others):
+    """Twelve gentle folk songs by as many artists, and others: (title, year, genres, sound, feel, pop)."""
+    rows = [row for k in range(1, 13) for row in (
+        artist(k, f"Folk {k}", genres="folk"),
+        song(k, f"Gentle {k}", 2010, "folk 6", "244", "calm", pop=50 + k))]
+    for k, (title, *facts, pop) in enumerate(others, 20):
+        rows += [artist(k, f"Other {k}", genres=facts[1].split()[0]), song(k, title, *facts, pop=pop)]
+    return Matcher(Atlas(rows))
+
+
+LOUD = ("Loud", 1979, "folk 9,metal 8", "965", "angry", 99)
+
+
+def test_an_odd_song_loses_its_place_to_one_like_the_rest():
+    table = club(LOUD)
+    alone = pool(table, table.request(table.read("folk")), Taste()).total
+    assert np.argmax(alone) == 12  # the best on its own
+    songs = mix("folk", 8, matcher=table)
+    assert "Loud" not in names(songs) and all(c.features["together"] > 0 for c in songs)
+    assert "Loud" in names(mix("folk", 13, matcher=table))  # it still fits when nothing else is left
+
+
+def test_both_halves_of_a_blend_keep_their_own_sound():
+    loud = [(f"Loud {k}", 2010, "metal 9", "965", "angry", 50 + k) for k in range(8)]
+    songs = mix("half folk and half metal", 8, matcher=club(*loud))
+    assert Counter(c.track.name.split()[0] for c in songs) == {"Gentle": 4, "Loud": 4}
+    assert all(c.features["together"] > 0 for c in songs)
+
+
+def test_pinned_songs_set_the_tone():
+    old = [(f"Old {k}", 1965, "folk 9", "644", "nostalgic", 55 + k) for k in range(8)]
+    table = club(*old)
+    pinned = [table.atlas.track(i) for i in range(12, 16)]
+    before, after = (mix("folk", 6, matcher=table, pinned=pins) for pins in ((), pinned))
+    count = [sum(n.startswith("Old") for n in names(songs)) for songs in (before, after)]
+    assert count[1] > count[0] or count[1] == 4  # only four are left
+
+
+def test_songs_the_table_lacks_are_as_welcome_as_their_artists_others():
+    mine = Taste(songs=[Track("Unheard", name, listeners=900_000) for name in ("Folk 12", "Other 20")])
+    songs = {c.track.artist: c.features["together"] for c in mix("folk", 15, taste=mine, matcher=club(LOUD))
+             if c.track.name == "Unheard"}
+    assert songs["Folk 12"] > 0 > songs["Other 20"]
+
+
+def test_a_shortlist_is_not_narrowed_down():
+    assert not any("together" in c.features for c in mix("folk", 13, matcher=club(LOUD), loose=5))
 
 
 # ---- named artists and variety -------------------------------------------------
@@ -223,14 +307,14 @@ def test_library_songs_the_table_lacks_are_used_when_their_artist_is_known():
 
 
 # ---- the catalog ---------------------------------------------------------------
-@pytest.mark.parametrize("prompt", [*OPEN, "rock", "happy country songs", "songs in Korean", "no lyrics"])
+@pytest.mark.parametrize("prompt", [*OPEN, "rock", "happy rock songs", "songs in Korean", "no lyrics"])
 def test_moods_and_genres_need_no_catalog(prompt):
     catalog = Catalog()
     assert mix(prompt, 25, catalog=catalog) and not catalog.calls
 
 
 @pytest.mark.parametrize(("prompt", "clean", "seasonal"), [
-    ("Adele", False, False), ("Adele without swearing", True, False), ("Adele for christmas", False, True),
+    ("Adele", False, False), ("Adele without swearing", True, False), ("Adele for christmas", True, True),
 ])
 def test_a_named_artist_with_too_few_songs_is_looked_up_once(prompt, clean, seasonal):
     catalog = Catalog({"Adele": [Track(f"Looked Up {k}", "Adele", listeners=900_000) for k in range(12)]})
@@ -273,6 +357,31 @@ def test_energy_rises_or_falls_when_asked(prompt, sign):
     assert start < end and start <= middle <= end
 
 
+@pytest.mark.parametrize(("cues", "arc", "first", "last"), [
+    ({}, "build", "calm", "energetic"),
+    ({}, "fade", "energetic", "calm"),
+    ({"sleep": 1.0, "hype": 0.9}, "fade", "hype", "sleep"),
+    ({"workout": 1.0}, "build", "workout", "workout"),  # a warm-up, not a lullaby
+    ({"sleep": 1.0, "nostalgic": 0.3}, "fade", "sleep", "sleep"),
+])
+def test_each_part_of_an_arc_has_its_own_mood_and_energy(cues, arc, first, last):
+    start, middle, end = parts = _stages(Facets(cues=cues, arc=arc))
+    assert [*start.cues] == [first] and [*end.cues] == [last]
+    low, high = (start, end) if arc == "build" else (end, start)
+    assert 1 <= low.energy[0] < low.energy[1] <= middle.energy[0] < middle.energy[1] <= high.energy[0]
+    assert high.energy[1] <= 9 and all(part.arc == arc for part in parts)
+
+
+@pytest.mark.parametrize("discovery", [0, 0.3, 0.5, 1])
+def test_an_arc_keeps_the_split_and_never_plays_an_artist_twice_in_a_row(discovery):
+    heard = set(range(0, len(TABLE), 2))
+    taste = Taste(known=lambda t: TABLE.find(t) in heard)
+    picks = mix("start slow and build up", 20, discovery, taste)
+    assert len(picks) == len(names(picks)) == 20
+    assert sum(not taste.known(c.track) for c in picks) == floor(20 * discovery + 0.5)
+    assert all(one != other for one, other in pairwise(artists(picks)))
+
+
 @pytest.mark.parametrize("prompt", [
     " \n\t", "?!", "\U0001f525\U0001f389", "SAD SONGS", "sad sad sad sad", "happy sad slow loud",
     "Adele but no Adele", "no", "like like like", "x" * 5000, "Adele " * 900,
@@ -280,3 +389,90 @@ def test_energy_rises_or_falls_when_asked(prompt, sign):
 def test_odd_requests_still_get_a_mix(prompt):
     songs = mix(prompt, 10, 0.5, HALF, catalog=Catalog())
     assert len(songs) == len(names(songs)) == 10 and mix(prompt, 0) == mix(prompt, -1) == []
+
+
+@pytest.mark.parametrize(("ask", "order"), [
+    (Ask(["country"], also=["trap"]), ["Both", "Tinge", "Country"]),  # "country with a trap beat"
+    (Ask(["trap"], also=["country"]), ["Both", "Tinge", "Trap"]),
+    (Ask(["country"]), ["Country", "Tinge", "Both"]),
+])
+def test_two_sounds_at_once_are_songs_with_both_not_some_of_each(ask, order):
+    genres = {"Country": "country 9", "Trap": "trap 9", "Both": "country 8,trap 8",
+              "Tinge": "country 8,trap 4"}
+    rows = [row for k, (title, labels) in enumerate(genres.items(), 1)
+            for row in (artist(k, title, genres=labels.split()[0]), song(k, title, genres=labels))]
+    matcher = Matcher(Atlas(rows))
+    fit = matcher.score(Request(Facets(asks=[ask], genres=ask.genres)))[0]["genre"]
+    assert sorted(genres, key=lambda title: -fit[[*genres].index(title)])[:3] == order
+
+
+def test_a_rare_sound_is_filled_with_songs_that_are_partly_it():
+    rows = [artist(1, "Regular", genres="rnb"), *(song(k, f"One {k}", genres="rnb 9") for k in range(1, 4))]
+    for k in range(2, 14):
+        rows += [artist(k, f"Now and then {k}", genres="latin"),
+                 song(10 * k, f"Partly {k}", genres="latin 8,rnb 4"),
+                 song(10 * k + 1, f"Not at all {k}", genres="reggaeton 9")]
+    facets = Facets(asks=[Ask(["rnb"])], genres=["rnb"])
+    picks = names(build(Matcher(Atlas(rows)), Request(facets), 10))
+    assert len(picks) == 10 and not any(name.startswith("Not") for name in picks)
+
+
+def test_an_artist_mix_is_more_than_the_latest_album():
+    rows = [artist(1, "Singer"), *(song(k, f"New {k}", album=1, pop=90) for k in range(1, 13)),
+            *(song(20 + k, f"Old {k}", album=2 + k % 3, pop=40) for k in range(9))]
+    facets = Facets()
+    both, only = (Matcher(Atlas(rows[:n])) for n in (22, 13))
+    picks = names(build(both, Request(facets, artists=[0]), 10))
+    assert len(picks) == 10 and sum(name.startswith("New") for name in picks) == 3
+    assert len(build(only, Request(facets, artists=[0]), 10)) == 10
+
+
+# ---- a step away from the mix before -------------------------------------------
+@pytest.fixture(scope="module")
+def shelf():
+    """304 pop songs of every energy, mood and popularity. The ones for parties are loud and happy."""
+    rows, sounds = [], [(e, v, p) for e in (2, 4, 6, 8) for v in (2, 4, 6, 8) for p in range(5, 100, 5)]
+    for k, (energy, mood, pop) in enumerate(sounds, 1):
+        feel = "party,celebration" if energy + mood > 12 else "gentle,cozy" if energy < 5 else ""
+        rows += [artist(k, f"Artist {k}", fans=pop * 10_000),
+                 song(k, f"Song {k}", sound=f"{energy}{mood}{energy}", feel=feel, pop=pop)]
+    return Matcher(Atlas(rows))
+
+
+def average(matcher, prompt):
+    """Energy, mood and popularity of a mix."""
+    a, songs = matcher.atlas, build(matcher, matcher.request(matcher.read(prompt)), 15)
+    rows = [a.find(c.track) for c in songs]
+    return np.array([*a.sound[rows, :2].mean(axis=0), 10 * a.pop[rows].mean()])
+
+
+@pytest.mark.parametrize(("prompt", "change", "column", "least"), [
+    ("pop", "more upbeat", 1, 1), ("gentle pop", "happier", 1, 1), ("gentle pop", "more energetic", 0, 1),
+    ("party pop", "calmer", 0, -1), ("pop", "sadder", 1, -1),
+    ("pop", "bigger hits", 2, 0.5), ("party pop", "deeper cuts", 2, -2), ("pop", "deeper cuts", 2, -2),
+])
+def test_a_change_moves_the_whole_mix(shelf, prompt, change, column, least):
+    moved = average(shelf, f"{prompt} → {change}")[column] - average(shelf, prompt)[column]
+    assert moved * np.sign(least) >= abs(least)
+
+
+def test_changes_are_measured_from_the_request_before_them(shelf):
+    prompts = ("party pop", "party pop → calmer", "party pop → calmer → calmer")
+    levels = [average(shelf, p)[0] for p in prompts]
+    assert levels[0] > levels[1] > levels[2]
+
+
+def test_songs_that_still_fit_stay_where_they_are(shelf):
+    one = [c.track for c in build(shelf, shelf.request(shelf.read("pop")), 15)]
+    gone = one[4].artist
+    asked = shelf.request(shelf.read(f"pop → no {gone}"))
+    two = [c.track for c in in_place(build(shelf, asked, 15, stay=one), one)]
+    assert [t.key for t in two[:4] + two[5:]] == [t.key for t in one[:4] + one[5:]]
+    assert two[4].artist != gone
+    longer = [c.track for c in in_place(build(shelf, asked, 20, stay=two), two)]
+    assert [t.key for t in longer[:15]] == [t.key for t in two] and len(longer) == 20
+
+
+def test_a_mix_that_mostly_changed_has_its_own_order(shelf):
+    one, two = (build(shelf, shelf.request(shelf.read(p)), 15) for p in ("party pop", "sad pop"))
+    assert in_place(two, [c.track for c in one]) == two

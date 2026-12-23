@@ -4,6 +4,7 @@ import json
 import re
 from dataclasses import asdict
 from importlib.resources import files
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -14,17 +15,7 @@ from remi_music.facets import read
 from remi_music.models import Track
 from remi_music.wording import phrases, schools, styles, topics
 
-from .sample import sample_matcher
-
-
-def artist(key, name, fans=1000, language="en", genres="pop", related="", aka="", common=""):
-    return "\t".join(map(str, (f"@{key}", name, fans, language, "m", genres, related, aka, common)))
-
-
-def song(key, title, year=2020, genres="pop", sound="555", moods="happy", scenes="party", about="love",
-         marks="3", *credits):
-    row = (key, title, year, 50, genres, sound, moods, scenes, about, marks, 200, 9, *credits)
-    return "\t".join(map(str, row))
+from .sample import artist, sample_matcher, song
 
 
 @pytest.fixture(scope="module")
@@ -40,8 +31,8 @@ def full():
 def test_rows_are_read_in_full():
     table = Atlas(line + "\n" for line in [
         "# a note", "", artist(1, "Nova", 900, "ko", "k-pop,dance pop", "3,404,2", "NV|Nova Girl", "w"),
-        song(11, "Glow", 2021, "k-pop,synthpop", "789", "happy", "party", "love,summer", "E2:en", "Rio|Ana"),
-        song(12, "밤", "", scenes="", about=""),
+        song(11, "Glow", 2021, "k-pop 9,synthpop 6", "789", "happy", "love,summer", "E2:en", "Rio|Ana"),
+        song(12, "밤", "", feel="party,happy", about=""),
         "", "# another note", artist(2, "Rio"), song(21, "Sea"),
     ])
     nova = table.artists[0]
@@ -52,7 +43,16 @@ def test_rows_are_read_in_full():
     assert table.sound[0].tolist() == [7, 8, 9] and table.years.tolist() == [2021, 0, 2020]  # 0 is unknown
     assert table.genre_names(0) == ["k-pop", "synthpop"] and table.about[0] == ("love", "summer")
     assert table.languages == ["en", "ko", "en"]  # the song's own, or else its artist's
-    assert table.about[1] == () and table.tags(1) == ["pop", "happy"]
+    assert table.about[1] == () and table.tags(1) == ["pop", "happy", "party"]
+    assert table.rated("happy").tolist() == [9, 9, 4] and table.rated("party").tolist() == [4, 9, 4]
+    assert (table.strength[0] > 0).tolist() == [True, True, False, False, False]
+
+
+def test_rows_may_lack_their_empty_last_cells(sample):
+    text = Path(__file__).with_name("sample_atlas.tsv").read_text(encoding="utf-8")
+    table = Atlas(line.rstrip() for line in text.splitlines())
+    assert (table.artists, table.titles, table.credits) == (sample.artists, sample.titles, sample.credits)
+    assert not all(sample.credits) and not all(a.common for a in sample.artists)  # there were some to trim
 
 
 @pytest.mark.parametrize(("marks", "kinds", "sure", "language"), [
@@ -66,10 +66,15 @@ def test_marks_say_what_kind_of_recording_it_is(marks, kinds, sure, language):
     assert (table.sure[0], table.language[0]) == (sure, language)
 
 
-@pytest.mark.parametrize("typo", [{"genres": "pop,hip hop"}, {"moods": "hapy"}, {"scenes": "party,gym"}])
-def test_a_misspelled_label_is_an_error_that_names_it(typo):
-    with pytest.raises((KeyError, ValueError), match=next(iter(typo.values())).split(",")[-1]):
-        Atlas([artist(1, "A"), song(2, "B", **typo)])
+@pytest.mark.parametrize(("genres", "wrong"), [("pop 9,hip hop 5", "hip hop 5"), ("pop", "pop"), ("", "")])
+def test_a_misspelled_genre_is_an_error_that_names_it(genres, wrong):
+    with pytest.raises(ValueError, match=f"'B' .*, not '{wrong}'"):
+        Atlas([artist(1, "A"), song(2, "B", genres=genres)])
+
+
+def test_a_song_with_ratings_missing_is_an_error_that_names_it():
+    with pytest.raises(ValueError, match="'B' needs 30 digits"):
+        Atlas([artist(1, "A"), song(2, "B").replace("4" * 30, "4" * 29)])
 
 
 @pytest.mark.parametrize(("name", "by", "deezer_id", "found"), [
@@ -88,6 +93,17 @@ def test_a_misspelled_label_is_an_error_that_names_it(typo):
 def test_find_recognizes_a_song_however_it_is_credited(sample, name, by, deezer_id, found):
     i = sample.find(Track(name, by, deezer_id=deezer_id))
     assert (None if i is None else sample.titles[i]) == found
+
+
+def test_a_guest_is_no_part_of_the_title_with_or_without_brackets():
+    table = Atlas([artist(1, "Nova"), song(11, "Glow Feat. Rio"), song(12, "Sea ft Rio"), song(13, "Sea"),
+                   song(14, "Feat. of Strength"), song(15, "Aftermath featuring Ana (Live)"),
+                   song(16, "Triumph (feat. Ana, Rio"), song(17, "Syrup (feat. Ana (UGK) & Rio)")])
+    for title, i in (("Glow", 0), ("Glow (feat. Rio)", 0), ("Glow Feat. Rio", 0), ("Glow ft. Someone", 0),
+                     ("Sea", 2), ("Sea (feat. Rio)", 2), ("Sea ft Rio", 1), ("Sea feat. Ana", 2),
+                     ("Feat. of Strength", 3), ("Aftermath", 4), ("After", None), ("", None),
+                     ("Triumph", 5), ("Triumph (feat. Rio)", 5), ("Glow (feat. Ana, Ri", 0), ("Syrup", 6)):
+        assert table.find(Track(title, "Nova")) == i, title
 
 
 def test_titles_in_other_scripts_stay_apart():
@@ -114,14 +130,15 @@ def test_artist_names_ignore_case_and_accents_but_not_missing_words(sample):
     assert [sample.artist(x) for x in ("Bad", "Bad Bunny Tribute", "", "🎉")] == [None] * 4
 
 
-def test_related_artists_keep_their_order_and_skip_unknown_ones():
+def test_related_artists_keep_their_order_and_skip_those_without_songs():
     table = Atlas([artist(1, "A", related="3,404,2"), song(11, "a"), artist(2, "B"), song(21, "b"),
-                   artist(3, "C", related="404"), song(31, "c")])
-    assert [[table.artists[k].name for k in table.related(j)] for j in range(3)] == [["C", "B"], [], []]
+                   artist(3, "C", related="404,4,1"), song(31, "c"), artist(4, "A")])  # the last has no songs
+    names = [[table.artists[k].name for k in table.related(j)] for j in range(4)]
+    assert names == [["C", "B"], [], ["A"], []]
 
 
 def test_a_song_becomes_a_track_the_rest_of_the_app_can_use(sample):
-    labels = {*vocab.GENRES, *vocab.MOODS, *vocab.SCENES}
+    labels = {*vocab.GENRES, *vocab.FEELINGS}
     for i in range(len(sample)):
         track = sample.track(i)
         assert track.key == sample.key(i) and sample.find(Track(track.name, track.artist)) == i
@@ -135,9 +152,9 @@ def test_a_song_becomes_a_track_the_rest_of_the_app_can_use(sample):
     (lambda a: a.genre_fit(["country"]), "Take Me Home, Country Roads", "One Dance"),  # it's country folk
     (lambda a: a.genre_fit(["thrash metal", "indie pop"]), "Fight Fire With Fire (Remastered)", "Dumb"),
     (lambda a: a.genre_fit(["thrash metal", "indie pop"]), "Juna", "Dumb"),  # either sound will do
-    (lambda a: a.mood_fit({"sad": 1.0}), "Easy On Me", "September"),
-    (lambda a: a.scene_fit({"workout": 1.0}), "Enter Sandman", "Nocturne Op.9 - No.2"),
-    (lambda a: a.scene_fit({"sleep": 1.0, "relax": 0.6}), "Nocturne Op.9 - No.2", "Enter Sandman"),
+    (lambda a: a.feel_fit({"sad": 1.0}), "Easy On Me", "September"),
+    (lambda a: a.feel_fit({"workout": 1.0}), "Enter Sandman", "Nocturne Op.9 - No.2"),
+    (lambda a: a.feel_fit({"sleep": 1.0, "smooth": 0.6}), "Nocturne Op.9 - No.2", "Enter Sandman"),
     (lambda a: a.range_fit(0, (1, 3)), "O Holy Night", "Heart-Shaped Box"),  # energy
     (lambda a: a.range_fit(1, (7, 9)), "Here Comes The Sun (Remastered 2009)", "Victory Lap"),  # valence
     (lambda a: a.range_fit(2, (8, 9)), "One Dance", "Don't Stop Me Now"),  # danceability
@@ -152,32 +169,38 @@ def test_fits_prefer_the_obvious_song(sample, fit, better, worse):
 def test_fits_stay_in_bounds_however_much_or_little_is_asked(sample):
     n = len(sample.subjects)
     a_lot = [sample.genre_fit(vocab.GENRES), sample.artist_fit(vocab.GENRES), sample.subject_fit(np.ones(n)),
-             sample.mood_fit(dict.fromkeys(vocab.MOODS, 1.6)),  # what a request avoids can weigh over 1
-             sample.scene_fit(dict.fromkeys(vocab.SCENES, 1.6)),
+             sample.feel_fit(dict.fromkeys(vocab.FEELINGS, 1.6)),
              *(sample.range_fit(column, span) for column in range(3) for span in ((9, 9), (1, 1), (40, 50)))]
     nothing = [sample.genre_fit([]), sample.artist_fit([]), sample.subject_fit(np.zeros(n)),
-               sample.mood_fit({}), sample.scene_fit({}), sample.crowd_fit({"party": 1.0})]
+               sample.feel_fit({})]
     assert all(x.min() >= 0 and x.max() <= 1 + 1e-6 for x in a_lot)
-    assert not any(x.any() for x in nothing)  # no request, or no playlist table, is no evidence
+    assert not any(x.any() for x in nothing)  # no request is no evidence
     assert (sample.range_fit(0, None) == 1).all()  # but no range rules nothing out
 
 
-def test_main_labels_count_most_and_a_second_match_confirms():
+def test_a_song_fits_as_much_as_it_is_rated_for_what_is_asked():
     table = Atlas([
         artist(1, "Trio", genres="jazz"),
-        song(11, "both", genres="jazz,pop", moods="tender,lonely", scenes="study,sleep", about="rain,home"),
+        song(11, "both", genres="jazz 9,pop 3", feel="gentle,sleep", about="rain,home"),
         artist(2, "Singer"),
-        song(21, "one", genres="pop,jazz", moods="hype,tender", scenes="party,study", about="home,rain"),
+        song(21, "one", genres="pop 8,jazz 6", feel="gentle,party", about="home,rain"),
         artist(3, "Band", genres="metal"),
-        song(31, "neither", genres="metal", moods="hype", scenes="gaming", about=""), song(32, "nor this"),
+        song(31, "neither", genres="metal 9", feel="hype", about=""), song(32, "nor this"),
     ])
     rain = np.array([subject == "rain" for subject in table.subjects])
-    moods, scenes = table.mood_fit({"tender": 0.6}), table.scene_fit({"study": 0.6})
-    artists = table.artist_fit(["jazz"])
-    for scores in (table.genre_fit(["jazz"]), table.subject_fit(rain), moods, scenes, artists):
+    lullaby = table.feel_fit({"gentle": 0.6, "sleep": 0.6})
+    for scores in (table.genre_fit(["jazz"]), table.subject_fit(rain), lullaby, table.artist_fit(["jazz"])):
         assert scores[0] > scores[1] > scores[2]
-    assert table.mood_fit({"tender": 0.6, "lonely": 0.6})[0] > moods[0] and len(artists) == 3
-    assert table.scene_fit({"study": 0.6, "sleep": 0.6})[0] > scenes[0]
+    assert table.feel_fit({"gentle": 0.3}).tolist() == table.feel_fit({"gentle": 1.0}).tolist()
+    assert table.feel_fit({"gentle": 1.0}, 0) == 1 and len(table.artist_fit(["jazz"])) == 3
+
+
+def test_a_crossover_is_of_a_genre_but_a_tinge_of_it_is_not():
+    table = Atlas([artist(1, "A"), *(song(k, f"rated {k}", genres=f"pop 9,jazz {k}") for k in range(1, 10))])
+    assert table.has_genre("jazz").tolist() == [k >= 4 for k in range(1, 10)]
+    assert table.has_genre("pop").all() and not table.has_genre("metal").any()
+    fit = table.genre_fit(["jazz"])
+    assert (np.diff(fit) > 0).all() and fit[-1] == 1
 
 
 def test_range_fit_is_full_inside_and_falls_with_distance():
@@ -186,15 +209,12 @@ def test_range_fit_is_full_inside_and_falls_with_distance():
     assert (scores[2:5] == 1).all() and (np.diff(scores[:3]) > 0).all() and (np.diff(scores[4:]) < 0).all()
 
 
-def test_playlists_say_when_a_song_is_played_and_who_it_is_played_with():
-    rows = [artist(1, "A"), song(11, "Lift"), song(12, "Lull"), artist(2, "B"), song(21, "Unheard")]
-    table = Atlas(rows, ["# note\n", "cues\tworkout,sleep\n", "@1\t404=9,2=6\n", "@404\t1=9\n",
-                         "11\t90\n", "12\t18\n", "404\t99\n"])
-    lift, lull, unheard = table.crowd_fit({"workout": 1.0})
-    assert 1 >= lift > lull > unheard == 0
-    assert table.crowd_fit({"sleep": 0.5, "a cue it never saw": 1.0}).argmax() == 1
+def test_playlists_say_who_an_artist_is_played_with():
+    rows = [artist(1, "A"), song(11, "Lift"), artist(2, "B"), song(21, "Lull"), artist(3, "Alone")]
+    table = Atlas(rows, ["# note\n", "1\t404=9,2=6\n", "2\t404=9\n", "404\t1=9\n"])
     others, closeness = table.together[0]
-    assert others.tolist() == [1] and 0 < closeness[0] <= 1 and list(table.together) == [0]
+    assert others.tolist() == [1] and 0 < closeness[0] <= 1
+    assert list(table.together) == [0]  # artists without songs here are left out
 
 
 def test_a_build_without_the_tables_still_works(tmp_path, monkeypatch):
@@ -216,15 +236,14 @@ def test_shipped_songs_are_many_distinct_and_labelled(full):
     assert {g for a in full.artists for g in a.genres} <= set(vocab.GENRES)  # loading checks the song labels
     assert all(full.genre_names(i) for i in range(len(full)))
     assert all(len(full.artist_songs(j)) for j in full.artist_index().values())  # every known name has music
-    assert full.cues and set(full.cues) <= set(vocab.CUES) and full.listening.max() <= 9
-    assert full.listening.any(axis=1).mean() > 0.5  # rows the loader can't place are skipped without an error
+    assert len(full.together) > 0.5 * len(full.artists)  # unknown artists are skipped without an error
 
 
 def test_shipped_rows_have_known_marks_and_no_spotify_data():
     rows = {table.name: [line.split("\t") for line in table.read_text(encoding="utf-8").split("\n")
-                         if not line.startswith("#")]
+                         if not line.startswith(("#", "@"))]  # "@" is for names listeners give a collection
             for table in (files("remi_music") / "resources").iterdir() if table.name.endswith(".tsv")}
-    marks = {row[9] for row in rows["atlas.tsv"] if row[0].lstrip("-").isdigit()}
+    marks = {row[8] for row in rows["atlas.tsv"] if row[0].lstrip("-").isdigit()}
     assert marks and all(re.fullmatch(r"[IAHKVE]*[123](:[a-z]{2,3})?", x) for x in marks)  # or it's ignored
     named = {row[0] for table in rows.values() for row in table if "spotify" in " ".join(row).lower()}
     # Three live sessions whose Deezer titles say where they were recorded.
@@ -245,8 +264,7 @@ def test_shipped_phrases_and_topics_use_known_labels(full):
         assert phrase.cues and set(phrase.cues) <= set(vocab.CUES), words
         assert set(phrase.topics) <= set(topics()), words
         assert phrase.energy is None or 1 <= phrase.energy[0] <= phrase.energy[1] <= 9, words
-    for cues in (vocab.CUE_TOPICS, vocab.CUE_OFF_TOPICS):
-        assert {topic for about in cues.values() for topic in about} <= set(topics())
+    assert {topic for about in vocab.CUE_TOPICS.values() for topic in about} <= set(topics())
     for name, topic in topics().items():
         assert all(0 < weight <= 1 for weight in topic.subjects.values()), name
         fit = full.subject_fit(np.array([topic.subjects.get(s, 0) for s in full.subjects]))

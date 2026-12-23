@@ -4,6 +4,7 @@ import pytest
 
 from remi_music.followup import extend, plain, resize, same, split
 from remi_music.mix import build
+from remi_music.wording import schools
 
 from .sample import sample_matcher
 
@@ -31,6 +32,28 @@ def test_years_change_and_the_rest_stays():
     assert i.facets.era == (1990, 1999) and "party" in i.facets.cues
     assert i.genres == ["pop"] and i.exclude_artists == ["Queen"]
     assert read("90s country → 2010s").genres == ["country"]
+
+
+def test_songs_left_out_add_up():
+    i = read("Queen but not Bohemian Rhapsody → no Under Pressure → more upbeat")
+    assert i.seed_artists == ["Queen"]
+    assert i.facets.avoid_songs == [("Bohemian Rhapsody", ""), ("Under Pressure", "")]
+    back = read("Queen but not Bohemian Rhapsody → actually play Bohemian Rhapsody by Queen")
+    assert back.reference_tracks and not back.facets.avoid_songs
+    fewer = read("Drake → no new Drake")  # his new songs, not him
+    assert fewer.seed_artists == ["Drake"] and fewer.facets.avoid_eras and not fewer.exclude_artists
+
+
+@pytest.mark.parametrize(("change", "names", "covers", "take"), [
+    ("just the beatles", ["The Beatles"], [], None), ("more beatles", ["The Beatles"], [], None),
+    ("no covers", ["The Beatles"], [], None), ("only originals", ["The Beatles"], [], None),
+    ("live versions", ["The Beatles"], [], "live"), ("covers of queen instead", [], ["Queen"], "cover"),
+    ("more upbeat", [], ["The Beatles"], "cover"),
+])
+def test_covers_can_be_swapped_for_something_else(change, names, covers, take):
+    i = read(f"beatles covers → {change}")
+    assert (i.seed_artists, i.facets.covers, i.facets.take) == (names, covers, take)
+    assert read("beatles → covers only").facets.covers == ["The Beatles"]
 
 
 @pytest.mark.parametrize(("change", "genres"), [
@@ -113,6 +136,32 @@ def test_length(text, length, wanted):
     assert resize(text, length) == wanted
 
 
+@pytest.mark.parametrize(("prompt", "alike"), [
+    ("70s, no wait, 80s", "80s"), ("20 songs, wait make it 30", "30 songs"),
+    ("play drake no wait play sza", "play sza"), ("sad songs... wait no, happy songs", "happy songs"),
+    ("an hour, no two hours of house", "two hours of house"), ("jazz, scratch that, blues", "blues"),
+])
+def test_second_thoughts_within_a_request(prompt, alike):
+    assert same(read(prompt), read(alike))
+
+
+@pytest.mark.parametrize(("prompt", "genres", "avoided"), [
+    ("chill songs, wait, no rap", [], ["hip-hop"]),
+    ("metal and rap, actually no rap", ["metal"], ["hip-hop"]),
+    ("rap, no wait, metal", ["metal"], []),
+])
+def test_a_second_thought_can_refuse(prompt, genres, avoided):
+    facets = read(prompt).facets
+    assert ([a.style or a.genres[0] for a in facets.asks], facets.avoid_genres) == (genres, avoided)
+
+
+@pytest.mark.parametrize("prompt", [
+    "songs like Never Mind by Nirvana", "never mind the lyrics", "wait for me", "i mean business",
+])
+def test_words_that_only_look_like_second_thoughts(prompt):
+    assert split(prompt) == (prompt, [])
+
+
 def test_a_change_nobody_understands_changes_nothing():
     assert same(read("love songs"), read("love songs → blorp"))
     assert not same(read("love songs"), read("love songs → no Drake"))
@@ -131,3 +180,44 @@ def test_the_songs_follow_the_change():
     assert energy(songs("pop songs for a rainy day → more upbeat")) > energy(before)
     artist = before[0].track.artist
     assert artist not in {c.track.artist for c in songs(f"pop songs for a rainy day → no {artist}")}
+
+
+@pytest.mark.parametrize(("prompt", "era"), [
+    ("80s rock → add some 90s too", (1980, 1999)), ("60s soul → plus the 70s", (1960, 1979)),
+    ("2010s pop → add some 80s hits too", (1980, 2019)), ("hits from 2010 → and 2011 and 2012", (2010, 2012)),
+    ("90s rock → 2000s", (2000, 2009)), ("80s rock → 90s instead", (1990, 1999)),
+    ("hits from 2010 → only 2012", (2012, 2012)),
+])
+def test_years_are_added_or_replaced(prompt, era):
+    assert read(prompt).facets.era == era
+
+
+def test_added_sounds_keep_years_of_their_own():
+    asks = read("80s synthpop → add some 90s house").facets.asks
+    assert [a.era for a in asks] == [(1980, 1989), (1990, 1999)]
+
+
+@pytest.mark.parametrize("change", ["2000s", "more modern please", "add some 90s too"])
+def test_a_dated_sound_outlives_its_years(change):
+    dated = [name for name in schools() if name[:2].isdigit() or name[:4].isdigit()]
+    assert dated
+    for name in dated:  # what is left of the name must be a known style, or building the mix fails
+        i = read(f"{name} → {change}")
+        assert all(not a.style or a.style in schools() for a in i.facets.asks), name
+    assert build(sample_matcher(), sample_matcher().request(read(f"90s rock → {change}")), 5) is not None
+
+
+@pytest.mark.parametrize(("prompt", "acoustic", "vocals"), [
+    ("acoustic folk → jazz instead of acoustic", False, None), ("acoustic folk → more upbeat", True, None),
+    ("instrumental jazz → actually vocals are fine", False, None),
+    ("instrumental jazz → with vocals", False, None),
+    ("instrumental jazz → more upbeat", False, "i"), ("instrumental jazz → no vocals please", False, "i"),
+])
+def test_what_a_follow_up_takes_back(prompt, acoustic, vocals):
+    f = read(prompt).facets
+    assert (f.acoustic, f.vocals) == (acoustic, vocals)
+
+
+def test_not_that_kind_keeps_the_sound():
+    f = read("country → not that kind of country, more like Johnny Cash").facets
+    assert f.genres == ["country"] and not f.avoid_genres

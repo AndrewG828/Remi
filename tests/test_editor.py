@@ -6,11 +6,13 @@ from dataclasses import dataclass, field
 import httpx
 import pytest
 
-from remi_music.editor import Editor, edit
+from remi_music.atlas import Atlas
+from remi_music.editor import Editor, describe, edit
+from remi_music.match import Matcher
 from remi_music.mix import Taste, build
 from remi_music.models import Track, norm
 
-from .sample import sample_matcher
+from .sample import artist, sample_matcher, song
 
 
 @dataclass
@@ -103,7 +105,7 @@ def test_added_songs_must_exist_and_fit():
     request = matcher.request(matcher.read(prompt))
     local = build(matcher, request, 6)
     banned = next(a.track(i) for i in range(len(a)) if a.artists[a.owner[i]].name == "Tiësto")
-    have = {c.track.key for c in build(matcher, request, 60, loose=True)}
+    have = {c.track.key for c in build(matcher, request, 60, loose=10)}
     real = next((a.track(i) for i in range(len(a)) if a.key(i) not in have and not a.alternate[i]
                  and norm(a.artists[a.owner[i]].name) not in request.banned), None)
     add = [{"title": banned.name, "artist": banned.artist}, {"title": "Never Recorded", "artist": "Nobody"}]
@@ -124,6 +126,22 @@ def test_added_songs_must_exist_and_fit():
     assert Catalog.asked == ["Never Recorded Nobody"]
     assert not real or real.key in keys
     assert len(out) == 6
+
+
+@pytest.mark.parametrize(("prompt", "title", "used"), [
+    ("upbeat pop", "New", True), ("upbeat pop", "New (Live)", False), ("pop from the 2010s", "New", False),
+    ("upbeat pop for a wedding", "New", False), ("upbeat pop, no Tiësto", "New (feat. Tiësto)", False),
+])
+def test_added_songs_the_table_lacks_keep_the_limits_too(prompt, title, used):
+    matcher, request, local = mix_for(prompt)
+
+    class Catalog:
+        def search(self, text, limit=5):
+            return [Track(title, "Adele")], []
+
+    model = Model({"picks": [1], "add": [{"title": title, "artist": "Adele"}]})
+    out = edit(editor(model), matcher, request, prompt, local, 6, Taste(), catalog=Catalog())
+    assert (title in {c.track.name for c in out}) == used and len(out) == len(local)
 
 
 def test_one_artist_cannot_take_over():
@@ -148,3 +166,53 @@ def test_long_mixes_stay_local():
     model = Model({"picks": [1]})
     assert edit(editor(model), matcher, request, "pop", local, 60, Taste()) is local
     assert model.sent == []
+
+
+# ---- songs the model didn't choose, and what it's told ---------------------------
+def rising() -> Matcher:
+    """Nine pop songs by as many artists, each more energetic than the one before."""
+    rows = [row for k in range(1, 10) for row in (
+        artist(k, f"Artist {k}"), song(k, f"Level {k}", 2010 + k, "pop 9", f"{k}55"))]
+    return Matcher(Atlas(rows))
+
+
+def edited(table: Matcher, prompt: str, picks: list[str], n: int) -> list[str]:
+    request = table.request(table.read(prompt))
+
+    def reply(message):
+        songs = [row.split(" - ")[0] for row in listed(message)]
+        return {"picks": [songs.index(name) + 1 for name in picks]}
+
+    local = build(table, request, n)
+    return [c.track.name for c in edit(editor(Model(reply)), table, request, prompt, local, n, Taste())]
+
+
+def test_a_song_that_fills_a_gap_goes_where_it_fits():
+    """A mix that builds up must not end on a quiet song because the model picked one too few."""
+    chosen = ["Level 1", "Level 3", "Level 5", "Level 7", "Level 8"]
+    songs = edited(rising(), "pop that builds up over the mix", chosen, 6)
+    levels = [int(name.split()[1]) for name in songs]
+    assert len(songs) == 6 and levels == sorted(levels) and [x for x in songs if x in chosen] == chosen
+
+
+def test_a_song_is_only_played_once_whoever_sings_it():
+    rows = [row for k in range(1, 9) for row in (
+        artist(k, f"Singer {k}"), song(k, "Blue Moon" if k < 4 else f"Song {k}", 1950 + 5 * k, "pop 9"))]
+    table = Matcher(Atlas(rows))
+    songs = edited(table, "pop", ["Blue Moon", "Song 4", "Song 5"], 5)
+    assert songs.count("Blue Moon") == 1 and len(songs) == 5
+    assert [c.track.name for c in build(table, table.request(table.read("pop")), 8)].count("Blue Moon") == 1
+
+
+def test_the_model_sees_what_the_table_knows():
+    table = rising()
+    assert describe(table, table.atlas.track(6)) == "Level 7 - Artist 7 (2017; pop; energy 7; love)"
+    assert describe(table, Track("Unheard", "Nobody")) == "Unheard - Nobody"
+
+
+def test_the_model_knows_what_is_in_the_mix_now():
+    matcher, request, local = mix_for("pop")
+    model, now = Model({"picks": [1, 2, 3, 4, 5, 6]}), [c.track for c in local[:3]]
+    edit(editor(model), matcher, request, "pop → more upbeat", local, 6, Taste(), stay=now)
+    songs = listed(model.sent[0]["messages"][1]["content"])
+    assert {s.split(" - ")[0] for s in songs if "in the mix now" in s} == {t.name for t in now}

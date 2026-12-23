@@ -11,48 +11,175 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from functools import cache
+from itertools import islice
 from pathlib import Path
 from time import monotonic
 
+import httpx
+import numpy as np
+
+from .. import vocab
 from ..editor import Editor, edit
 from ..embed import Embedder
 from ..explain import fits
+from ..facets import Ask
 from ..history import TasteProfile
 from ..itemmodel import ItemModel, load_item_model
-from ..match import Matcher
-from ..mix import Taste, build
+from ..match import Matcher, Request
+from ..mix import Taste, build, in_place
 from ..models import Candidate, Intent, Track, norm
+from ..names import tokens
 from ..recommender import SKIP_TITLE, CandidatePool, Catalog, Recommender, Weights
 from . import eval_ranker
 
 _POOL_TTL = 5 * 60
 _POOL_LIMIT = 12
+_CHART = 500  # all songs on a chart. Asking for fewer doesn't save a request.
+_UNREACHABLE = (httpx.HTTPError, OSError, RuntimeError, ValueError)  # how a catalog that's down fails
+_NOTES = re.compile(r"[(\[]|\s[-–—]\s|\s(?=(?:feat|ft|featuring)\b)", re.I)  # where they start in a title
+_DUET = ("feat", "ft", "featuring", "with")
+
+
+def _spaced(*names: str) -> str:
+    """The words of these names with a space on either side, to find a name as whole words."""
+    return "".join(f" {' '.join(words)} " for name in names if (words := tokens(name)))
+
+
+def _notes(t: Track) -> str:
+    """What a song's title says about guests and the kind of recording."""
+    return _spaced(*_NOTES.split(getattr(t, "full_title", "") or t.name)[1:])
+
+
+def _keeps_to(intent: Intent, matcher: Matcher | None, r: Request | None, catalog: Catalog,
+              have: set[str]) -> Callable[[Track], bool] | None:
+    """Whether a looked-up song can fill a gap: it's new to the mix and keeps to the request.
+
+    A lookup tells how long a song is and whether it's explicit, but not its language or its genre. Those
+    are judged by the artist's songs in the table. An artist the table doesn't have must be on the genre's
+    own playlists, and most songs of that genre must meet the limits. None if no song can qualify.
+    """
+    banned = [*filter(None, map(_spaced, intent.exclude_artists))]
+
+    def left_out(t: Track) -> bool:
+        credited = _spaced(t.artist, *getattr(t, "credits", ())) + _notes(t)
+        title = _spaced(t.name)  # may name them too, but short names are often just words
+        return any(name in credited or len(name.strip()) > 3 and name in title for name in banned)
+
+    if matcher is None or r is None or not r.has_direction:
+        return lambda t: not (banned and left_out(t))
+
+    a, f, titled = matcher.atlas, r.facets, [*filter(None, map(_spaced, r.facets.titled))]
+
+    def of(asks: list[Ask]) -> np.ndarray:
+        """The table's songs of these kinds, or all of them if no kind is asked for."""
+        kinds = [] if asks else [np.ones(len(a), dtype=bool)]
+        for ask in asks:
+            first, last = ask.era or (0, 9999)
+            labels = [ask.style] if ask.style in vocab.GENRES else ask.genres
+            kinds.append((a.genre_fit(labels) >= 0.45) & (a.years >= first) & (a.years <= last))
+        return np.any(kinds, axis=0)
+
+    # The mix passed over the songs that the table has. But it only ranks the best matches, and at Discovery 0
+    # a listener may have other songs that are allowed.
+    spare = np.zeros(len(a), dtype=bool) if intent.discovery else matcher.limits(r) & of(f.asks)
+    asks = [ask for ask in f.asks if not ask.era]
+    # No lookup says when a song came out, how fast it is, or whose song it was first.
+    untold = f.era or f.covers or f.tempo or f.asks and not asks
+    clean = f.clean or any(vocab.CUES[c].clean for c in f.cues if c in vocab.CUES)
+    holiday = "holiday" in f.genres  # which songs' titles tell, whatever else their artists make
+    # The limits that a lookup doesn't tell.
+    rest = replace(f, clean=False, cues={}, seconds=None, titled=[], take=None)
+    rest = replace(rest, avoid_takes=[], avoid_songs=[])
+    within = matcher.limits(replace(r, banned=set(), facets=rest)) & (not untold)
+    kind = of([ask for ask in asks if ask.genres != ["holiday"]])
+    songs = np.bincount(a.owner, minlength=len(a.artists))
+    suits = np.bincount(a.owner, within, len(songs)) >= 0.8 * songs
+    suits &= np.bincount(a.owner, kind, len(songs)) >= 0.5 * songs
+    # The table has few songs of some kinds, or none. Then what's typical of all music counts too.
+    typical = (within & kind).sum() + within.mean() >= 0.8 * (kind.sum() + 1)
+    # Those close to an artist the request names don't have to be on the genre's playlists too.
+    anyone = not asks or bool(intent.seed_artists or intent.reference_tracks)
+
+    @cache
+    def makers() -> set[str]:
+        """Artists on the playlists of the genres asked for, which the recommender reads anyway."""
+        charts = [catalog.tag_top_tracks(ask.style or ask.genres[0], limit=_CHART) for ask in asks]
+        return {norm(t.artist) for chart in charts for t in chart}
+
+    def is_a(t: Track, take: str) -> bool:
+        return any(f" {word} " in _notes(t) for word in (_DUET if take == "duet" else [take]))
+
+    def keeps(t: Track) -> bool:
+        if t.key in have or banned and left_out(t):
+            return False
+        if (i := a.find(t)) is not None:
+            return bool(spare[i])
+        j = a.artist(t.artist)
+        if not (suits[j] if j is not None else typical and (anyone or norm(t.artist) in makers())):
+            return False
+        festive = bool(vocab.SEASONAL.search(t.name))
+        if holiday and not festive or festive and not (holiday or "holiday" in f.cues):
+            return False
+        if clean and getattr(t, "explicit", None) is not False:
+            return False
+        seconds = getattr(t, "seconds", None)
+        if f.seconds and not (seconds and f.seconds[0] <= seconds <= f.seconds[1]):
+            return False
+        if matcher.avoids(f, t) or f.take and not is_a(t, f.take) or any(is_a(t, x) for x in f.avoid_takes):
+            return False
+        return all(words in _spaced(t.name) for words in titled)
+
+    return keeps if typical or suits.any() or spare.any() else None
+
+
+class _Sifted:
+    """A catalog whose charts only list songs that can be used.
+
+    The recommender looks up every artist it's shown, so this saves requests.
+    """
+
+    def __init__(self, catalog: Catalog, keeps: Callable[[Track], bool]):
+        self.catalog, self.keeps = catalog, keeps
+
+    def __getattr__(self, name: str):
+        return getattr(self.catalog, name)
+
+    def artist_top_tracks(self, artist: str, limit: int) -> list[Track]:
+        songs = self.catalog.artist_top_tracks(artist, limit=max(limit, 50))
+        return [*islice(filter(self.keeps, songs), limit)]
+
+    def tag_top_tracks(self, tag: str, limit: int) -> list[Track]:
+        songs = self.catalog.tag_top_tracks(tag, limit=limit)
+        if not all(map(self.keeps, songs)):
+            songs = islice(filter(self.keeps, self.catalog.tag_top_tracks(tag, limit=_CHART)), limit)
+        return [*songs]
 
 
 def _discovery_reserve(pool: CandidatePool, chosen: list[Candidate], intent: Intent,
-                       lookup: Callable[[str], list[Track]], excluded_keys: tuple[str, ...],
-                       less_keys: frozenset[str]) -> CandidatePool:
+                       lookup: Callable[[str], list[Track]], keeps: Callable[[Track], bool],
+                       excluded_keys: tuple[str, ...], less_keys: frozenset[str]) -> CandidatePool:
     """Try only artists already selected. Never persist request-local additions."""
     seen = {c.track.key for c in pool.candidates + chosen}
     seen.update(t.key for t in intent.reference_tracks)
     seen.update(excluded_keys)
-    banned = {norm(a) for a in intent.exclude_artists}
     artists = dict.fromkeys(c.track.artist for c in chosen if c.sources - {"history", "spotify"})
     extras = []
     floor = min((c.score for c in pool.candidates), default=0)
     for name in list(artists)[:10]:
         artist = norm(name)
         seed = pool.seed_sim.get(artist, 0.0)
-        if artist in banned or (intent.seed_artists and not seed):
+        if intent.seed_artists and not seed:
             continue
         added = 0
         for t in lookup(name):
             if (t.key in seen or t.feedback_key in less_keys or norm(t.artist) != artist
-                    or SKIP_TITLE.search(t.name) or any(f" {a} " in f" {norm(t.name)} " for a in banned)):
+                    or SKIP_TITLE.search(t.name) or not keeps(t)):
                 continue
             seen.add(t.key)
             extras.append(Candidate(t, sources={"cached_chart"}, features={"known": 0.0, "seed": seed},
@@ -112,53 +239,81 @@ class Ranking:
     def playlist(self, catalog: Catalog, embedder: Embedder, taste: TasteProfile, intent: Intent,
                  seed_tracks: tuple[Track, ...] = (), in_library=None, *, pool_key: str = "",
                  pinned: tuple[Track, ...] = (), exclude_keys: tuple[str, ...] = (),
-                 less_keys: frozenset[str] = frozenset(), library: Sequence[Track] = ()) -> list[Candidate]:
+                 less_keys: frozenset[str] = frozenset(), library: Sequence[Track] = (),
+                 stay: Sequence[Track] = ()) -> list[Candidate]:
         """Match the request to the song facts, then fill any gap with live lookups.
 
-        With an LLM configured, the editor then picks the final songs from a wider shortlist.
+        With an LLM configured, the editor then picks the final songs from a wider shortlist. `stay` lists
+        the songs of a mix that is being changed, which keep their place if they still fit.
         """
         if intent.length <= 0:
             return []
         note = getattr(catalog, "note", lambda *_: None)
         note(0.2, "Matching songs to your request")
-        matcher, chosen = self.matcher(), []
+        matcher, request, listener, chosen = self.matcher(), None, None, []
         if matcher and (request := matcher.request(intent, catalog)).has_direction:
             affinity = taste.normalized_artists()
             listener = Taste(lambda t: taste.knows(t) or bool(in_library and in_library(t)),
                              (lambda name: affinity.get(name, 0.0)) if affinity else None,
                              [*taste.tracks.values(), *library], less_keys)
             chosen = build(matcher, request, intent.length, intent.discovery, listener, catalog=catalog,
-                           pinned=pinned, exclude=exclude_keys)
+                           pinned=pinned, exclude=exclude_keys, stay=stay)
             if self.editor and len(chosen) == intent.length:
                 note(0.5, "Choosing the final songs")
                 chosen = edit(self.editor, matcher, request, intent.raw_prompt or intent.vibe_text(), chosen,
                               intent.length, listener, catalog=catalog,
-                              exclude={*exclude_keys, *(t.key for t in pinned)})
+                              exclude={*exclude_keys, *(t.key for t in pinned)}, stay=stay)
+            if not intent.facets.arc:
+                chosen = in_place(chosen, stay)
             for c in chosen:
                 c.fits = fits(matcher, request, c.track)
             if len(chosen) == intent.length:
                 return chosen
-        have = tuple(c.track.key for c in chosen)
+        have = {c.track.key for c in chosen}
+        keeps = _keeps_to(intent, matcher, request, catalog, have)
         gap = replace(intent, length=intent.length - len(chosen))
-        rest = self.look_up(catalog, embedder, taste, gap, seed_tracks, in_library, pool_key=pool_key,
-                            pinned=pinned, exclude_keys=(*exclude_keys, *have), less_keys=less_keys)
+        try:
+            # At Discovery 0 only the listener's own songs can be added.
+            if keeps is None or listener and not intent.discovery and not any(map(keeps, listener.songs)):
+                return chosen
+            if chosen and 0 < intent.discovery < 1:  # ask for the familiar songs that are missing, if any fit
+                familiar = intent.length - math.floor(intent.length * intent.discovery + 0.5)
+                familiar -= sum(listener.known(c.track) for c in chosen)
+                familiar = len([*islice(filter(keeps, listener.songs), max(familiar, 0))])
+                gap.discovery = min(max(1 - familiar / gap.length, 0.001), 0.999)
+            rest = self.look_up(catalog, embedder, taste, gap, seed_tracks, in_library, keeps=keeps,
+                                pool_key=pool_key, pinned=pinned, exclude_keys=(*exclude_keys, *have),
+                                less_keys=less_keys)
+        except _UNREACHABLE:
+            if not chosen:
+                raise
+            return chosen
         return chosen + [c for c in rest if c.track.key not in have]
 
     def look_up(self, catalog: Catalog, embedder: Embedder, taste: TasteProfile, intent: Intent,
-                seed_tracks: tuple[Track, ...] = (), in_library=None, *, pool_key: str = "",
-                pinned: tuple[Track, ...] = (), exclude_keys: tuple[str, ...] = (),
+                seed_tracks: tuple[Track, ...] = (), in_library=None, *, keeps: Callable[[Track], bool],
+                pool_key: str = "", pinned: tuple[Track, ...] = (), exclude_keys: tuple[str, ...] = (),
                 less_keys: frozenset[str] = frozenset()) -> list[Candidate]:
-        """Rank live catalog results. Scoring is reused across slider changes, never a previous
-        account's final selection.
+        """Rank the live catalog results that `keeps` lets through. Scoring is reused across slider
+        changes, never a previous account's final selection.
 
         pool_key is the authenticated owner (or explicit guest namespace). An empty key
         disables caching. The caller reserves pinned slots and adjusts intent accordingly.
         """
         if intent.length <= 0:
             return []
-        rec = self.build_recommender(catalog, embedder, taste)
+        rec = self.build_recommender(_Sifted(catalog, keeps), embedder, taste)
+        # All of a listener's history says what they like, but only some of it can be picked.
+        ours = {k: t for k, t in taste.tracks.items() if keeps(t)}
+        picker = self.build_recommender(catalog, embedder, replace(taste, tracks=ours))
+        seed_tracks = tuple(filter(keeps, seed_tracks))
+
+        def fitting(pool: CandidatePool) -> CandidatePool:
+            """A copy, because the pool is kept and the next mix may have other songs."""
+            return replace(pool, candidates=[c for c in pool.candidates if keeps(c.track)])
+
         if not (pool_key or pinned or exclude_keys or less_keys):
-            return rec.playlist(intent, seed_tracks, in_library)
+            return picker.select(fitting(rec.prepare(intent)), intent, seed_tracks, in_library)
 
         rec.cfg.strict_mix = True
         pool = None
@@ -169,7 +324,7 @@ class Ranking:
                    hash(tuple(taste.track_weights.items())), intent.raw_prompt, tuple(intent.seed_artists),
                    tuple(intent.moods), tuple(intent.genres), intent.energy, tuple(intent.exclude_artists),
                    tuple((t.feedback_key, t.deezer_id, tuple(t.tags)) for t in intent.reference_tracks),
-                   type(catalog), type(embedder), id(rec.item_model))
+                   repr(intent.facets), type(catalog), type(embedder), id(rec.item_model))
             pools = self.pools
             with self.lock:
                 generation = self.generation
@@ -186,9 +341,9 @@ class Ranking:
             expiry = monotonic() + _POOL_TTL
 
         def select(pool: CandidatePool) -> list[Candidate]:
-            ranked = eval_ranker.current(pool, intent, rec, pinned, less_keys)
-            return rec.select(ranked, intent, seed_tracks, in_library, pinned=pinned,
-                              exclude_keys=exclude_keys, less_keys=less_keys, mix=True)
+            ranked = eval_ranker.current(fitting(pool), intent, rec, pinned, less_keys)
+            return picker.select(ranked, intent, seed_tracks, in_library, pinned=pinned,
+                                 exclude_keys=exclude_keys, less_keys=less_keys, mix=True)
 
         chosen = select(pool)
         if pool.expandable:
@@ -199,8 +354,12 @@ class Ranking:
             short = (fresh < target or (in_library and len(chosen) - fresh < intent.length - target)
                      or (intent.discovery > 0 and len(chosen) < intent.length))
             if short or any(c.track.key in exclude_keys for c in chosen):
-                pool = rec.refill(pool, intent)
-                chosen = select(pool)
+                try:
+                    pool = rec.refill(pool, intent)
+                    chosen = select(pool)
+                except _UNREACHABLE:
+                    if not chosen:
+                        raise
 
         # Keep the ordinary refill and all successful mixes unchanged. A reserve
         # can only help the familiar side if there is library membership data.
@@ -215,7 +374,7 @@ class Ranking:
 
             matched = fulfilled(chosen)
             if matched < intent.length and (len(chosen) < target or in_library or taste.tracks):
-                expanded = _discovery_reserve(pool, chosen, intent, lookup, exclude_keys, less_keys)
+                expanded = _discovery_reserve(pool, chosen, intent, lookup, keeps, exclude_keys, less_keys)
                 if expanded is not pool:
                     retry = select(expanded)
                     if len(retry) >= len(chosen) and fulfilled(retry) > matched:
@@ -251,15 +410,17 @@ FEATURE_LABELS = {
     "genre": "Genre",
     "sound": "Energy and tone",
     "mood": "Mood",
-    "scene": "Setting",
-    "crowd": "On playlists like this",
     "set": "From what you named",
     "artist": "Close to your artists",
     "theme": "What it's about",
     "popularity": "Popularity",
-    "certainty": "How well it's known",
-    "clash": "Wrong mood",
-    "off topic": "Wrong subject",
+    "picked": "An expert's pick",
+    "moment": "Suits the moment",
+    "beside": "Goes well with your song",
+    "together": "Goes with the rest of the mix",
+    "stay": "Already in the mix",
+    "unwanted": "What you're avoiding",
+    "certainty": "Only its artist is known",
     "version": "Alternate version",
     "language": "Language",
 }

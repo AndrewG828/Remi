@@ -133,7 +133,8 @@ def _finder(catalog, taste: TasteProfile) -> Callable[[str], str | None]:
 def read(prompt: str, matcher: Matcher, catalog, taste: TasteProfile) -> Intent | None:
     """Understand a prompt locally. Names nobody has heard of get at most three catalog lookups."""
     intent = matcher.read(prompt, _finder(catalog, taste))
-    return intent if intent.seed_artists or intent.reference_tracks or intent.facets else None
+    heard = intent.seed_artists or intent.exclude_artists or intent.reference_tracks or intent.facets
+    return intent if heard else None
 
 
 def picked(prompt: str, artists: list[str], matcher: Matcher | None, catalog, taste: TasteProfile) -> Intent:

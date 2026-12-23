@@ -1,8 +1,9 @@
 """The words Remi knows: names for sounds, everyday situations and what songs are about.
 
 They are plain lists in `resources/`: `styles.tsv` and `schools.tsv` (names for a sound), `phrases.tsv`
-(situations and feelings) and `topics.tsv` (subjects). A listed word also stands for its other forms, so
-"study" covers "studying", but an exact spelling wins: afrobeats and afrobeat are different styles.
+and `moments.tsv` (feelings and situations) and `topics.tsv` (subjects). A listed word also stands for
+its other forms, so "study" covers "studying", but an exact spelling wins: afrobeats and afrobeat are
+different styles.
 """
 
 from __future__ import annotations
@@ -37,20 +38,57 @@ trying should lots without everyone someone somebody nobody everybody people aga
 literally mixed mashup next new old long short whole full end start starting instead slowly bigger longer
 shorter older newer women men girls guys ladies female male switch change bars cuts take keep other spare
 greatest biggest top ultimate folks non id youre theyre thats lets dont didnt doesnt isnt arent wasnt cant
-wont
+autotune wont transition transitions
 """.split())
+
+
+_JOINT = re.compile(r"(?<=\w)[-/_](?=\w)|[&+](?=\d)|(?<=\d)[&+](?=\w)|(?<=\d0s)[&+]")  # "hip-hop", "60s&70s"
+_WORD = re.compile(r"[\w&+$]+|[^\w\s]")
 
 
 def split(text: str) -> list[str]:
     """Comparable words. Hyphens split words, and other punctuation is a word of its own."""
-    text = unicodedata.normalize("NFC", text.lower()).translate({39: None, 8217: None})  # apostrophes
-    text = re.sub(r"(?<=\w)[-/_](?=\w)", " ", text)
-    return re.findall(r"[\w&+$]+|[^\w\s]", text)
+    if text.isalpha() and text.isascii():
+        return [text.lower()]
+    text = text.lower().replace("'", "").replace("’", "")
+    if not text.isascii():
+        text = unicodedata.normalize("NFC", text)
+    return _WORD.findall(apart(text))
+
+
+def apart(text: str) -> str:
+    """The text with spaces between words that are joined."""
+    return _JOINT.sub(" ", text)
+
+
+def slashes(text: str) -> list[int]:
+    """The words that come right after a slash, like the second one of "jazz/house"."""
+    if "/" not in text:
+        return []
+    words = split(re.sub(r"(?<=\w)/(?=\w)", " \0 ", text))
+    marks = [k for k, word in enumerate(words) if word == "\0"]
+    return [k - before for before, k in enumerate(marks)]
 
 
 def blank(m: re.Match) -> str:
     """Gaps in place of matched text, one for each word, so the words after it keep their positions."""
     return f" {' '.join(GAP for _ in split(m[0]))} "
+
+
+def gapped(words: list[str], text: str) -> list[str]:
+    """The words of a text in which some are now blank. A gap in the middle of one would move the others."""
+    left = split(text)
+    return left if len(left) == len(words) else words
+
+
+def holds(text: str, parts: tuple[str, ...]) -> bool:
+    """Whether one of these occurs in the text, even in a word: saves trying long patterns that need one."""
+    return any(map(text.lower().__contains__, parts))
+
+
+# Things that share their word with something to do or feel: a sky isn't skiing, a flat tire isn't tired.
+_THINGS = frozenset("""box boxes sky skies tire tires scar scars dust tube tubes tub tubs race races
+spoon spoons row rows""".split())
 
 
 @lru_cache(maxsize=20_000)
@@ -82,6 +120,7 @@ class Table(Generic[T]):
         self.names = dict(rows)
         self._tree: dict = {}
         self._forms: dict[str, set[str]] = defaultdict(set)  # root -> the listed words it stands for
+        self._listed = lru_cache(maxsize=20_000)(self._like)
         for name, value in self.names.items():
             words = split(name)
             node = self._tree
@@ -91,13 +130,20 @@ class Table(Generic[T]):
                 node = node.setdefault(word, {})
             node[GAP] = value
 
+    def _like(self, word: str) -> list[str]:
+        """The listed words that a word is a form of."""
+        known = {w for root in roots(word) for w in self._forms.get(root, ())}
+        return sorted(w for w in known if word not in _THINGS or not w.endswith(("ing", "ed")))
+
     def at(self, words: Sequence[str], i: int) -> tuple[int, T] | None:
         """The longest name that starts at a word, as its number of words and its meaning."""
         best = None
-        paths = [(self._tree, 0)]  # where in the tree, and how many words are spelled differently
+        paths = [(self._tree, 0)]  # where in the tree, and how far its words are from the ones there
         for n, word in enumerate(words[i:], 1):
-            known = {w for root in roots(word) for w in self._forms.get(root, ())}
-            reached = [(node[w], off + (w != word)) for node, off in paths for w in known if w in node]
+            forms, known = roots(word), self._listed(word)
+            # "Trains" is a form of train before it's another form of what "training" is.
+            reached = [(node[w], off + (w != word) + (w not in forms))
+                       for node, off in paths for w in known if w in node]
             ends = [(off, node[GAP]) for node, off in reached if GAP in node
                     and (n > 1 or not off or not (self.exact or word in STOP))]
             if ends:
@@ -166,7 +212,10 @@ class Style:
 @lru_cache(maxsize=1)
 def styles() -> Table[Style]:
     named = [(name, Style(tuple(labels.split(",")))) for name, labels in rows("styles.tsv")]
-    return Table([*named, *((name, Style(s.labels, s.name)) for name, s in schools().items())], exact=True)
+    for name, s in schools().items():  # one named like a genre is that genre, with its best-known artists
+        labels = (s.name,) if s.name in vocab.GENRES else s.labels
+        named.append((name, Style(labels, s.name)))
+    return Table(named, exact=True)
 
 
 @dataclass(frozen=True)
@@ -174,16 +223,38 @@ class Phrase:
     cues: tuple[str, ...]
     energy: tuple[float, float] | None = None
     topics: tuple[str, ...] = ()
+    moments: tuple[str, ...] = ()  # names in moments.tsv
+
+
+_MOODS = (*((c, c) for c in vocab.CUES), *vocab.CUE_ALIASES.items(), *MOOD_LEXICON.items())
+
+
+@lru_cache(maxsize=1)
+def moods() -> frozenset[str]:
+    """Words that say outright how the music should feel, such as "sad" and "upbeat"."""
+    return frozenset(name for name, tag in _MOODS if vocab.cue_label(tag) in vocab.DESCRIPTIVE)
 
 
 @lru_cache(maxsize=1)
 def phrases() -> Table[Phrase]:
-    plain = [*((c, c) for c in vocab.CUES), *vocab.CUE_ALIASES.items(), *MOOD_LEXICON.items()]
-    table = {name: Phrase((cue,)) for name, tag in reversed(plain) if (cue := vocab.cue_label(tag))}
-    for name, cues, energy, about in rows("phrases.tsv"):
+    """Moods and situations by the ways people say them."""
+    def phrase(cues: str, energy: str, about: str, moments: str) -> Phrase:
         span = tuple(map(float, energy.split("-"))) if energy else None
-        table[name] = Phrase(tuple(cues.split(",")), span, tuple(about.split(",")) if about else ())
+        return Phrase(tuple(cues.split(",")), span, *(tuple(x.split("|")) if x else ()
+                                                      for x in (about.replace(",", "|"), moments)))
+
+    table = {name: Phrase((cue,)) for name, tag in reversed(_MOODS) if (cue := vocab.cue_label(tag))}
+    for name, cues, energy, about, *moments in rows("phrases.tsv"):
+        table[name] = phrase(cues, energy, about, "".join(moments))
+    for name, said, cues, energy, about in rows("moments.tsv"):
+        table |= dict.fromkeys(said.split("|"), phrase(cues, energy, about, name))
     return Table(table.items())
+
+
+@lru_cache(maxsize=1)
+def moments() -> dict[str, tuple[str, ...]]:
+    """The moods of every situation in moments.tsv."""
+    return {name: tuple(cues.split(",")) for name, _, cues, *_ in rows("moments.tsv")}
 
 
 @dataclass(frozen=True)
