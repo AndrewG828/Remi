@@ -27,6 +27,7 @@ _PLAY = re.compile(rf"\s*(?:(?:please\s+)?(?:play|put on)\s+(?:(?:me|us|some)\s+
 _WHOSE = re.compile(r"(?P<own>['’]s?)?(?:\s+(?:in|from|during)\s+(?:her|his|their)\b)?"
                     rf"(?:\s+(?:the\s+)?{_ALBUM})?\s*[,:–—-]?\s*{_QUOTE}$", re.I)
 _BY = re.compile(rf"[\"”'’]?(?:[\s-]+(?:the\s+)?(?:{_ALBUM}|era))?(?:\s*[,(–—-]\s*|\s+)(?P<by>by\s+)?", re.I)
+_THEIRS = re.compile(r"\b(?:his|her|their)\s+$", re.I)
 _BY_OTHERS = re.compile(r"[\"”'’]?\s+by\s", re.I)
 _FEELS = re.compile(r"\bfe(?:els?|eling|lt)\s+like\b[^,.;]*$", re.I)
 _JUST_ALBUM = re.compile(rf"(?:the\s+)?{_ALBUM}", re.I)
@@ -50,10 +51,14 @@ def scan(prompt: str, named: Sequence[Mention], names: Names) -> list[Mention]:
     spots = [(m.start(), m.end(), word) for m in TOKEN.finditer(prompt) for word in tokens(m[0])[:1]]
     words, found, i = [word for *_, word in spots], [], 0
     last: _Title | None = None
+    wanted = {m.artist for m in named if m.artist is not None and not m.title}
     while i < len(spots):
         for n in range(min(_LONGEST_TITLE, len(spots) - i), 0, -1):
             same = songsets.albums().get(tuple(words[i:i + n]), ())
             same = [album for album in same if names.find(album.songs[0][1]) is not None]
+            if not same:
+                theirs = songsets.albums().get(("the", *words[i:i + n]), ())
+                same = [album for album in theirs if names.find(album.songs[0][1]) in wanted]
             if not same:
                 continue
             title = _Title(_MARKS_BEFORE.search(prompt[:spots[i][0]]).start(),
@@ -106,6 +111,8 @@ def _album(prompt: str, title: _Title, named: Sequence[Mention], names: Names,
         return None
     wanted = {m.artist for m in named if m.artist is not None and not m.title}
     k = next((k for k, singer in enumerate(singers) if singer in wanted), 0)
+    if wanted and singers[k] not in wanted and not called and (era or _THEIRS.search(before)):
+        return None
     alone = _PLAY.fullmatch(before) and not after.strip(" .!?\"”'’")
     told = said or vibe or alone or LIKE.search(before) and not _FEELS.search(before)
     if not told or not called and _plain(raw, singers[k], names):

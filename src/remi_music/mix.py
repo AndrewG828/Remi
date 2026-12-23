@@ -490,7 +490,7 @@ def _pick(songs: Pool, r: Request, n: int, new: int, discovery: float, taste: Ta
     """The best `n` songs, `new` of them new to the listener, that also make a varied mix."""
     a = songs.matcher.atlas
     own, like = _named(songs, r), _named(songs, r, like=True)
-    only = bool(own) and not like and not r.songs and not r.halves
+    only = bool(own) and not like and not r.songs and not r.halves and not r.facets.company
     score = np.where(songs.allowed, songs.total, -np.inf)
     if own:
         score = score + 100.0 * np.isin(songs.owner, list(own)) * only
@@ -502,7 +502,7 @@ def _pick(songs: Pool, r: Request, n: int, new: int, discovery: float, taste: Ta
     near = like | {int(a.owner[i]) for i in r.songs}
     acts = len({a.leader.get(j, j) for j in own})
     halves = int(songs.group.max()) + 1
-    part = 1.0 if only else 0.7
+    part = 1.0 if only else r.facets.company or 0.7
     if r.halves:
         part = min(2 / 3, r.facets.beside * acts / (acts + halves - 1))
     share = math.ceil(whole * part / acts) if own else 0

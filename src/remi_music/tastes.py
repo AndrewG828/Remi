@@ -37,6 +37,38 @@ _ENOUGH = re.compile(
     r"something\s+(?:else|different|peaceful|quiet|calm\w*|softer)|save\s+(?:me|us)|(?:want|need)\s+(?:some\s+)?(?:quiet|calm|soft|peace\w*|silence)|recover|escape|a\s+break|can['’]?t\s+stand|hate\s+it|drown\s+\w+\s+out)\b",
     re.I)
 
+_WHO = r"(?:artists?|bands?|singers?|groups?|rappers?|musicians?|acts?|people|others?|folks?|ones|anyone|somebody|producers?|djs?|songwriters?)"
+_LIKE_THEM = (rf"(?:(?:(?:a|the)\s+)?(?:few|some|couple\s+of|bunch\s+of|other)?\s*(?:similar|like-?minded|related|adjacent)\s+(?:[\w&'-]+\s+)?{_WHO}|"
+              rf"(?:(?:some|a\s+few|other|more)\s+)*(?:[\w&'-]+\s+)?{_WHO}\s+(?:(?:who|that)\s+(?:sound|sing|play|rap)s?\s+)?(?:like|similar\s+to|in\s+the\s+vein\s+of)\s+(?:him|her|them|that|those|this)\b|"
+              r"(?:(?:his|her|their|some|a\s+few)\s+)?(?:friends|peers|contemporaries|company|labelmates|collaborators))")
+_AND_COMPANY = re.compile(rf"\s*,?\s*(?P<how>and|&|plus|with|alongside)\s+{_LIKE_THEM}(?:\s+(?:mixed|thrown|sprinkled)\s+in)?", re.I)
+_AROUND = re.compile(
+    r"\b(?:(?:buil[td]|building|cent(?:er|re)d|based|rooted|anchored|themed|revolv(?:es?|ing))\s+(?:(?:[\w-]+\s+){0,3}?)(?:around|on|upon|off(?:\s+of)?|in)|"
+    r"(?:playlist|mix|set|something|songs|music|stuff)\s+around|in\s+the\s+(?:world|universe|orbit|realm)\s+of)\s+"
+    r"(?:(?:the|a|early|late|old|classic|sound|music|style|world|vibe|energy|of)\s+)*$", re.I)
+_SIDE_LIKE = re.compile(
+    r"\b(?:like|similar\s+to|(?:sounds?|feels?)\s+(?:like|close\s+to))\s+(?:(?:the|that|those|some|an?)\s+)?(?:[\w'&-]+\s+){0,4}?(?:(?:side|days|era|phase|songs|records|work|stuff|material|cuts|ballads|hits)\s+(?:of|from|by)|"
+    r"(?:old|early|late|classic|prime|peak|vintage|young|(?:old|new)[\s-]school|(?:19|20)?\d0'?s))\s+$", re.I)
+_JUST_LIKE = re.compile(r"\b(?:like|similar\s+to)\s+(?:the\s+)?$", re.I)
+_THAT_SOUND = re.compile(r"\b(?:that|this|the\s+same|same|a\s+similar|similar|some\s+of\s+that)\s+(?:(?:early|late|old|classic|prime|old-school|smooth|kind\s+of)\s+)*$", re.I)
+_SOUND = re.compile(r"(?:['’]s?)?(?:[\s-]+(?!(?:and|or|but|for|with|by|song|songs|playlist|in|on)\b)[\w'&-]+){0,3}?[\s-]+(?:sounds?|vibes?|feel(?:ing)?|energy|mood|aesthetic|atmosphere)\b", re.I)
+_THEIR_VIBE = re.compile(r"(?:['’]s?)?\s+(?:(?:[\w'-]+\s+){0,2}?(?:era|days|phase|type)\s+(?:feel|sound|vibes?|energy|mood)\b)", re.I)
+_VIBES = re.compile(r"(?:['’]s?)?\s+(?:vibes?|energy)\b(?!\s+only)", re.I)
+_LEFT_OUT = re.compile(r"(?:\b(?:no|not|without|except|avoid|skip|minus|less|nothing)|n['’]t)\b(?:\s+[\w'-]+){0,4}\s*$", re.I)
+_EVEN, _MOSTLY = 0.5, 0.7
+
+
+def _company(prompt: str, m: Mention) -> tuple[float, re.Match | None]:
+    if found := _AND_COMPANY.match(prompt, m.end):
+        return _MOSTLY if found["how"].lower() == "with" else _EVEN, found
+    found = _AROUND.search(prompt[:m.start]) or (None if m.like else _VIBES.match(prompt, m.end))
+    return (_EVEN, found) if found else (0.0, None)
+
+
+def _likened(prompt: str, m: Mention) -> bool:
+    before = prompt[:m.start]
+    return bool(_SIDE_LIKE.search(before) or m.part and _JUST_LIKE.search(before) or _THAT_SOUND.search(before) and _SOUND.match(prompt, m.end) or _THEIR_VIBE.match(prompt, m.end))
+
 
 def directions(prompt: str, mentions: Sequence[Mention]) -> tuple[str, list[Mention]]:
     """The artists a request asks for or compares to, and the text without those that others play."""
@@ -50,12 +82,18 @@ def directions(prompt: str, mentions: Sequence[Mention]) -> tuple[str, list[Ment
         if _PLAYED.search(before) and _ENOUGH.search(prompt[m.end:m.end + 160]):
             prompt = before + " " * (m.end - m.start) + prompt[m.end:]
             continue
+        share, words = _company(prompt, m)
+        if words and not _LEFT_OUT.search(before):
+            prompt = prompt[:words.start()] + " " * (words.end() - words.start()) + prompt[words.end():]
+            kept.append(replace(m, like=False, company=share))
+            asked.add(m.name)
+            continue
         taste = _TASTE.search(before) is not None
         theirs, mine = theirs or taste, mine or not m.like and _MINE.search(before) is not None
         if _ASKED.search(before) or _ONLY.match(prompt, m.end):
             asked.add(m.name)
         like = (others or taste or _ALREADY.search(before) or _NOT_ONLY.search(before)
-                or _COVER_BAND.match(prompt, m.end) or _AND_OTHERS.match(prompt, m.end))
+                or _COVER_BAND.match(prompt, m.end) or _AND_OTHERS.match(prompt, m.end) or _likened(prompt, m))
         kept.append(replace(m, like=True) if like else m)
         if not like and not m.like and not refuses(re.split(r"[,.;:!?\n]", before)[-1]):
             asked.add(m.name)

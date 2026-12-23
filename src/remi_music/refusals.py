@@ -23,7 +23,7 @@ _REFUSAL = re.compile(r"""
       be|sound|feel|remind\ me)\b
   | \b(?:can't|cant|cannot|can\ not|(?:impossible|hard|difficult|not\ (?:made|meant|easy|possible))\ to)
       \ (?:(?:really|actually|even|possibly)\ )*(?=danc\w+\ to\b)
-  | \b(?:isn't|isnt|aren't|arent|wasn't|weren't|ain't|not|no(?!\ wave\b)|never|without|unlike|avoid|skip|less|minus|zero|nothing|leave\ out|
+  | \b(?:isn't|isnt|aren't|arent|wasn't|weren't|ain't|not|no(?!\ wave\b)|never|without|unlike|avoid(?:s|ing)?|skip|less|minus|zero|nothing|leave\ out|
       stay\ away\ from|steer\ clear\ of|free\ of|(?:stop|quit)\ (?:playing|giving\ me)|ban|w/out|sans|neither|(?:hardly|barely)\ any|
       fewer|very\ (?:little|few)|refuse\ to\ listen\ to|
       ohne|senza|kein(?:e|en)?|niente|nada\ de|(?:sin|sem)(?=\ [\ue000-\uf8ff]))\b
@@ -53,7 +53,7 @@ _ALLOWED = re.compile(r"(?:^|(?<=[,.;:!?\n])|\bbut\b|\band\b)\s*(?!any(?:thing)?
 _BUT_NO = re.compile(r"[\s,;.]*(?:but|just|and)?\s*(?:no|not|nothing)\b", re.I)
 _NO_MATTER = re.compile(r"\b(?:it |they |that |songs? )?do(?:es)?(?:n't|nt| not) (?:have|need) to (?:be|have) [^,.;:!?\n]+|\bnot necessarily [^,.;:!?\n]+|"
                         r"\b(?:i )?do(?:n't|nt| not) mind (?:if )?[^,.;:!?\n]+|\b(?:it )?does(?:n't|nt| not) matter (?:if|whether) [^,.;:!?\n]+", re.I)
-_RATHER = re.compile(rf"\bmore\s+(?:like\s+|of\s+)?(?!than\b)((?:(?!than\b)[^\s,.;!?]+\s+){{1,5}})than\s+(?:like\s+)?({NAME}|[\w&'-]+(?:\s+[\w&'-]+)?)", re.I)
+_RATHER = re.compile(rf"\bmore\s+(?:like\s+|of\s+)?(?!than\b)((?:(?!than\b)[^\s.;!?]+\s+){{1,6}})than\s+(?:like\s+)?({NAME}|(?:the\s+)?[\w&'-]+(?:\s+[\w&'-]+)?)", re.I)
 _NEVER = r"(?:(?:ca|could|do|did|wo)(?:n'?t)|cannot|can not|do not|never|not)"
 _ISNT = r"(?:(?:that|which) )?(?:(?:do|does|wo|are|is)(?:n'?t)|(?:do|does|will|are|is) not)"
 _TROUBLE = r"stress|anxi|nervous|worr|overwhelm|tense|panic|scare\b"
@@ -193,7 +193,13 @@ def _without_allowed(text: str) -> tuple[str, list[str]]:
 
 def _rather(m: re.Match) -> str:
     """"More Nirvana than Nickelback" leaves out the second, if that names an artist or a sound."""
-    return f"{m[1]}, no {m[2]}, " if re.fullmatch(NAME, m[2]) or styles().at(split(m[2]), 0) else m[0]
+    return f"{m[1]}, no {m[2]}, " if re.fullmatch(NAME, m[2]) or styles().at(split(m[2]), 0) or _felt(split(m[2])) else m[0]
+
+
+def _felt(words: list[str]) -> bool:
+    words = words[1:] if words[0] in SKIP else words
+    hit = phrases().at(words, 0) if words else None
+    return bool(hit and hit[1].cues[0] in vocab.DESCRIPTIVE)
 
 
 def _banned(m: re.Match) -> str:

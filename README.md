@@ -347,8 +347,8 @@ deeper cuts (Hours In Silence, Doing It Wrong, Too Many Nights) in place of Fine
    - Under **User Management**, add the Spotify email of each friend (max 5 users on the Personal tier).
 3. **Optional LLM:** set `LLM_API_KEY`, `LLM_MODEL` (and `LLM_BASE_URL` for non-OpenAI providers) to let a
    language model pick and order the final songs from Remi's shortlist. It gets the request and public song
-   titles, nothing about you. Use a mid-sized or larger model: in [our tests](docs/playlist-success.md) a
-   small one was no better than Remi alone. `LLM_EDIT=off` keeps it to reading unusual requests.
+   titles, nothing about you. A small model may not improve on Remi alone.
+   `LLM_EDIT=off` keeps it to reading unusual requests.
 4. Run:
    ```bash
    remi login

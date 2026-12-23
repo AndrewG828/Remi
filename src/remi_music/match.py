@@ -28,7 +28,7 @@ from .models import Ask, Facets, Intent, Track, norm
 from .names import Mention, Names, bare, clean_title, guesses, mask, own_part, share_likes, tokens, whole
 from .tastes import directions
 from .wording import explained, schools, topics
-from .years import Span, ever
+from .years import Span, ever, flavor
 
 WEIGHTS = {
     "genre": 5.8, "mood": 3.7, "sound": 1.0, "artist": 3.9, "reference": 5.7, "theme": 1.1, "set": 6.0,
@@ -39,6 +39,7 @@ _KNOWN_FOR = 3.5
 _HEARSAY = 0.7
 _ESSENTIAL = 12.0
 _ALONGSIDE = 0.3
+_THEIRS = 5
 _SONG_SHARE = 0.65
 _NONE = len(vocab.GENRES)
 _VAGUE = frozenset({"love", "life", "time", "power", "change", "body", "fun", "night", "war", "light"})
@@ -54,6 +55,7 @@ _NEW_TO_ME = re.compile(
     r"\bi\s+(?:don'?t|do not|haven'?t|have not|never)\s+(?:already\s+|usually\s+|really\s+)?(?:know|heard|hear|listened)\b(?!\s+(?:what|how|why|if|whether|where|who)\b)|\bi'?ve never\b|\bunfamiliar\b|\bnew artists\b", re.I)
 _LONG = re.compile(r"\s{2,}|(([^\w\s])\2{2})\2+|((?:[,.;-]\s){3})(?:[,.;-]\s)+")
 _BABY = re.compile(r"\b(?:had|have|having|made)\s+a\s+(?:baby|kid|child|love\s?child)\b|\blove\s?child\s+of\b", re.I)
+_DECADE_STYLE = re.compile(r"\b(?:19|20)?\d0'?s[\s-]+(?:style[d]?|inspired|influenced|sounding|leaning|flavou?red|tinged|type|esque)\b", re.I)
 _OCCASIONS = {"holiday", "children's"}
 _HOME = {"k-pop": "ko", "j-pop": "ja"}
 _USUAL, _STEP, _WIDTH = 30, 2.5, 4.0
@@ -301,11 +303,16 @@ class Matcher:
             if years and (not f.era or own):
                 f.era = own = (min(years[0], own[0]), max(years[1], own[1])) if own else years
             i.seed_artists.append(m.name)
+            f.company = max(f.company, m.company)
             if m.like and not m.title:
                 f.like.append(m.name)
             if m.title:
                 song = Track(m.title, m.name) if m.song is None else self.atlas.track(m.song)
                 i.reference_tracks.append(song)
+        if f.era and f.like and _DECADE_STYLE.search(text) and not any(self._heard_in(name, f.era) for name in f.like):
+            f.era = None
+            for ask in f.asks:
+                ask.genres, ask.also, ask.style = ask.genres[:1], [g for g in flavor(text)[:1] if g != ask.genres[0]], ""
         i.seed_artists = list(dict.fromkeys(i.seed_artists))
         i.exclude_artists = [a for a in dict.fromkeys(i.exclude_artists) if a not in i.seed_artists or a in f.like
                              or a in {t.artist for t in i.reference_tracks}]
@@ -332,6 +339,11 @@ class Matcher:
         if part == "latest" and (years >= now - 3).sum() > 2:
             return now - 3, now
         return (int(min(years)), int(first + third)) if part == "early" else (int(last - third), now)
+
+    def _heard_in(self, name: str, era: Span) -> bool:
+        artist = self.artist(name)
+        years = [] if artist is None else self.atlas.years[self.atlas.artist_songs(artist)]
+        return any(era[0] <= year <= era[1] for year in years)
 
     def _covers_others(self, artist: int | None) -> bool:
         """Whether an artist mostly sings songs of others."""
@@ -522,7 +534,10 @@ class Matcher:
             if r.artists:
                 mine = np.isin(a.owner, r.artists)
                 bars = (x for x in (0.7, 0.55, 0.4) if (limits & mine & (best >= x)).sum() >= size)
-                real = np.where(mine, best >= next(bars, 0.25), real)
+                bar = next(bars, 0.25)
+                few = (limits & mine & (best >= bar)).sum() < min(_THEIRS, (limits & mine).sum())
+                real = np.ones(n, dtype=bool) if few else np.where(mine, best >= bar, real)
+                parts["genre"] = parts["genre"] * np.where(mine | (not few), 1.0, 0.5)
             allowed &= real
         allowed &= limits
 
@@ -982,7 +997,7 @@ class Matcher:
         if f.take:
             ok &= self._covering(f.covers) if f.covers else self._takes(f.take)
         for take in f.avoid_takes:
-            ok &= ~(self.atlas.acoustic if take == "acoustic" else self._takes(take))
+            ok &= ~(self._unplugged() if take == "acoustic" else self._takes(take))
         for words in filter(None, map(tokens, f.titled)):
             has = np.zeros(len(ok), dtype=bool)
             has[self._titled(words)] = True
@@ -1087,7 +1102,8 @@ class Matcher:
             ok &= self._on(name) < 0.45
         for name in f.avoid_cues:
             if name == "ballad":
-                ok &= ~((a.sound[:, 0] <= 4) & (a.sound[:, 2] <= 5))
+                energy, dance = a.sound[:, 0], a.sound[:, 2]
+                ok &= ~((energy <= 4.5) & (dance <= 5.5) | (energy <= 6) & (dance <= 4) | self._ballads())
             elif span := vocab.CUES[name].energy:
                 if span[0] >= 6:
                     ok &= a.sound[:, 0] < span[0]
@@ -1098,6 +1114,15 @@ class Matcher:
         if f.avoid_sets:
             ok &= self._members(f.avoid_sets) == 0
         return ok
+
+    def _unplugged(self) -> np.ndarray:
+        a = self.atlas
+        return a.acoustic | (a.sound[:, 0] <= 4) & ~a.has_genre("electronic") | (a.feel_fit(vocab.CUES["soft"].feel) >= 0.55) & (a.sound[:, 0] <= 6)
+
+    def _ballads(self) -> np.ndarray:
+        a = self.atlas
+        labels = [k for k, g in enumerate(vocab.GENRES) if "ballad" in g or g == "slow jams"]
+        return (np.isin(a.genres, labels) & (a.strength >= 0.5)).any(axis=1)
 
     def usual(self, r: Request) -> np.ndarray:
         """All but the holiday and children's songs nobody asked for."""

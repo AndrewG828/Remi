@@ -132,3 +132,37 @@ met 560/560 split checks both ways, with identical output. Artificially
 limiting each pool to its first 12 candidates changed exact split checks
 from 131/560 to 388/560. This stress test measures availability, not taste,
 quality, or production success. A cold chart cache may offer no improvement.
+
+## Request wording round, December 23, 2026
+
+This round taught the bundled-song matcher more ways to phrase a request. It
+compared the previous main (`31d8360`) with the change on two new sets of 200
+prompts, 25 per family. One set was used for tuning. The other was scored once,
+after the code was frozen. Claude Sonnet 4.6 graded every playlist twice with
+the rubric above. Both columns show the two grading passes. The Discovery
+replay was not run, so this is not a full certification run.
+
+| Version | Tuning set | Unseen set |
+|---|---:|---:|
+| Previous main | 142 and 147 of 200 | 136 and 134 of 200 |
+| This change | 162 and 161 of 200 | 142 and 139 of 200 |
+
+On the unseen set the average rose from 67.5% to 70.25%. A paired bootstrap
+puts the gain between 0.75 and 5.25 points. Only 17 of the 200 playlists
+changed: seven improved, one slipped and nine kept the same result. Exclusion
+violations stayed at seven per pass. The tuning gain was about 8.5 points, so
+most of it was specific to the tuning prompts.
+
+| Family, of 25 | Previous main | This change |
+|---|---:|---:|
+| Country | 16 | 17 |
+| EDM | 18 | 18 |
+| K-pop | 13.5 | 13.5 |
+| Latin | 17 | 18 |
+| Pop | 13.5 | 14.5 |
+| Rap | 19.5 | 20 |
+| R&B | 20.5 | 20.5 |
+| Rock | 17 | 19 |
+
+Artist requests are the weakest kind at 20 of 40, up from 17. The 95% target is
+not met. The unseen set is now retired.

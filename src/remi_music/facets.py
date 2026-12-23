@@ -17,6 +17,7 @@ from .lengths import COUNTS, measure
 from .models import Ask, Facets
 from .names import MARK, TITLE, Mention, mask
 from .refusals import NAME, divide, refuses, subject_end
+from .rewording import reword
 from .scenes import scenes
 from .spelling import full
 from .translate import filler, language, translate
@@ -227,7 +228,7 @@ def read(prompt: str, mentions: Sequence[Mention] = ()) -> tuple[Facets, set[int
         prompt = " ".join(_PICTURES.get(c, c) for c in prompt)
     text = normalize_request(mask(prompt, mentions))
     foreign = language(text)
-    text = asides.leave_out(full(translate(text, foreign)))
+    text = reword(asides.leave_out(full(translate(text, foreign))))
     past = {k for k, m in enumerate(mentions) if chr((TITLE if m.title else MARK) + k) not in text}
     text = re.sub(r"\bnight in (?=[A-Z])", "night, in ", text)
     text = _TRIP.sub(lambda m: f"{m[1] or ''}vacation", text)
@@ -269,12 +270,15 @@ def read(prompt: str, mentions: Sequence[Mention] = ()) -> tuple[Facets, set[int
     if f.vocals == "i":
         f.languages, f.asks = [], [ask for ask in f.asks if ask.genres[0] not in _SUNG_STYLES]
     _settle(f)
-    f.words = [w for w in f.words if not filler(w, foreign)]
+    f.words = [w for w in f.words if w not in _GLUE and not filler(w, foreign)]
     if not f and not mentions:
         f.languages = [code for letters, code in _ALPHABETS if re.search(f"[{letters}]", prompt)][:1]
     return f, skipped, spared
 
 
+_CLUB_REMIX = re.compile(r"\b(?:club|dance|edm|house|festival|dj|electronic)\s+(remix(?:es)?)\b", re.I)
+_GLUE = frozenset("""side sides especially particularly mainly mostly him his her hers their era vein lane streak looking teaching practicing few rest
+than ten off fit city once set build lean groups fan artists real big creative timeless lyrics sound stays based built rooted acts hanging using use""".split())
 _HAVING = re.compile(r"\b(?:with|featuring|has|have|having)\s+(?:(?:an?|the|some|big|huge|full)\s+)*$", re.I)
 _LOVED = re.compile(r"(?!that|which|who|it).*(?:love|like|enjoy)[ds]?$", re.I)
 
@@ -618,6 +622,7 @@ def _refuse(f: Facets, text: str, wanted: str) -> None:
             if voice != "i" or not f.clean and all(w in STOP or w in SKIP or w in _FILLER or not w.isalnum() for w in split(text)):
                 f.vocals = voice
             break
+    text = _CLUB_REMIX.sub(r"\1", text)
     for take, pattern in (*_TAKES.items(), ("live", re.compile(r"\blive\b", re.I)), ("acoustic", _ACOUSTIC), ("collab", _GUESTS)):
         if pattern.search(text):
             f.avoid_takes.append(take)
@@ -643,7 +648,13 @@ def _refuse(f: Facets, text: str, wanted: str) -> None:
     words = split(text)
     for at, n, style in _sounds(text):
         if not spans and not sounds and not (degree and style.labels[0] in sounds_asked):
-            _refuse_style(f, " ".join(words[at:at + n]), style)
+            name = " ".join(words[at:at + n])
+            _refuse_style(f, name, style)
+            for ask in () if any(name in vocab.ancestors(g) for g in vocab.GENRES) else f.asks:
+                both = split(f"{name} {ask.style or ask.genres[0]}")
+                hit = styles().at(both, 0)
+                if hit and hit[0] == len(both) and hit[1].school and hit[1].school not in {*vocab.GENRES, ask.style}:
+                    f.avoid_styles.append(hit[1].school)
         words[at:at + n] = [GAP] * n if not LANGUAGES.keys() & set(words[at:at + n]) or n > 1 else words[at:at + n]
     f.avoid_languages += [LANGUAGES[w] for w in words if w in LANGUAGES]
     rest = " ".join(words)
@@ -677,6 +688,10 @@ def _settle(f: Facets) -> None:
         setattr(f, name, list(dict.fromkeys(getattr(f, name))))
     if f.era and any(a <= f.era[0] and f.era[1] <= b for a, b in f.avoid_eras):
         f.era = None
+    if "ballad" in f.avoid_cues:
+        for ask in f.asks:
+            if all("ballad" in g for g in ask.genres):
+                ask.genres, ask.style = [{"latin ballad": "latin pop", "k-pop ballads": "k-pop"}.get(ask.genres[0], "pop")], ""
     for ask in list(f.asks):
         kept = [g for g in ask.genres if g not in f.avoid_genres]
         ask.also = [g for g in ask.also if g not in f.avoid_genres]

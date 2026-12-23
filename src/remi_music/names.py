@@ -39,11 +39,14 @@ _BESIDE = (r"(?:go(?:es)?|going|mix(?:es)?|blends?|pairs?|fits?|works?|sits?)\s+
 _BESIDES = re.compile(rf"\b{_BESIDE}\s+$", re.I)
 _CUE = re.compile(rf"\b(?:{_BESIDE}|" r"(?<!would )(?<!'d )(?<!’d )like|similar to|vein of|style of|spirit of|vibes? (?:of|as)|(?:feel|sound|energy|mood|vibe) (?:as|of|to)|close to|as good as|"
                   r"reminds? me of|love|loved|similar (?:songs?|tracks?|music) (?:to|as)|goes (?:well )?with|based on|inspired by|along the lines of|same (?:\w+ )?as|(?:into|obsessed with)|"
-                  r"if i like|built around|start(?:ing)? (?:from|with)|play|hear(?:ing)?)\s+$", re.I)
+                  r"if i like|built around|start(?:ing)? (?:from|with)|build(?:ing)?(?: \w+){0,2} around|around|fits? (?:in )?with|play|hear(?:ing)?)\s+$", re.I)
 _OWN_VERSION = re.compile(r"\(\w+['’]s Version\)")
 _LIKE = re.compile(rf"\b(?:{_BESIDE}|" r"(?<!would )(?<!'d )(?<!’d )like|than|similar to|close to|vein of|style of|spirit of|sounds? of|reminds? me of|inspired by|influenced by|fans? of|along the lines of|"
                    r"como(?:\s+l[ao]s?)?(?:\s+de)?|comme|wie|(?:vibes?|feel|energy|mood) (?:of|as)|(?:same|as) \w+ as|if (?:i|you) (?:like|love))\s+(?:(?:early|late|old|new|classic|the|some|more|90s|80s)\s+)*$", re.I)
 _BY = re.compile(r"\s+by\s+$", re.I)
+_OF_THEIRS = re.compile(r"\b(?:his|her|their)\s+[\"“'‘]?$", re.I)
+_ERA_OF = re.compile(r"[\"”'’]?[\s-]+(?:era|days|phase|albums?|records?|period|tour)\b", re.I)
+_RECORDING = frozenset(("remix", "song", "track", "version", "single", "cover"))
 _WITH_WHOM = re.compile(r"\s*(?:,\s*(?:and\b)?|&|\+|\b(?:and|with|x|feat\.?|ft\.?|featuring)(?=\s))\s*(?:the\s+)?", re.I)
 _THE_ONE = re.compile(r"\s*[,(–—-]\s*(?:(?:i mean|you know|as in|specifically)\s+)?(?:the|that)\s+$", re.I)
 _ONE_OF_THEIRS = re.compile(r"(?:['’]s)?(?:\s+(?:and|&|x|with)\s+(?:[\w.'’-]+\s+){0,2}?[\w.'’-]+)?\s+(?:one|version|song|track|hit)\b\)?", re.I)
@@ -185,6 +188,7 @@ class Mention:
     collection: set instead of an artist when a film, producer or instrument was meant
     kept: whether its words say something more, as "prom" is also a mood
     covered: whether others should play their songs, as in "Beatles covers"
+    company: the share of a mix that is theirs when others belong in it too, as in "X and friends"
     part: "early", "late" or "latest" for those years of theirs, as in "early Coldplay"
     """
 
@@ -200,6 +204,7 @@ class Mention:
     covered: bool = False
     part: str = ""
     credited: bool = False
+    company: float = 0.0
 
 
 def fold(text: str) -> tuple[str, list[int]]:
@@ -698,6 +703,10 @@ class Names:
             return Mention(lo, hi, name, artist, like=like)
         stop = f.first - 1
         flat = [w.replace("'", "") for _, _, w in words[:stop]]
+        if len(flat) > 1 and flat[-1] in _RECORDING and all(
+                self._sung_by(artist, tuple(flat[a:])) is None for a in range(max(0, stop - 14), stop)):
+            stop -= 1
+            by = re.compile(r"\s+\w+\s+by\s+$", re.I).search(prompt[:lo]) or by
         for a in range(max(0, stop - 14), stop):
             if (song := self._sung_by(artist, tuple(flat[a:stop]))) is not None:
                 start = where[words[a][0]]
@@ -751,7 +760,7 @@ class Names:
         after = next((o for o in others if o.start >= m.end), None)
         if m.song is None and after and not after.title and after.artist is not None and _WITH_WHOM.fullmatch(prompt[m.end:after.start]):
             song = self._sung_by(after.artist, tokens(m.title))
-            return m if song is None else replace(m, end=after.end, name=after.name, artist=after.artist, title=self.atlas.titles[song], song=song)
+            return replace(m, end=after.end) if song is None else replace(m, end=after.end, name=after.name, artist=after.artist, title=self.atlas.titles[song], song=song)
         if m.song is None:
             return m
         singers = {tokens(self.atlas.artists[self.atlas.owner[m.song]].name), *map(tokens, self.atlas.credits[m.song])}
@@ -1237,6 +1246,8 @@ def guesses(prompt: str, mentions: list[Mention], everyday: Container[str], expl
         hi -= len(years[0]) if (years := _YEARS.search(prompt[lo:hi])) else 0
         text = prompt[lo:hi]
         words = tokens(text)
+        if _OF_THEIRS.search(prompt[:lo]) and _ERA_OF.match(prompt, hi):
+            return False
         if _ORDINAL.fullmatch(text) or not evidence and (
                 _PEOPLE.fullmatch(text) or _LOCATED.search(prompt[:lo]) and not _STYLED.match(prompt, hi) or _PLACE_AFTER.match(prompt, hi)):
             return False
