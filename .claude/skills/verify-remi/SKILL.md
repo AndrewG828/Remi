@@ -1,9 +1,11 @@
 ---
-name: verify
-description: Prove a Remi change works by running the tests, running the real app on natural-language prompts it has not seen, and reporting the mix pass rate against the 95% goal. Use after changing request reading, matching, ranking, the web app or the UI.
+name: verify-remi
+description: "Prove a Remi change works by running the tests, running the real app on natural-language prompts it has not seen, and reporting the mix pass rate against the 95% goal. Use after changing request reading, matching, ranking, the web app or the UI."
 ---
 
 # Verify Remi
+
+Run every command from the root of a checkout of `AndrewG828/Remi` unless a step says otherwise.
 
 ## 1. Check
 
@@ -80,3 +82,10 @@ Report `success_rate`, `wilson_95`, `per_family`, `hard_failure_ids` and `goal_m
 ## Report
 
 Say what ran, what it showed, and what was not run (browser flow, LLM step, grading, Spotify features).
+
+## Keep both copies the same
+
+This skill has two identical copies. When you change one, make the same change in the other:
+
+- Claude Code: `.claude/skills/verify-remi/SKILL.md` in `AndrewG828/Remi`
+- Perplexity: `verify-remi` at https://www.perplexity.ai/computer/skills
