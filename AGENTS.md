@@ -27,3 +27,7 @@ Run focused tests during development, then `make check` from the root before
 shipping. Use `make backend` or `make frontend` for a single layer. For UI changes,
 verify the affected flow, including loading and failure states. For schema or
 package changes, inspect the built wheel for required resources.
+
+## Project docs
+
+`docs/PRODUCT.md` says what Remi does, `docs/DESIGN.md` how it is built.
