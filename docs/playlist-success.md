@@ -226,3 +226,29 @@ Eighteen playlists changed: six went from failing to passing and none went the
 other way. K-pop stayed weakest at 3 of 10. Other kinds of request were not
 measured again, so there is no new overall score. Across the 800 retired
 prompts only artist requests changed. These 80 prompts are now retired.
+
+## K-pop requests without a model
+
+Remi now plays a named starting song first, in every genre. It also recognizes
+possessives such as "SEVENTEEN's softer side", phrases such as "fourth gen boy
+groups", and group names typed in capitals. Pop requests that name only K-pop or
+J-pop artists stay in that scene.
+
+The change was made on retired prompts, frozen and compared once on 80 new
+K-pop requests. Remi ran without a model. Claude Sonnet 4.6 graded each playlist
+once with the rubric above.
+
+| Kind, of 16 | Previous main | This change |
+|---|---:|---:|
+| Activity | 15 | 15 |
+| Artist | 10 | 10 |
+| Exclusion | 7 | 7 |
+| Mood | 11 | 11 |
+| Song | 11 | 14 |
+| Total, of 80 | 54 (67.5%) | 57 (71.3%) |
+
+Only five playlists changed. Three went from failing to passing, all because the
+requested song now opens the playlist, and none went the other way. The gain is
+small and the reading fixes did not add a pass here. Exclusions are the weakest
+kind. Other genres were not measured again, so there is no new overall score.
+These 80 prompts are now retired.
