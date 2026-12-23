@@ -67,7 +67,7 @@ export interface CreateState {
   error: string | null;
   playlistId?: string;
   prompt: string;
-  length: number | null; // null = let the prompt decide
+  length: number | null;
   discovery: number | null;
   intent: Intent | null;
   tracks: Track[] | null;
@@ -140,7 +140,6 @@ type SetCreate = (fn: (s: CreateState) => CreateState) => void;
 export async function generateMix(draft: CreateState, setState: SetCreate, guest: boolean) {
   const { prompt, starters, length, discovery } = draft;
   if (!prompt.trim() || draft.job) return;
-  // Keep the generated mix's picks and direction independent of later composer edits.
   setState(() => ({ ...draft, mixStarters: starters,
     intent: null, tracks: null, playlistId: undefined, error: null, needsMatch: false,
     job: { progress: 0, message: "Queued" } }));
@@ -184,7 +183,6 @@ export function Create({
   const narrow = useNarrow();
   const [idea, setIdea] = useState(-1);
   const [draft, setDraft] = useState("");
-  // Grow the prompt box with its content so long prompts never scroll inside it.
   useLayoutEffect(() => {
     const el = input.current;
     if (!el) return;

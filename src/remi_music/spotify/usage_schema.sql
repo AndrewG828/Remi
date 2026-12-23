@@ -1,4 +1,3 @@
--- Safe to run on every open. Existing counters and retry deadlines must survive.
 CREATE TABLE IF NOT EXISTS requests (
     day TEXT NOT NULL,
     endpoint TEXT NOT NULL,

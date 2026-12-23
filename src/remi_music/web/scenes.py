@@ -8,8 +8,6 @@ import threading
 
 from ..models import Intent
 
-# Short examples are semantic anchors, not trigger phrases. Compare against the
-# runner-up as well as an absolute threshold to avoid guessing on vague requests.
 SCENES = {
     "focus": ("concentrating on homework in the library", "writing code without distractions"),
     "workout": ("lifting weights at the gym", "running on the treadmill"),

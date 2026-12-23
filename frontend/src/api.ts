@@ -102,7 +102,6 @@ export interface SaveResult {
   missing: string[];
 }
 
-// Bind writes to the session that mounted this document, never a later status refresh.
 let sessionTag: string | undefined;
 export function bindSession(tag: string) {
   sessionTag = tag;
@@ -117,7 +116,6 @@ async function handle<T>(r: Response): Promise<T> {
       if (typeof body.detail === "string") msg = body.detail;
       else if (Array.isArray(body.detail)) msg = body.detail.map((d: { msg: string }) => d.msg).join("; ");
     } catch {
-      /* keep the status text */
     }
     throw new Error(msg);
   }
@@ -139,7 +137,6 @@ export const api = {
     }).then((r) => handle<T>(r)),
 };
 
-/** Start a background job and poll it until it finishes. */
 export async function runJob<R>(
   path: string,
   body: unknown,
@@ -150,7 +147,6 @@ export async function runJob<R>(
   return pollJob(job_id, onUpdate, signal);
 }
 
-/** Resume an existing job without submitting another one. */
 export async function pollJob<R>(
   jobId: string,
   onUpdate: (job: Job<R>) => void,

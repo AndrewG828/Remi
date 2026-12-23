@@ -22,7 +22,6 @@ def test_web_mix_skips_artist_fanout_on_unreachable_mood_results(tmp_path):
         "Drake", "Future", "PARTYNEXTDOOR", "The Weeknd",
     }
 
-    # Non-seeded mood mixes still need the chart artists.
     mood = Intent(moods=["late night"], discovery=1, length=10)
     picks = rec.playlist(catalog, HashingEmbedder(), TasteProfile(), mood, pool_key="guest")
     assert any(c.track.artist.startswith("Unrelated") for c in picks)

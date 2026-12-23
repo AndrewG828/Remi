@@ -14,7 +14,7 @@ def test_metrics_perfect_and_miss():
     assert m["recall@2"] == 1.0 and abs(m["ndcg@2"] - 1.0) < 1e-9
     m = metrics(s, hidden={3}, exclude=[0], ks=(2,))
     assert m["recall@2"] == 0.0 and m["ndcg@2"] == 0.0
-    m = metrics(s, hidden={4}, exclude=[0, 1], ks=(1,))  # excluded songs don't take slots
+    m = metrics(s, hidden={4}, exclude=[0, 1], ks=(1,))
     assert m["recall@1"] == 1.0
 
 

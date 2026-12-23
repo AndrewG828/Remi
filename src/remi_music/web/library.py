@@ -32,7 +32,7 @@ def index_uri(index, title: str, artist: str, uri: str | None) -> None:
         return
     key = exact_key(title, artist)
     if all(key) and index.setdefault(key, uri) != uri:
-        index[key] = None  # ambiguous version; leave it to catalog search
+        index[key] = None
 
 
 def same_profile(profile: TasteProfile, owner: str, library: Library | None) -> bool:

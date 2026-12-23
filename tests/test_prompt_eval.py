@@ -32,8 +32,6 @@ def test_eval_prompts_cli_offline_and_reproducible(monkeypatch, tmp_path):
             assert row["target_met"] and row["returned"] == 12
             assert row["seeds_played"] == seeds
             assert row["seed_hits"] >= len(seeds)
-            # Enough in-genre tracks exist on both sides of the slider, even
-            # with artist caps. A popular off-genre neighbor should not displace one.
             assert row["genre_hits"] == row["neighborhood_hits"] == 12
             if "Drake" in seeds:
                 assert set(case["moods"]) == {"late night", "driving"}

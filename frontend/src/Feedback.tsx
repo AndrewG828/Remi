@@ -6,7 +6,6 @@ import "./feedback.css";
 
 type Choice = Pick<Track, "key" | "name" | "artist">;
 
-// Older saved playlists predate feedback_key. Keep version labels intact.
 function legacyText(value: string) {
   return value.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 }

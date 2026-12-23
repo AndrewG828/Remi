@@ -23,7 +23,6 @@ class Catalog:
 
     def search(self, query, limit):
         self.calls.append(query)
-        # Deliberately include unrelated results first.
         return [Track("Other", "Other"), *(t for t in self.songs if fold(t.name) in fold(query))], [
             {"name": name} for name in self.artists if fold(name) == fold(query)
         ]

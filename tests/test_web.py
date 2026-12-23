@@ -373,7 +373,6 @@ def test_library_is_account_bound_and_filters_discovery(env, tmp_path):
     assert len(rows) == 1 and rows[0]["ranks"] == {"saved": 1, "tracks-long_term": 1}
     normal = _run(env, "/api/playlist", {"prompt": "Drake vibes"})
     assert next(t for t in normal["tracks"] if t["name"] == "Passionfruit")["known"]
-    # Both Drake songs are known. Do not quietly substitute a familiar track.
     job = client.post("/api/playlist", json={"prompt": "Drake vibes", "discovery": 1}).json()
     assert "No matches" in env[1].wait(job["job_id"]).error
     services._me = {"id": "someone-else"}
@@ -522,8 +521,8 @@ def test_status_caches_spotify_profile_errors_briefly(env):
     for _ in range(3):
         s = client.get("/api/status").json()
         assert s["user"] is None and s["user_error"] == "token revoked"
-    assert len(calls) == 1  # later polls reuse the cached failure
-    services.forget_me()  # e.g. after a fresh login
+    assert len(calls) == 1
+    services.forget_me()
     client.get("/api/status")
     assert len(calls) == 2
 

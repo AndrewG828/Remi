@@ -19,7 +19,7 @@ from .models import Track, norm
 from .sync import SyncState, index_plays, index_saves, record_full
 
 HALF_LIFE_DAYS = 30.0
-MIN_MS_PLAYED = 30_000  # Spotify's own threshold for counting a stream
+MIN_MS_PLAYED = 30_000
 
 
 def recency_weight(played_at: datetime, now: datetime, half_life_days: float = HALF_LIFE_DAYS) -> float:
@@ -29,9 +29,9 @@ def recency_weight(played_at: datetime, now: datetime, half_life_days: float = H
 
 @dataclass
 class TasteProfile:
-    artist_weights: dict[str, float] = field(default_factory=dict)  # display name -> weight
-    track_weights: dict[str, float] = field(default_factory=dict)  # Track.key -> weight
-    tracks: dict[str, Track] = field(default_factory=dict)  # Track.key -> Track
+    artist_weights: dict[str, float] = field(default_factory=dict)
+    track_weights: dict[str, float] = field(default_factory=dict)
+    tracks: dict[str, Track] = field(default_factory=dict)
     spotify_derived: bool = False
     spotify_owner: str | None = None
     sync_state: SyncState | None = None
@@ -66,7 +66,6 @@ class TasteProfile:
     def knows(self, track: Track) -> bool:
         return track.key in self.track_weights
 
-    # ---- persistence -----------------------------------------------------
     def to_json(self) -> dict:
         return {
             "artist_weights": self.artist_weights,
@@ -78,7 +77,6 @@ class TasteProfile:
 
     @classmethod
     def from_json(cls, data: dict) -> TasteProfile:
-        # Legacy synced files also came from Spotify.
         p = cls(artist_weights=data["artist_weights"], track_weights=data["track_weights"],
                 spotify_derived=True, spotify_owner=data.get("spotify_owner"))
         if data.get("sync_state") is not None:
@@ -88,7 +86,6 @@ class TasteProfile:
         return p
 
     def save(self, path: Path) -> None:
-        # Readers see either complete profile while a background sync finishes.
         payload = json.dumps(self.to_json())
         with NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
             tmp.write(payload)
@@ -101,7 +98,6 @@ class TasteProfile:
         return cls.from_json(json.loads(path.read_text()))
 
 
-# Rank-decayed weights for Spotify's top lists: #1 counts most, #50 still counts.
 TOP_RANGE_WEIGHT = {"short_term": 1.0, "medium_term": 0.8, "long_term": 0.5}
 
 

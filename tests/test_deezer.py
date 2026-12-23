@@ -132,7 +132,7 @@ def test_artist_tags_from_album_genres():
 
 def test_mood_playlists_rank_by_agreement():
     tracks = dz().tag_top_tracks("late night")
-    assert tracks[0].name == "Fireworks"  # in 2 playlists beats 1
+    assert tracks[0].name == "Fireworks"
 
 
 def test_theme_requires_whole_phrase_and_nonempty_playlist():

@@ -76,7 +76,7 @@ class Ranking:
                 try:
                     engine = os.getenv("REMI_ENGINE") or os.getenv("THEMUSIC_ENGINE", "auto")
                     self._model = load_item_model(self.home, engine)
-                except Exception:  # a broken or partial model shouldn't take the app down
+                except Exception:
                     self._model = None
                 self._loaded = True
             return self._model
@@ -115,8 +115,6 @@ class Ranking:
         rec.cfg.strict_mix = True
         pool = None
         if pool_key:
-            # The profile is deserialized afresh per job. Fingerprint values, not object
-            # identity or just counts; don't retain a copy of the user's full track list.
             key = (pool_key, taste.spotify_derived, hash(tuple(taste.artist_weights.items())),
                    hash(tuple(taste.track_weights.items())), intent.raw_prompt, tuple(intent.seed_artists),
                    tuple(intent.moods), tuple(intent.genres), intent.energy, tuple(intent.exclude_artists),
@@ -132,7 +130,6 @@ class Ranking:
                     expiry, pool = pools[key]
                     pools.move_to_end(key)
 
-        # Catalog/model work is deliberately outside the lock (web jobs already run serially).
         if pool is None:
             pool = rec.prepare(intent)
             expiry = monotonic() + _POOL_TTL
@@ -146,16 +143,12 @@ class Ranking:
         if pool.expandable:
             target = math.floor(intent.length * intent.discovery + 0.5)
             fresh = sum(not (taste.knows(c.track) or (in_library and in_library(c.track))) for c in chosen)
-            # A deeper catalog can't find more familiar songs for an artist if all
-            # qualifying history was already included and there's no separate library.
             short = (fresh < target or (in_library and len(chosen) - fresh < intent.length - target)
                      or (intent.discovery > 0 and len(chosen) < intent.length))
             if short or any(c.track.key in exclude_keys for c in chosen):
                 pool = rec.refill(pool, intent)
                 chosen = select(pool)
 
-        # Keep the ordinary refill and all successful mixes unchanged. A reserve
-        # can only help the familiar side if there is library membership data.
         lookup = getattr(catalog, "cached_artist_tracks", None)
         if (lookup and chosen and not pinned and rec.item_model is None
                 and eval_ranker.ranker_mode() == "balanced"):
@@ -189,7 +182,6 @@ class Ranking:
         )
 
 
-# Human-readable names for the ranking features, in display order.
 FEATURE_LABELS = {
     "vibe": "Vibe match",
     "seed": "Close to your seeds",

@@ -26,8 +26,6 @@ def current(pool: CandidatePool, intent: Intent, rec: Recommender, pinned: tuple
         return pool
     if not intent.seed_artists and not intent.reference_tracks and intent.genres and intent.moods:
         pool = _genre_mood(pool, intent, pinned, less_keys)
-    # The blind study used unpinned mixes. Preserve starter-track neighbors
-    # and the existing ordering for listener-pinned mixes.
     if mode != "balanced" or pinned:
         return pool
     return _balanced(pool, intent, pinned, less_keys)
@@ -88,8 +86,6 @@ def _song_first(pool: CandidatePool, intent: Intent, weights: Weights,
 def _diversify(pool: CandidatePool, ranked: list[Candidate], intent: Intent,
                pinned: tuple[Track, ...], less_keys: frozenset[str], *,
                penalty: float = 0.3) -> CandidatePool:
-    # A soft repeat penalty lets a close second song still beat a weak neighbor.
-    # Keep pool order for stable ties and leave the selector's hard caps intact.
     reserved = {t.key for t in (*intent.reference_tracks, *pinned)}
     pinned_uris = {t.spotify_uri for t in pinned if t.spotify_uri}
     best: dict[str, Candidate] = {}
@@ -121,8 +117,6 @@ def compare(
 
     baseline = select(current(pool, intent, rec, pinned, less_keys))
     alternate = select(_song_first(pool, intent, rec.cfg.weights, pinned, less_keys))
-    # Eligibility is identical. Never truncate a sequenced list (its tail may
-    # carry the requested discovery quota) if membership changes mid-comparison.
     if len(baseline) != len(alternate):
         return [], []
     return baseline, alternate

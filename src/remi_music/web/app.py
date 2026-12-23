@@ -143,7 +143,6 @@ def create_app(services: Services, jobs: JobManager | None = None,
     login_state: dict[str, Any] = {"status": "idle", "error": None, "url": None}
     app.state.services, app.state.jobs = services, jobs
 
-    # ---- helpers ---------------------------------------------------------
     library_cache: dict[str, Library] = {}
 
     def library(account: str | None = None) -> Library | None:
@@ -186,7 +185,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
         account = None
         if services.logged_in():
             account = services.cached_account()
-            if not account:  # Never probe Spotify or fall back to a different owner's data.
+            if not account:
                 return search.empty()
         index = search_index(account, services.history_mtime(), playlists.path.stat().st_mtime_ns)
         results = search.lookup(index, query)
@@ -247,7 +246,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
         finder = getattr(services.catalog, "find_track", None)
         try:
             hit = finder(t.name, t.artist) if finder else None
-        except Exception:  # display extras are best-effort
+        except Exception:
             hit = None
         if hit:
             t.image_url = t.image_url or hit.image_url
@@ -255,7 +254,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
         if not t.image_url and services.logged_in() and not usage.summary()["retry_at"]:
             try:
                 t.image_url = services.spotify().cover_art(t.name, t.artist)
-            except Exception:  # An unavailable cover should never fail a playlist.
+            except Exception:
                 pass
         return t
 
@@ -304,8 +303,6 @@ def create_app(services: Services, jobs: JobManager | None = None,
             "tags": 80,
         }
 
-    # ---- status & taste ----------------------------------------------------
-    # Focus polls share one disk read, not the full profile or any session state.
     status_lock = threading.Lock()
     status_memo: dict[tuple, dict] = {}
 
@@ -319,7 +316,6 @@ def create_app(services: Services, jobs: JobManager | None = None,
             taste = services.taste()
             stats = {"tracks": len(taste.tracks), "artists": len(taste.artist_weights),
                      "synced_at": version}
-            # Don't pin a missing-history fallback or share an unidentified login.
             if version is not None and (account or not logged_in) and (taste.tracks or taste.artist_weights):
                 status_memo[key] = stats
             return stats
@@ -350,10 +346,6 @@ def create_app(services: Services, jobs: JobManager | None = None,
             "profile": profile_stats(logged_in, user["id"] if user else None),
         }
 
-    # The taste view is a pure function of the profile, but cold it costs ~50 Deezer
-    # lookups (~7s). It stays a plain GET rather than a job so it never queues behind a
-    # playlist on the single job worker; instead it's memoized per profile version and
-    # warmed at startup.
     taste_memo: dict[tuple, dict] = {}
     taste_lock = threading.Lock()
 
@@ -364,7 +356,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
     def taste_view(artists: int = 24, tracks: int = 20, genres: int = 12) -> dict:
         taste = services.taste()
         key = (artists, tracks, genres, *taste_fingerprint(taste))
-        with taste_lock:  # one computation at a time; concurrent callers reuse it
+        with taste_lock:
             if key not in taste_memo:
                 taste_memo.clear()
                 taste_memo[key] = compute_taste_view(taste, artists, tracks, genres)
@@ -393,7 +385,6 @@ def create_app(services: Services, jobs: JobManager | None = None,
             top_tracks.append({**track_json(enrich(t)), "weight": round(taste.track_weights[k], 3)})
             if len(top_tracks) >= tracks:
                 break
-        # Genre mix: album genres of your top artists, weighted by how much you play them.
         mix: dict[str, float] = {}
         for name in taste.top_artists(genres):
             try:
@@ -409,7 +400,6 @@ def create_app(services: Services, jobs: JobManager | None = None,
                 "stats": {"tracks": len(taste.tracks), "artists": len(taste.artist_weights),
                           "synced_at": services.history_mtime()}}
 
-    # ---- intent ------------------------------------------------------------
     parsed: dict[tuple, tuple] = {}
     parse_lock = threading.Lock()
 
@@ -447,7 +437,6 @@ def create_app(services: Services, jobs: JobManager | None = None,
         names = body.starter_artists
         if not names:
             return parse_text(body.prompt, taste)
-        # Only interpret the listener's direction, never the generated chip labels.
         i, tracks = (parse_text(body.prompt, taste) if body.has_direction else
                      (Intent(raw_prompt=body.prompt, discovery=1.0), []))
         excluded = {norm(a) for a in i.exclude_artists}
@@ -475,7 +464,6 @@ def create_app(services: Services, jobs: JobManager | None = None,
             i.discovery = body.discovery
         return intent_json(i)
 
-    # ---- jobs --------------------------------------------------------------
     def remaining_slots(intent, pinned, taste, lib):
         """Pins take precedence. Apply the discovery target to the whole mix."""
         if not pinned:
@@ -509,8 +497,6 @@ def create_app(services: Services, jobs: JobManager | None = None,
                 taste.artist_weights and prompt_match.personal_request(i)
             ):
                 raise ValueError("Try naming a song, artist or mood to compare.")
-            # Compare recommendations only. Search picks inform both sides but
-            # never count as songs the algorithm found or inflate keep rates.
             i.length = min(10, body.length or i.length)
             if body.discovery is not None:
                 i.discovery = body.discovery
@@ -521,7 +507,6 @@ def create_app(services: Services, jobs: JobManager | None = None,
             sides = eval_ranker.compare(rec, i, tuple(seeds), lib.contains if lib else None,
                                         pinned=body.picks(), less_keys=feedback.keys(owner))
             job.update(0.95, "Preparing your blind comparison")
-            # No scores, sources, feature weights or algorithm labels before the vote.
             rows = [[track_json(c.track) for c in side] for side in sides]
             settings = dict(body.model_dump(), length=i.length, discovery=i.discovery)
             return evaluations.create(owner, settings, ranking.engine_name(), *rows)
@@ -589,8 +574,6 @@ def create_app(services: Services, jobs: JobManager | None = None,
                                       recent_keys=tuple(body.recent_keys),
                                       less_keys=feedback.keys(owner))
             rows = candidates_json(cands, 0.9, False, taste, job)
-            # Visiting For You can generate the same mix repeatedly. Only explicit
-            # saves should persist it or consume a slot in playlist history.
             return {"tracks": rows}
 
         return {"job_id": jobs.submit("recommend", run).id}
@@ -628,7 +611,6 @@ def create_app(services: Services, jobs: JobManager | None = None,
             rows = candidates_json(cands, i.discovery, bool(body.prompt), taste, job)
             if not any(r["key"] not in old for r in rows):
                 raise ValueError("No more matches. Try a different discovery setting.")
-            # Never displace a pin or silently drop a slot when the catalog runs short.
             if len(rows) < len(old):
                 raise ValueError("Not enough matches to fill this mix. Try pinning more songs.")
             replacements = iter(rows)
@@ -682,7 +664,6 @@ def create_app(services: Services, jobs: JobManager | None = None,
             raise HTTPException(404, "Unknown job")
         return job.to_json()
 
-    # ---- previews ----------------------------------------------------------
     @app.get("/api/preview/{deezer_id}")
     def preview(deezer_id: int):
         fetch = getattr(services.catalog, "preview_url", None)
@@ -693,7 +674,6 @@ def create_app(services: Services, jobs: JobManager | None = None,
             raise HTTPException(404, "No preview for this track")
         return RedirectResponse(url, status_code=307)
 
-    # ---- Spotify login -----------------------------------------------------
     def login() -> dict:
         auth = services.auth
         if auth is None:
@@ -732,7 +712,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
         def warm_taste() -> None:
             try:
                 taste_view()
-            except Exception:  # best-effort; the request path will retry
+            except Exception:
                 pass
 
         threading.Thread(target=warm_taste, daemon=True, name="warm-taste").start()

@@ -4,7 +4,6 @@ import type { Job } from "./api";
 
 export type JobProgress = Pick<Job, "progress" | "message">;
 
-/** Album art with a designed fallback when there's no image or it fails to load. */
 export function Cover({
   src,
   alt,

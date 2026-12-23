@@ -30,8 +30,6 @@ class SharedEncoder:
         self._lock = threading.Lock()
 
     def encode(self, texts: list[str]):
-        # A transformer can change its device/eval state during inference. Do not
-        # overlap calls, but keep ranking, catalog I/O and sync outside this lock.
         with self._lock:
             if self._model is None:
                 self._model = make_embedder(self.name)
@@ -43,8 +41,8 @@ class Services:
     catalog: Any
     load_taste: Callable[[], TasteProfile]
     save_taste: Callable[[TasteProfile], None]
-    spotify: Callable[[], SpotifyClient]  # raises RuntimeError when not logged in
-    parser: Any  # .parse(prompt) -> Intent
+    spotify: Callable[[], SpotifyClient]
+    parser: Any
     embedder_factory: Callable[[], Embedder]
     logged_in: Callable[[], bool] = lambda: False
     auth: SpotifyAuth | None = None
@@ -67,8 +65,6 @@ class Services:
     def me(self) -> dict | None:
         """The Spotify profile, cached. Failures are cached briefly too, so a broken
         token or a Spotify outage doesn't turn every /api/status poll into a request."""
-        # Concurrent page loads should share a single account check. A 429 has
-        # its own durable deadline and must not be retried on the 60s timer.
         with self._me_lock:
             if self._me is not None or not self.logged_in():
                 return self._me
@@ -146,7 +142,6 @@ class ProgressCatalog:
     many catalog calls of each kind have happened against the expected totals.
     """
 
-    # (stage, share of the progress bar)
     STAGES = {"similar": 0.25, "top": 0.35, "mood": 0.2, "tags": 0.2}
 
     def __init__(self, inner: Any, job: Job, expected: dict[str, int], start: float = 0.05,

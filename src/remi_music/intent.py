@@ -74,8 +74,6 @@ def intent_from_dict(d: dict, prompt: str) -> Intent:
     )
 
 
-# ---- heuristic fallback ----------------------------------------------------
-
 MOOD_LEXICON = {
     "late night": "late night", "late-night": "late night", "night": "night", "midnight": "late night",
     "2am": "late night", "3am": "late night", "chill": "chill", "chilled": "chill", "relax": "chill",
@@ -140,7 +138,6 @@ GENRE_LEXICON = {
     "nu metal": "nu metal", "heavy metal": "heavy metal", "thrash metal": "thrash metal",
     "dream pop": "dream pop", "indie pop": "indie pop", "synthpop": "synthpop",
 }
-# Keep the precise tag for subgenre catalogs and a parent for broader catalog labels.
 _FAMILIES = {
     "house": ("deep house", "tech house", "progressive house", "afro house", "tropical house",
               "bass house", "future house", "melodic house", "electro house", "slap house", "acid house"),
@@ -201,7 +198,6 @@ def _strip_titles(text: str) -> str:
     """Keep request context and primary credits, not tags embedded in song titles."""
     text = re.sub(r"\((?:feat(?:uring)?|ft)\b[^)]*\)", "", text, flags=re.I)
     text = re.sub(r"""(?:"[^"]*"|(?<!\w)'[^']*')(?=\s+by\b)""", " like ", text, flags=re.I)
-    # "Without anything by ..." is an exclusion, not a title and a positive credit.
     text = re.sub(r"\b(anything|something|nothing|stuff|music|songs?|tracks?|inspired)\s+by\b", r"\1 ", text, flags=re.I)
     clauses = []
     for clause in re.split(r"[,;\n]", text):
@@ -209,7 +205,6 @@ def _strip_titles(text: str) -> str:
         if len(parts) == 1:
             clauses.append(clause)
             continue
-        # Preserve modifiers before "like TITLE by ..." or "songs by ...".
         prefix = re.search(r"^.*?\b(?:like|similar to|inspired|based on)\b", parts[0], re.I)
         if not prefix:
             prefix = re.search(r"^.*\b(?:songs?|tracks?|playlist|mix)\b", parts[0], re.I)
@@ -219,7 +214,6 @@ def _strip_titles(text: str) -> str:
         else:
             clauses.append(context)
         for credit in parts[1:-1]:
-            # In "A and B and TITLE by C", A and B may be one artist.
             chunks = re.split(r"\s+(and|&|\+|plus)\s+", credit, flags=re.I)
             clauses.append(" ".join(chunks[:-2]) if len(chunks) > 1 else credit)
         clauses.append(parts[-1])
@@ -228,8 +222,6 @@ def _strip_titles(text: str) -> str:
 
 _TAGS = sorted(MOOD_LEXICON.keys() | GENRE_LEXICON.keys(), key=len, reverse=True)
 TAG_PATTERN = re.compile(rf"\b(?:{'|'.join(map(re.escape, _TAGS))})\b", re.I)
-# Separate the setting from catalog queries, without swallowing an explicit
-# name or title. Bare "with" can introduce an artist; require a social noun.
 QUOTED = re.compile(r'''"[^"]+"|(?<!\w)'(?:[^']|'(?=\w))+'(?!\w)''')
 _DETERMINER = r"(?:a|an|the|my|our|your|this|that)"
 _ACTIVITY_START = (
@@ -242,8 +234,6 @@ _ACTIVITY_START = (
 ACTIVITY = re.compile(
     r"(?<!like )(?<!by )(?<!include )(?<!without )(?<!skip )(?<!no )(?<!avoid )(?<!with )"
     rf"\b(?:{_ACTIVITY_START})"
-    # Consume tags atomically so "drum and bass" and "R&B" stay intact.
-    # A trailing "by" makes this a credited title, not a setting.
     rf"(?:(?!\bby\b)(?>{TAG_PATTERN.pattern}|.))*?"
     r"""(?=[,;\n+&"]|(?<!\w)'|\b(?:and|or|plus|but|with|including|alongside|like|"""
     r"similar to|inspired by|based on|featuring|include|add|play|from|for)\b|"
@@ -275,7 +265,6 @@ def _protect_names(text: str, lookup: Callable[[str], str | None]) -> tuple[str,
         value = raw.strip('"').lower()
         if not ("," in raw or '"' in raw or FILLER.search(value) or TAG_PATTERN.search(value) or NEGATION.search(value)):
             return raw
-        # A capitalized request or genre alone is not evidence of an artist.
         if not raw.startswith('"'):
             remainder = FILLER.sub("", TAG_PATTERN.sub("", value)).strip()
             explicit = re.search(r"\b(?:like|by|include|without|avoid|skip)\s+$", text[:match.start()], re.I)
@@ -371,8 +360,6 @@ class HeuristicIntentParser:
         elif flat & ENERGY_WORDS["low"]:
             energy = "low"
 
-        # Verify compound names intact before interpreting conjunctions as lists.
-        # The resolver can involve a network request, including for misses.
         def names(value: str) -> list[str]:
             result = []
             value = re.sub(r"(\x00\d+\x00)", r",\1,", value)
@@ -383,7 +370,6 @@ class HeuristicIntentParser:
                 if name:
                     result.append(name)
                     continue
-                # A list can itself contain duos or bands with conjunctions.
                 parts = JOIN.split(chunk)
                 i = 0
                 while i < len(parts):

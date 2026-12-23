@@ -75,7 +75,7 @@ def test_quota_survives_restart_and_blocks_before_token(tmp_path, monkeypatch, b
         client.me()
     assert error.value.retry_at == now + 86321
     usage = SpotifyUsage(path)
-    usage.block_until(now + 60, "unknown")  # a shorter seed can't replace a server deadline
+    usage.block_until(now + 60, "unknown")
     assert usage.summary() == {
         "day": "2023-11-14", "total": 1, "endpoints": [{"endpoint": "GET /me", "count": 1}],
         "retry_at": now + 86321, "reason": "quota",
@@ -84,7 +84,7 @@ def test_quota_survives_restart_and_blocks_before_token(tmp_path, monkeypatch, b
     blocked = _client(usage, lambda _: pytest.fail("network"), lambda: pytest.fail("token"))
     with pytest.raises(SpotifyRateLimit, match="quota"):
         blocked.create_playlist("private")
-    assert usage.summary()["total"] == 0  # counters reset at UTC midnight, not the cooldown
+    assert usage.summary()["total"] == 0
     now += 1
     assert usage.summary()["retry_at"] is usage.summary()["reason"] is None
     assert _client(usage, lambda _: httpx.Response(200, json={})).me() == {}

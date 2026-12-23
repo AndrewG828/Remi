@@ -13,7 +13,6 @@ from typing import Any
 class Cache:
     def __init__(self, path: Path | str = ":memory:", ttl_seconds: int = 7 * 24 * 3600):
         self.ttl = ttl_seconds
-        # Catalog workers share one connection; fence SQLite, not network or JSON work.
         self._lock = threading.Lock()
         self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
         self._db.execute(

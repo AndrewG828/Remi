@@ -144,7 +144,6 @@ function PlayButton({
   );
 }
 
-/** Playlist name: wraps instead of clipping, grows with its content, Enter commits. */
 function TitleInput({
   value,
   onChange,

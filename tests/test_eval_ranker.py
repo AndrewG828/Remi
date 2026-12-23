@@ -69,7 +69,6 @@ def test_fitted_genre_evidence_repeat_cost_and_shared_pool(monkeypatch):
     assert first[0].score == pytest.approx(1.8)
     assert other[0].track.name == "Only mood"
     assert pool == initial
-    # Pinned and downranked tracks shouldn't consume the free first slot.
     for args in (dict(pinned=(first[0].track,), less_keys=frozenset()),
                  dict(pinned=(), less_keys=frozenset({first[0].track.feedback_key}))):
         picks, _ = compare(rec, intent, (), None, **args)
@@ -78,7 +77,7 @@ def test_fitted_genre_evidence_repeat_cost_and_shared_pool(monkeypatch):
 
 
 def test_balanced_respects_holiday_context_and_reserved_tracks(monkeypatch):
-    monkeypatch.delenv("REMI_RANKER", raising=False)  # Exercise the application default.
+    monkeypatch.delenv("REMI_RANKER", raising=False)
     rec, pool = _fixture(monkeypatch, _pick("Christmas Lights", "A", 1.4),
                          _pick("Ordinary", "A", 1.1), _pick("Other", "B", 1))
     original = deepcopy(pool)

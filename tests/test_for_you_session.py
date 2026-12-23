@@ -45,6 +45,6 @@ def test_for_you_small_pool_reuses_oldest_before_current_and_less(tmp_path):
         )}
 
     assert mix(0) == set()
-    assert mix(2) == set(keys[5:7])  # Song 7 is already in the listening history.
+    assert mix(2) == set(keys[5:7])
     assert mix(7) == set(keys[1:])
     assert mix(20) == set(keys)

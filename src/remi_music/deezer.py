@@ -25,7 +25,6 @@ from .models import Track, norm
 API = "https://api.deezer.com"
 _ALT_RECORDING = re.compile(r"\b(live|remix|cover|tribute|edit|mix|version|medley|demo)\b", re.I)
 
-# Playlist titles use compact spellings as well as punctuation-separated words.
 _GENRE_FORMS = {
     "hip hop": "hiphop", "lo fi": "lofi", "k pop": "kpop", "r b": "rnb", "r and b": "rnb",
     "dance hall": "dancehall", "drum and bass": "dnb", "drum bass": "dnb", "edm": "electronic",
@@ -39,7 +38,6 @@ def _full_name(value: str) -> str:
 
 
 def _latin_fold(value: str) -> str:
-    # Allow unaccented Latin input, but never discard letters in other scripts.
     folded = re.sub(r"[\u0300-\u036f]", "", unicodedata.normalize("NFD", value))
     return folded if folded and folded.isascii() else value
 
@@ -52,8 +50,6 @@ class Deezer:
         self._min_interval = min_interval
         self._last = 0.0
         self._pace = threading.Lock()
-        # Recheck the cache under a bounded set of locks: a repeated keystroke
-        # can reach us while the browser's cancelled request is still in flight.
         self._search_locks = [threading.Lock() for _ in range(32)]
         self._genres: dict[int, str] | None = None
 
@@ -64,7 +60,7 @@ class Deezer:
         else:
             key = "dz:" + path + "?" + "&".join(f"{k}={norm(str(v))}" for k, v in sorted(params.items()))
         cached = self.cache.get(key)
-        if cached is not None and not cached.get("error"):  # Ignore legacy cached quota failures.
+        if cached is not None and not cached.get("error"):
             return cached
         for attempt in range(4):
             with self._pace:
@@ -80,7 +76,7 @@ class Deezer:
                 if err.get("code") == 4 and not interactive and attempt < 3:
                     time.sleep(1.0 * (attempt + 1))
                     continue
-                if err.get("code") == 800:  # no data
+                if err.get("code") == 800:
                     data = {}
                     break
                 raise RuntimeError(f"Deezer {path} failed: {err.get('message')}")
@@ -88,7 +84,6 @@ class Deezer:
         self.cache.set(key, data)
         return data
 
-    # ---- artists ---------------------------------------------------------
     def _artist(self, name: str) -> dict | None:
         want = _full_name(name)
         if not want:
@@ -117,7 +112,6 @@ class Deezer:
             return []
         rel = self._get(f"/artist/{a['id']}/related", limit=limit).get("data", [])
         n = max(len(rel), 1)
-        # Deezer returns related artists ranked but unscored; turn rank into a 1.0 -> 0.4 score.
         return [(r["name"], round(1.0 - 0.6 * i / n, 3)) for i, r in enumerate(rel[:limit])]
 
     def artist_top_tracks(self, artist: str, limit: int = 10) -> list[Track]:
@@ -159,7 +153,6 @@ class Deezer:
             self._genres = {r["id"]: r["name"].lower() for r in rows if r["id"] != 0}
         return self._genres
 
-    # ---- moods via playlists --------------------------------------------
     @staticmethod
     def _phrase(value: str) -> str:
         words = "".join(c if c.isalnum() or unicodedata.category(c).startswith("M") else " "
@@ -186,7 +179,7 @@ class Deezer:
         try:
             rows = self._get("/search/playlist", q=f"{track.name} {track.artist}", limit=10)
         except (httpx.HTTPError, RuntimeError, ValueError):
-            return []  # Optional signal; artist and model retrieval can still work.
+            return []
         playlists = dict.fromkeys(
             p["id"] for p in rows.get("data", []) if p.get("id")
             and f" {want} " in f" {self._phrase(p.get('title') or '')} "
@@ -206,7 +199,6 @@ class Deezer:
             )), None)
             if anchor is None:
                 continue
-            # One vote per playlist. Break ties by proximity to the reference.
             seen = {track.key}
             for i in sorted(range(len(songs)), key=lambda j: abs(j - anchor)):
                 if i == anchor:
@@ -237,13 +229,11 @@ class Deezer:
         try:
             return self._playlist_chart(f"{genre} {mood}", phrases, limit, 3, 10)
         except (httpx.HTTPError, RuntimeError, ValueError):
-            return []  # The independent charts still provide a complete baseline.
+            return []
 
     def _playlist_chart(self, query: str, phrases: tuple[str, ...], limit: int,
                         playlists: int, search_limit: int) -> list[Track]:
         found = self._get("/search/playlist", q=query, limit=search_limit).get("data", [])
-        # Search also returns partial matches. A generic mood playlist isn't
-        # evidence for a conditioned query like "late night Don Toliver".
         sizes = {}
         for p in found:
             size = p.get("nb_tracks", 1)
@@ -264,20 +254,17 @@ class Deezer:
                 seen.add(t.key)
                 tracks.setdefault(t.key, t)
             counts.update(seen)
-        # Rank by how many playlists agree, then by Deezer popularity.
         ranked = sorted(tracks.values(), key=lambda t: (-counts[t.key], -t.listeners))
         return ranked[:limit]
 
     def track_tags(self, artist: str, track: str, limit: int = 12) -> list[str]:
-        return []  # Deezer has no per-track tags; mood tags come from playlist membership.
+        return []
 
-    # ---- display helpers (web UI) ----------------------------------------
     def search(self, query: str, limit: int = 20, *,
                kind: Literal["all", "tracks", "artists"] = "all") -> tuple[list[Track], list[dict]]:
         def rows(endpoint):
             if kind not in ("all", endpoint + "s"):
                 return []
-            # Separate stripes so the two halves of a single search never block each other.
             stripe = hash((_full_name(query), limit)) % 16 + (16 if endpoint == "artist" else 0)
             with self._search_locks[stripe]:
                 data = self._get(f"/search/{endpoint}", interactive=True, q=query, limit=limit)

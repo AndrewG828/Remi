@@ -25,7 +25,7 @@ from .history import TasteProfile
 from .intent import GENRE_LEXICON, MOOD_LEXICON
 from .models import Track, norm
 
-MIN_TRACKS = 8  # tiny playlists carry little co-occurrence signal
+MIN_TRACKS = 8
 MAX_TRACKS = 200
 
 
@@ -61,7 +61,7 @@ def read_playlists(path: Path) -> list[Playlist]:
                 try:
                     out.append(Playlist.from_json(json.loads(line)))
                 except (json.JSONDecodeError, KeyError, ValueError):
-                    continue  # a half-written last line from an interrupted run
+                    continue
     return out
 
 
@@ -122,14 +122,14 @@ class PlaylistCollector:
             try:
                 resp = self.dz._http.get(path, params=params)
                 resp.raise_for_status()
-            except Exception:  # network hiccup: back off and retry
+            except Exception:
                 time.sleep(1.0 * (attempt + 1))
                 continue
             data = resp.json()
             err = data.get("error") if isinstance(data, dict) else None
             if not err:
                 return data
-            if err.get("code") == 4:  # quota
+            if err.get("code") == 4:
                 time.sleep(1.0 * (attempt + 1))
                 continue
             return {}

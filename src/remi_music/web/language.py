@@ -22,7 +22,6 @@ _FEATURE = re.compile(r"\s*[\[(](?:feat(?:uring)?|ft)\.?\s+[^\])]+[\])]\s*$", re
 _JOINED_TITLE = re.compile(
     rf"(?:^|{_CUE})(?P<title>[^,;\n\"]{{1,90}}?)\s+by\s+(?P<credit>[^,;\n\"]{{1,80}})", re.I
 )
-# A cue and an explicit credit bracket a title, even when it starts with "No".
 _NEGATIVE_TITLE = re.compile(
     rf"({_CUE})(no|not|without)(?=\s+(?!(?:songs?|tracks?|music|anything|stuff)\s+by\b)"
     r"(?:[^\s,;]+[ \t]+){1,6}by\s+\S)", re.I
@@ -52,7 +51,6 @@ def _candidate(phrase: str, masked: str) -> tuple[int, int, str, str, str, bool]
     if quote:
         lo, hi = quote.span()
     elif by:
-        # An explicit credit protects mood words in titles such as "Late Night".
         intro = _INTRO.match(left)
         lo, hi = intro.end() if intro else 0, len(left)
     else:
@@ -84,7 +82,6 @@ def _resolve_pair(intent: Intent, catalog, excluded: set[str]) -> None:
         "artist_top_tracks", "similar_artists", "artist_exists"
     )):
         return
-    # Match retrieval's cache keys. Preserve bands with a catalog or a neighborhood.
     defaults = RecommenderConfig()
     try:
         if (len(catalog.artist_top_tracks(name, limit=defaults.tracks_per_artist)) > 1
@@ -109,7 +106,6 @@ def interpret(
     references = {}
 
     def resolve(title: str, credit: str, quoted: bool, full_credit: str) -> Track | None:
-        # Do not search whole conversational sentences as if they were song titles.
         if not quoted and not credit and len(title.split()) > 5:
             return None
         key = fold(title)
@@ -140,12 +136,8 @@ def interpret(
         return next(iter(matches.values())) if len(matches) == 1 else None
 
     text = normalize_request(prompt)
-    # Mask punctuation and conjunctions inside quotes while keeping offsets intact.
     masked = QUOTED.sub(lambda m: '"' + "Q" * (len(m[0]) - 1), text)
     masked = _NEGATIVE_TITLE.sub(lambda m: m[1] + "Q" * len(m[2]), masked)
-    # Plus signs and conjunctions may be part of an unquoted title. Only
-    # protect the span after verifying both title and artist; otherwise keep
-    # the normal list splitting and share its bounded search cache.
     for match in _JOINED_TITLE.finditer(masked):
         left, right = match.span("title")
         if intro := _INTRO.match(masked[left:right]):
@@ -173,7 +165,6 @@ def interpret(
                 if credit and fold(song.artist) == fold(full_credit):
                     hi = len(phrase)
                 references.setdefault(song.feedback_key, song)
-                # Keep a confirmed credit literal even when it resembles a setting.
                 phrase = f'{phrase[:lo]} , "{song.artist}" , {phrase[hi:]}'
         delimiter = separator[0].lower()
         if delimiter in (",", ";", "\n", "but"):

@@ -25,7 +25,7 @@ import numpy as np
 from .history import TasteProfile
 from .models import Track, norm
 
-ENGINES = ("als", "item2vec")  # "auto" picks the first trained one (ALS wins offline eval)
+ENGINES = ("als", "item2vec")
 
 
 def data_dir(home: Path) -> Path:
@@ -53,14 +53,12 @@ def artist_of(key: str) -> str:
 class ItemModel:
     name: str
     keys: list[str]
-    vectors: np.ndarray  # (n, d) float32, L2-normalized
-    meta: list[tuple[str, str, int]]  # (title, artist, deezer rank) per key
-    counts: np.ndarray  # number of training playlists containing the song
-    artist_vectors: dict[str, np.ndarray] = field(default_factory=dict)  # norm(artist) -> unit vec
-    tag_vectors: dict[str, np.ndarray] = field(default_factory=dict)  # tag -> unit vec
+    vectors: np.ndarray
+    meta: list[tuple[str, str, int]]
+    counts: np.ndarray
+    artist_vectors: dict[str, np.ndarray] = field(default_factory=dict)
+    tag_vectors: dict[str, np.ndarray] = field(default_factory=dict)
     info: dict = field(default_factory=dict)
-    # ALS only: raw (uncentered, unnormalized) item factors. Their dot product with a
-    # folded-in user vector beats cosine on the normalized vectors for taste scoring.
     factors: np.ndarray | None = None
 
     def __post_init__(self) -> None:
@@ -74,7 +72,6 @@ class ItemModel:
     def __len__(self) -> int:
         return len(self.keys)
 
-    # ---- building --------------------------------------------------------
     @classmethod
     def build(cls, name: str, keys: Sequence[str], raw: np.ndarray, meta: Sequence[tuple[str, str, int]],
               counts: np.ndarray, playlists: Iterable[tuple[str, list[str]]] = (),
@@ -84,7 +81,7 @@ class ItemModel:
         `playlists` yields (search phrase + title, keys) pairs used for tag vectors.
         """
         v = _unit(np.asarray(raw, dtype=np.float32))
-        if center:  # remove the common direction: reduces "hub" songs similar to everything
+        if center:
             v = _unit(v - v.mean(axis=0, keepdims=True))
         m = cls(name=name, keys=list(keys), vectors=v.astype(np.float32), meta=list(meta),
                 counts=np.asarray(counts, dtype=np.int32), info=dict(info or {}))
@@ -103,7 +100,6 @@ class ItemModel:
     def _build_tag_vectors(self, playlists: Iterable[tuple[str, list[str]]]) -> None:
         from .intent import GENRE_LEXICON, MOOD_LEXICON
 
-        # Each tag matches any lexicon phrase that maps to it ("drive" -> driving, "2am" -> late night).
         aliases: dict[str, set[str]] = defaultdict(set)
         for lex in (MOOD_LEXICON, GENRE_LEXICON):
             for phrase, tag in lex.items():
@@ -130,10 +126,9 @@ class ItemModel:
         mean = total / n_total
         out = {}
         for t, s in sums.items():
-            out[t] = _unit(_unit(s) - 0.5 * mean).astype(np.float32)  # partially centered
+            out[t] = _unit(_unit(s) - 0.5 * mean).astype(np.float32)
         self.tag_vectors = out
 
-    # ---- lookup ----------------------------------------------------------
     def has(self, key: str) -> bool:
         return key in self.index
 
@@ -239,7 +234,6 @@ class ItemModel:
         sims = np.maximum(t @ a.T, 0.0) ** p
         return (sims @ w / max(float(w.sum()), 1e-9)).astype(np.float32)
 
-    # ---- ALS fold-in (when raw factors are available) ---------------------
     def fold_in(self, taste: TasteProfile, exclude: set[str] | None = None) -> np.ndarray | None:
         """A user factor vector for your history (one ALS half-step), or None without factors."""
         if self.factors is None:
@@ -302,7 +296,6 @@ class ItemModel:
                 break
         return out
 
-    # ---- persistence -----------------------------------------------------
     def save(self, directory: Path) -> Path:
         directory.mkdir(parents=True, exist_ok=True)
         akeys = sorted(self.artist_vectors)

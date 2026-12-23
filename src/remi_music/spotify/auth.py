@@ -42,7 +42,6 @@ def _pkce_pair() -> tuple[str, str]:
 
 
 class TokenStore:
-    # Login and API clients can use separate auth objects pointing at the same file.
     lock = threading.RLock()
 
     def __init__(self, path: Path):
@@ -133,7 +132,6 @@ class SpotifyAuth:
             timeout=30,
         )
         if resp.status_code == 400:
-            # Spotify refresh tokens expire ~6 months after authorization.
             raise RuntimeError("Spotify session expired. Run `remi login` again.")
         resp.raise_for_status()
         new = resp.json()

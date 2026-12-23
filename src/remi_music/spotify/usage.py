@@ -19,7 +19,6 @@ _ROUTES = {
 
 
 def _endpoint(method: str, path: str) -> str:
-    # Allow-list static routes rather than trying to redact arbitrary input.
     path = path.partition("?")[0]
     if path not in _ROUTES:
         match path.split("/"):
@@ -90,7 +89,6 @@ class SpotifyUsage:
                     raise RuntimeError("Automatic sync paused after a Spotify request failed.")
                 yield
             finally:
-                # Even unsuccessful HTTP attempts count, including transport errors.
                 self._db.commit()
 
     def record(self, method: str, path: str) -> None:
@@ -113,7 +111,6 @@ class SpotifyUsage:
             )
 
     def summary(self) -> dict:
-        # A separate reader keeps status polling responsive during a slow Web API call.
         reader = closing(sqlite3.connect(self._path)) if self._path else nullcontext(self._db)
         day = _day()
         with reader as db:

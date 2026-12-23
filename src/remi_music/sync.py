@@ -77,8 +77,6 @@ def quick_sync(
     saves = {}
     for page in sp.saved_pages():
         saves.update(index_saves(page))
-        # Process the whole page: a previously saved song may have been
-        # re-liked ahead of new songs. Duplicates in this run aren't markers.
         if previous is None or (page and _id(page[-1]) in state.saved_ids):
             break
         progress(0.6, f"Checking saved tracks · {len(saves):,} read")
@@ -88,8 +86,6 @@ def quick_sync(
                       track_weights=existing.track_weights.copy(),
                       artist_weights=existing.artist_weights.copy())
     now = datetime.now(UTC)
-    # Retain a bounded rolling window even across empty or stale responses.
-    # Anything older than a full window cannot be a new recent play.
     cutoff = min(state.plays) if len(state.plays) >= 50 else None
     for event, track in plays.items():
         if event in state.plays or (cutoff and event < cutoff):

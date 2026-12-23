@@ -26,20 +26,20 @@ from .itemmodel import ItemModel, fold_in
 
 @dataclass
 class ALSConfig:
-    factors: int = 96  # selected on playlist validation NDCG@10 + NDCG@50
+    factors: int = 96
     reg: float = 0.05
     alpha: float = 20.0
     iterations: int = 15
     min_count: int = 2
     seed: int = 7
-    backend: str = "auto"  # "auto" | "implicit" | "numpy"
+    backend: str = "auto"
 
 
 @dataclass
 class ALSModel:
     """Raw factors (for dot-product scoring) plus the ItemModel view (cosine)."""
 
-    item_factors: np.ndarray  # (n_items, f)
+    item_factors: np.ndarray
     reg: float
     alpha: float
     item_model: ItemModel
@@ -102,7 +102,7 @@ def _train_implicit(sentences, n_items, cfg: ALSConfig) -> np.ndarray:
     from threadpoolctl import threadpool_limits
 
     indptr, indices = _csr(sentences, n_items)
-    data = np.full(len(indices), cfg.alpha, dtype=np.float32)  # implicit uses c = 1 + data
+    data = np.full(len(indices), cfg.alpha, dtype=np.float32)
     m = sp.csr_matrix((data, indices, indptr), shape=(len(sentences), n_items))
     # implicit's own threads do the work; BLAS threads on top of them only thrash. Limiting
     # before construction also silences its "OpenBLAS is configured to use N threads" warning.
@@ -145,4 +145,4 @@ def train_als(playlists: Sequence[Playlist], cfg: ALSConfig | None = None,
 
 
 def save_als(model: ALSModel, directory) -> None:
-    model.item_model.save(directory)  # includes the raw factors
+    model.item_model.save(directory)

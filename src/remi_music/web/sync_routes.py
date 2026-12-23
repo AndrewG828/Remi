@@ -71,7 +71,6 @@ def register_sync_routes(
 
     @app.post("/api/sync/auto")
     def auto_sync() -> dict:
-        # Tabs share this gate. Check local state before even looking up the account.
         with auto_lock:
             now = time.time()
             tomorrow = _next_midnight(now)
@@ -91,7 +90,6 @@ def register_sync_routes(
             profile = services.taste()
             if not profile.tracks or not same_profile(profile, owner, library()):
                 return {"wait": wait}
-            # Also bound failed attempts, without blocking an explicit manual sync.
             next_attempt[owner] = tomorrow
             return {"wait": wait, **submit_sync(owner, "quick", automatic=True)}
 

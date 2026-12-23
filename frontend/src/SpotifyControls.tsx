@@ -61,7 +61,6 @@ export function SpotifyControls({ tracks, title, description, playlistId, ensure
         result = await runJob<{ played: number; missing: string[] }>("/api/play", { tracks: songs }, update);
         if (result.played) onPlayback();
       } else {
-        // For You is ephemeral until the listener explicitly saves or exports it.
         const id = playlistId || await ensureLocal();
         if (!id) return;
         const response = await runJob<SaveResult | Conflict>(
@@ -83,7 +82,6 @@ export function SpotifyControls({ tracks, title, description, playlistId, ensure
       setNotice(`${verb} ${count} ${count === 1 ? "song" : "songs"} on Spotify.${missing}`);
     } catch (e) {
       setError((e as Error).message);
-      // A failed polling request doesn't mean playlist creation failed.
       if (action === "save" && playlistId) {
         setLink(null);
         setAttempt(n => n + 1);

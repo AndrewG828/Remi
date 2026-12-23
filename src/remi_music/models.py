@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 
 
 def _without_version(s: str) -> str:
-    s = re.sub(r"\(.*?\)|\[.*?\]", " ", s)  # drop "(feat. X)", "[Remastered]"
-    return re.sub(r"\s-\s.*$", " ", s)  # drop " - Remastered 2011"
+    s = re.sub(r"\(.*?\)|\[.*?\]", " ", s)
+    return re.sub(r"\s-\s.*$", " ", s)
 
 
 def norm(s: str) -> str:
@@ -18,7 +18,6 @@ def norm(s: str) -> str:
     if legacy:
         return legacy
 
-    # Only formerly empty keys need a fallback. Escape the Track.key separator.
     original = unicodedata.normalize("NFC", s.casefold())
     fallback = _without_version(original).strip() or original
     return " ".join(fallback.split()).replace("%", "%25").replace(":", "%3A")
@@ -31,7 +30,6 @@ class Track:
     spotify_uri: str | None = None
     tags: list[str] = field(default_factory=list)
     listeners: int = 0
-    # Display extras from the catalog (Deezer); optional and never used for ranking.
     image_url: str | None = None
     preview_url: str | None = None
     deezer_id: int | None = None
@@ -61,9 +59,9 @@ class Intent:
     seed_artists: list[str] = field(default_factory=list)
     moods: list[str] = field(default_factory=list)
     genres: list[str] = field(default_factory=list)
-    energy: str | None = None  # "low" | "medium" | "high"
+    energy: str | None = None
     length: int = 25
-    discovery: float = 0.5  # 0 = only songs I know, 1 = only new songs
+    discovery: float = 0.5
     exclude_artists: list[str] = field(default_factory=list)
     title: str = ""
     raw_prompt: str = ""

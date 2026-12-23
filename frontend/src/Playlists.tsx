@@ -58,7 +58,6 @@ export function Playlists({ status, onLogin, onCreate, onEdit, initialId }: Prop
     }
   }
 
-  // Read both generations of saved playlists without rewriting the library.
   const prompt = draft?.description.match(/^(?:Remi|The Music): ([\s\S]*)$/)?.[1];
   if (draft) return <div className="view">
     <button className="btn btn--ghost btn--sm" onClick={() => setDraft(null)}>

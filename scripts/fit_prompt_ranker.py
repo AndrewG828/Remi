@@ -12,8 +12,6 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import mean
 
-# Additive changes to current-v1: genre chart, named artist, popularity, lexical discount,
-# repeat discount after the first per artist, and song-reference weight.
 GRID = list(itertools.product((0, 1.25), (0, .55), (0, .25), (0, .85), (0, .30), (0, .40)))
 
 
@@ -38,7 +36,6 @@ def fit(train):
         scores[name] = balanced({
             row["id"]: utility(row["grades"], row["mixes"][name]) for row in train
         })
-    # A change must buy at least 0.1 percentage point per additional parameter.
     winner = max(range(len(GRID)), key=lambda k: scores[str(k)] - .001 * sum(bool(x) for x in GRID[k]))
     return winner, scores
 
@@ -53,7 +50,6 @@ def compare(test, left, right):
             raise ValueError("Both orders are required")
         diffs = [x - y for x, y in zip(a, b, strict=True)]
         gaps[row["id"]] = mean(diffs)
-        # Ignore sub-three-point changes and any reversal or single-order tie.
         if min(diffs) > 0 and mean(diffs) >= 3:
             counts["win"] += 1
         elif max(diffs) < 0 and mean(diffs) <= -3:

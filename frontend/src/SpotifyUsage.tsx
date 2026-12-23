@@ -35,7 +35,6 @@ export function useSpotifyUsage(visible: boolean, syncing: boolean, enabled = tr
       setUsage(next);
       setFailed(false);
     } catch {
-      // Keep an existing cooldown even when local counters are unavailable.
       if (id === request.current) setFailed(true);
     }
   }, [enabled]);

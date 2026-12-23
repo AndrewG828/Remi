@@ -237,8 +237,6 @@ def _save(s: Settings, cache: Cache, name: str, desc: str, tracks: list[Candidat
         console.print(f"[yellow]Not found on Spotify ({len(missing)}):[/yellow] " + "; ".join(missing))
 
 
-# ---- M2: training data, models, offline eval ---------------------------------
-
 @app.command()
 def collect(
     playlists: int = typer.Option(3000, "--playlists", "-p", help="Total playlists to have on disk."),
@@ -290,7 +288,6 @@ def train(
     s = load_settings()
     corpus = _playlists(s)
     root = models_dir(s.home)
-    # Multi-anchor exponent tuned by `remi eval`, if it has been run.
     tuned = json.loads((root / "eval.json").read_text()).get("anchor_p", {}) if (
         root / "eval.json").exists() else {}
     if engine in ("all", "als"):

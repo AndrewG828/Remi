@@ -11,8 +11,6 @@ from .recommender import Recommender
 LENGTH = 12
 DISCOVERY = (0, 0.25, 0.5, 0.75, 1)
 
-# Fixture metadata, not claims about the artists' real catalogs. The last
-# neighbor in each chart crosses genres and dominates the synthetic history.
 GENRE = {
     "Jigitz": "electronic", "Arc": "house", "Pulse": "electronic", "Halo": "house",
     "Loop": "house", "Fader": "electronic", "Don Toliver": "melodic rap", "Drake": "rnb",
@@ -45,7 +43,6 @@ class SyntheticCatalog:
         return [GENRE[artist]][:limit]
 
     def track_tags(self, artist: str, track: str, limit: int = 12) -> list[str]:
-        # Same mood across genres. Every artist also has off-mood tracks.
         return (["party"] if track in PARTY_CUTS else ["late night", "driving"])[:limit]
 
     def tag_top_tracks(self, tag: str, limit: int = 40) -> list[Track]:
@@ -62,7 +59,6 @@ class Scenario:
     night_drive: bool = False
 
 
-# Expectations are fixed, never inferred from retrieved neighbors or intent.
 DANCE = Scenario("jigitz vibes", ("Jigitz",), ("Jigitz", "Arc", "Pulse", "Halo", "Loop", "Fader"),
                  ("house", "electronic"))
 DRIVE = Scenario("Don Toliver and Drake late night drive", ("Don Toliver", "Drake"),

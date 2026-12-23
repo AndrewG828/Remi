@@ -48,8 +48,6 @@ export function Session() {
 
   useEffect(() => {
     if (!status?.multi_user) return;
-    // A callback or logout creates a new document. Ask other tabs to revalidate
-    // against the server rather than trusting account information from a tab.
     const channel = "BroadcastChannel" in window ? new BroadcastChannel("remi:session") : null;
     const check = async () => {
       try {
@@ -57,7 +55,6 @@ export function Session() {
         if (next.session_tag !== status.session_tag) window.location.reload();
         else if ("retry_at" in next) setRetryAt(next.retry_at ?? null);
       } catch {
-        // Offline: keep writes pinned to the original session until we can check again.
       }
     };
     const restore = (event: PageTransitionEvent) => {
@@ -108,7 +105,6 @@ export function Session() {
       window.location.assign(url);
     } catch (e) {
       setError((e as Error).message || "Could not start sign-in. Please try again.");
-      // Another user may have hit the shared limit since we opened the page.
       const next = await api.get<SessionStatus>("/api/status").catch(() => null);
       if (next?.logged_in || next?.guest) return window.location.reload();
       if (next && "retry_at" in next && next.retry_at) {
