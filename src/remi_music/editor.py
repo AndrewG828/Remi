@@ -1,7 +1,7 @@
 """Optional last step for a mix: a language model chooses and orders songs from a verified shortlist.
 
 It runs only with an LLM key. It's sent the request and public song titles, and nothing about the
-listener: songs they already know are placed locally and never listed. Titles it adds must exist in
+listener: songs they already know are placed locally and never listed. Titles it names must exist in
 the song facts or the catalog. Any failure leaves the local mix as it was.
 """
 
@@ -12,7 +12,7 @@ import threading
 import time
 from collections import Counter, OrderedDict
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 import numpy as np
@@ -23,50 +23,60 @@ from .mix import Taste, build, same_work, separate, title_limits
 from .models import Candidate, Track, norm
 from .names import tokens
 
-_LOOKUPS = 8
+_LOOKUPS = 12
+_SPARES = 10
 _REST = 5 * 60
 _LONGEST = 50
 
-INSTRUCTIONS = """You edit playlists. You get a listener's request and a numbered shortlist of songs.
-Choose the songs that belong and put them in playing order. Reply with JSON only:
-{"picks": [numbers in playing order], "add": [{"title": "...", "artist": "..."}]}
+INSTRUCTIONS = """You are an expert music editor. You get a listener's request and a numbered shortlist of
+songs. Make the best playlist for it, in playing order. Reply with JSON only:
+{"sound": "...", "picks": [3, {"title": "...", "artist": "..."}, 14, ...], "weakest": [2, 9, ...]}
 
-- Every pick must fit all of the request: genre or scene, mood, energy, setting, era, language, and anything
+In "sound", say in one or two sentences what every song must have for this request and what would be wrong for
+it. A pick is a number from the shortlist, or a title and artist for any other song. First think of what an
+expert would play for this request, then use the shortlist for what it adds. Don't settle for a listed song
+when you know a better one. Give as many songs as asked for, then 5 spares that fit as well, in case a song
+can't be found. Then check each pick against "sound" and the request as a strict listener would, and list
+in "weakest" the 5 places in "picks", counting from 1, that fit least.
+
+- Every song must fit all of the request: genre or scene, mood, energy, setting, era, language, and anything
   it rules out. One wrong song is worse than a safe choice, so leave out crossovers, novelty songs, interludes
   and near misses.
+- Weigh every word of the request. A detail such as "hopeful", "piano" or "not too slow" should be
+  heard in each song, not only in some of them.
 - What a song says matters as much as how it sounds. A breakup song is wrong for flirting or a wedding, and a
   love song for missing home, however well it sounds.
-- When the request sets a hard limit, such as no vocals, only duets or a tempo, leave out any song you aren't
-  sure about.
-- Use each artist once, counting features. Take a second song only when the request is about that artist or
-  there are too few others that fit.
-- "Songs like X" means songs by other artists that a fan of X would expect next, with at most one by X.
-  "X for a run" or "a mix of X and Y" means songs by those artists, the ones that suit the occasion.
+- When the request rules something out, leave out any song that might have it. The same goes for hard limits,
+  such as no vocals, only duets or a tempo.
+- "Songs like X" or "that X sound" means songs by other artists that a fan of X would expect next, with one
+  or two by X. Match the sound of a song named, not only its genre. "Around X", "the world of X", "rooted in
+  X" or "inspired by X" means about four songs by X among close peers of the same scene and time. "Give me
+  X", "X for a run" or "a mix of X and Y" means songs by those artists only, the ones that suit the occasion.
+- Otherwise use each artist once, counting features.
 - Open with a recognizable song that captures the request, keep the energy steady or moving the way the
-  request asks, and don't put an artist twice in a row.
+  request asks, and don't put an artist twice in a row unless they are the only one asked for.
 - Brackets hold the year, main genre, energy from 1 to 9 and subjects of a song, as far as they are known.
   They can be wrong, so trust what you know about a song first.
-- "add" is for well-known songs the shortlist is missing. Only list real songs you are certain about, as
-  released by that artist, and at most half the playlist. Include them only when they fit better than what's
-  listed.
+- Only name real songs you are certain about, with the exact title and only the main artist, as released.
 - An arrow (→) in the request marks a change the listener made later. The latest one wins. Keep songs marked
-  "in the mix now" that still fit, unless it asks for other songs, and replace the rest.
-- Return as many songs in total as asked for."""
+  "in the mix now" that still fit, unless it asks for other songs, and replace the rest."""
 
 
 @dataclass
 class Choice:
-    """What the model picked: positions in the shortlist, and songs to add."""
+    """What the model picked, in playing order: positions in the shortlist and other songs.
 
-    picks: list[int]
-    add: list[Track]
+    `weakest` has the places in `picks` to fill last."""
+
+    picks: list[int | Track]
+    weakest: set[int] = field(default_factory=set)
 
 
 class Editor:
     """One OpenAI-compatible endpoint. Answers are kept so moving a slider back costs nothing."""
 
     def __init__(self, api_key: str, base_url: str, model: str, *,
-                 transport: httpx.BaseTransport | None = None, timeout: float = 30.0,
+                 transport: httpx.BaseTransport | None = None, timeout: float = 45.0,
                  clock: Callable[[], float] = time.monotonic):
         self.model = model
         self._http = httpx.Client(base_url=base_url, timeout=timeout, transport=transport,
@@ -115,12 +125,19 @@ class Editor:
 
 def _read(answer: str, size: int, n: int) -> Choice:
     data = extract_json(answer)
-    picks = [int(k) - 1 for k in data.get("picks") or [] if str(k).isdigit() and 1 <= int(k) <= size]
-    add = [Track(str(s["title"])[:200].strip(), str(s["artist"])[:200].strip())
-           for s in data.get("add") or [] if isinstance(s, dict) and s.get("title") and s.get("artist")]
-    if not picks and not add:
+    picks: list[int | Track] = []
+    weakest = {str(x) for x in data.get("weakest") or []}
+    weak = set()
+    for place, pick in enumerate([*(data.get("picks") or []), *(data.get("add") or [])], 1):
+        if str(place) in weakest:
+            weak.add(len(picks))
+        if isinstance(pick, dict) and pick.get("title") and pick.get("artist"):
+            picks.append(Track(str(pick["title"])[:200].strip(), str(pick["artist"])[:200].strip()))
+        elif str(pick).isdigit() and 1 <= int(pick) <= size:
+            picks.append(int(pick) - 1)
+    if not picks:
         raise ValueError("The model chose no songs")
-    return Choice(list(dict.fromkeys(picks)), add[:n])
+    return Choice(picks[:2 * n + _SPARES], weak)
 
 
 def edit(editor: Editor, matcher: Matcher, r: Request, request: str, mix: list[Candidate], n: int,
@@ -145,7 +162,8 @@ def edit(editor: Editor, matcher: Matcher, r: Request, request: str, mix: list[C
     choice = editor.choose(request, shortlist, want)
     if choice is None:
         return mix
-    added = _verified(choice.add, matcher, r, catalog, taste, {*exclude, *(c.track.key for c in known)})
+    added = _verified([x for x in choice.picks if isinstance(x, Track)], matcher, r, catalog, taste,
+                      {*exclude, *(c.track.key for c in known)})
     chosen: list[Candidate] = []
     songs: list[int | Track] = []
     used: Counter[str] = Counter()
@@ -168,8 +186,12 @@ def edit(editor: Editor, matcher: Matcher, r: Request, request: str, mix: list[C
         seen.add(c.track.key)
         used[artist] += 1
 
-    for c in [*(listed[k] for k in choice.picks), *added]:
-        take(c, lambda song: len(songs))
+    drafted = [listed[x] if isinstance(x, int) else added.get((x.name, x.artist)) for x in choice.picks]
+    place: dict[str, int] = {}
+    for k in sorted(range(len(drafted)), key=lambda k: k in choice.weakest):
+        if c := drafted[k]:
+            place.setdefault(c.track.key, k)
+            take(c, lambda song, k=k: sum(place[x.track.key] < k for x in chosen))
     for c in mix:
         take(c, lambda song: _smoothest(matcher, songs, song))
     if len(chosen) < want:
@@ -203,9 +225,9 @@ def describe(matcher: Matcher, t: Track, *, now: bool = False) -> str:
 
 
 def _verified(songs: Sequence[Track], matcher: Matcher, r: Request, catalog, taste: Taste,
-              avoid: set[str]) -> list[Candidate]:
+              avoid: set[str]) -> dict[tuple[str, str], Candidate]:
     """Added titles that exist and respect the request's limits, looked up in the catalog if need be."""
-    atlas, limits, keeps, found = matcher.atlas, matcher.within(r), title_limits(matcher, r), []
+    atlas, limits, keeps, found = matcher.atlas, matcher.within(r), title_limits(matcher, r), {}
     parts = None
     lookups = 0
     for t in songs:
@@ -218,14 +240,14 @@ def _verified(songs: Sequence[Track], matcher: Matcher, r: Request, catalog, tas
                 if parts is None:
                     parts, _, _ = matcher.score(r, taste.affinity)
                 features = {k: float(x[i]) for k, x in parts.items() if abs(x[i]) > 1e-6}
-                found.append(Candidate(track, {"atlas"}, features, sum(features.values()),
-                                       atlas.artists[int(atlas.owner[i])].genres))
+                found[t.name, t.artist] = Candidate(track, {"atlas"}, features, sum(features.values()),
+                                         atlas.artists[int(atlas.owner[i])].genres)
         elif lookups < _LOOKUPS and hasattr(catalog, "search") and not (r.atlas_only or r.clean):
             lookups += 1
             if track := _search(catalog, t, keeps):
-                found.append(Candidate(track, {"catalog"}))
-    return [c for c in found if c.track.key not in avoid and c.track.feedback_key not in taste.less
-            and not (taste.known and taste.known(c.track))]
+                found[t.name, t.artist] = Candidate(track, {"catalog"})
+    return {k: c for k, c in found.items() if c.track.key not in avoid
+            and c.track.feedback_key not in taste.less and not (taste.known and taste.known(c.track))}
 
 
 def _search(catalog, t: Track, keeps: Callable[[Track], bool]) -> Track | None:

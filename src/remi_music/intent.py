@@ -42,7 +42,6 @@ class LLMIntentParser:
             "messages": [{"role": "system", "content": SYSTEM_PROMPT},
                          {"role": "user", "content": prompt}],
             "response_format": {"type": "json_object"},
-            "temperature": 0,
         })
         resp.raise_for_status()
         content = resp.json()["choices"][0]["message"]["content"]

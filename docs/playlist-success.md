@@ -166,3 +166,41 @@ most of it was specific to the tuning prompts.
 
 Artist requests are the weakest kind at 20 of 40, up from 17. The 95% target is
 not met. The unseen set is now retired.
+
+## With a language model
+
+The optional model step was rewritten so the model names songs of its own, uses
+the shortlist as a supplement and marks its weakest picks. It was tuned on the
+tuning set above, then compared once on 200 new prompts, 25 per family, with
+the code frozen. Claude Opus 5.5 chose the songs. Claude Sonnet 4.6 graded each
+playlist once with the same rubric. The Discovery replay was not run.
+
+| Version | Passed | Exclusion violations | Median time per mix |
+|---|---:|---:|---:|
+| Remi alone, no model | 137 of 200 (68.5%) | 3 | 0.2 s |
+| Previous model step | 180 of 200 (90%) | 0 | 7.2 s |
+| New model step | 184 of 200 (92%) | 0 | 13.4 s |
+
+A model adds 23.5 points over Remi alone, with a paired bootstrap interval of
+17.5 to 30. The new step gained 2 points over the previous one: eleven
+playlists improved and seven slipped. Its interval runs from 2 points worse to
+6.5 better, so that gain is not established. On the tuning set the gain was
+larger, about 89% to 93.5%.
+
+| Family, of 25 | Remi alone | Previous step | New step |
+|---|---:|---:|---:|
+| Country | 19 | 23 | 24 |
+| EDM | 15 | 24 | 25 |
+| K-pop | 13 | 15 | 18 |
+| Latin | 19 | 24 | 22 |
+| Pop | 17 | 24 | 23 |
+| Rap | 19 | 23 | 24 |
+| R&B | 19 | 23 | 25 |
+| Rock | 16 | 24 | 23 |
+
+The frozen version also had 295 more artist lists. They changed none of the 200
+playlists Remi made alone, so they were left out. Whole-request expert lists
+lowered the tuning set from 81% to 75% and were dropped.
+
+The 95% target is not met, with or without a model. K-pop is the weakest family
+in every version. These prompts are now retired.

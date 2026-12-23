@@ -55,6 +55,22 @@ def test_the_model_chooses_and_orders_from_the_shortlist():
     assert len(out) == 6 and all("editor" in c.sources for c in out)
 
 
+def test_songs_it_names_play_where_it_put_them():
+    prompt = "upbeat pop"
+    matcher, request, local = mix_for(prompt)
+    model = Model({"picks": [1, {"title": "Easy On Me", "artist": "Adele"}, 2, 3, 4, 5]})
+    out = edit(editor(model), matcher, request, prompt, local, 6, Taste())
+    assert [c.track.name for c in out].index("Easy On Me") == 1
+
+
+def test_its_weakest_songs_only_fill_gaps_and_keep_their_place():
+    matcher, request, local = mix_for("upbeat pop")
+    model = Model({"picks": [1, 2, 3, 4, 5, 6, 7, 999], "weakest": [2, 5]})
+    out = edit(editor(model), matcher, request, "upbeat pop", local, 6, Taste())
+    songs = [s.split(" - ")[0] for s in listed(model.sent[0]["messages"][1]["content"])]
+    assert {c.track.name for c in out} == {songs[k] for k in (0, 1, 2, 3, 5, 6)}
+
+
 def test_it_never_hears_about_the_listener():
     matcher = sample_matcher()
     request = matcher.request(matcher.read("upbeat pop"))

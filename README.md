@@ -28,7 +28,7 @@ Live lookups fill in what they lack.
 | Score | Every song gets points for each part of the request. Songs that break a condition are out | Weights fitted on rated songs, song similarity learned from expert lists, artist neighbors learned from public playlists |
 | Pick | The best songs that also go with each other, within your Discovery setting | Similarity to the rest of the mix |
 | Order | A strong opener, then small steps in energy | |
-| Optional LLM | Picks and orders the final songs from a shortlist | Any OpenAI-compatible model |
+| Optional LLM | Names songs of its own, adds from a shortlist, and orders the result. Every title is checked | Any OpenAI-compatible model |
 | Live lookups | For artists and styles without song facts: Deezer related artists and playlists, [ranked](#2-the-pipeline-retrieve-rank-sequence) and sequenced | Sentence embeddings, ALS and shared playlists |
 
 Why not Spotify's recommendations? Spotify closed `/recommendations`, `/audio-features`,
@@ -346,8 +346,9 @@ deeper cuts (Hours In Silence, Doing It Wrong, Too Many Nights) in place of Fine
    - Copy the Client ID into `SPOTIFY_CLIENT_ID`. No client secret needed (PKCE).
    - Under **User Management**, add the Spotify email of each friend (max 5 users on the Personal tier).
 3. **Optional LLM:** set `LLM_API_KEY`, `LLM_MODEL` (and `LLM_BASE_URL` for non-OpenAI providers) to let a
-   language model pick and order the final songs from Remi's shortlist. It gets the request and public song
-   titles, nothing about you. A small model may not improve on Remi alone.
+   language model choose and order the final songs, its own and ones from Remi's shortlist. It gets the
+   request and public song titles, nothing about you. A small model may not improve on Remi alone, and a
+   large one can take 15 seconds or more per mix (up to 41 in testing).
    `LLM_EDIT=off` keeps it to reading unusual requests.
 4. Run:
    ```bash

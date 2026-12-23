@@ -21,7 +21,8 @@ notes can't answer goes through live Deezer lookups and the [Balanced](ridge-stu
    songs that stand out from the rest make way for ones that don't. Last comes the order, without jumps
    in energy.
 4. **Optional: let a language model choose.** With an LLM configured, `editor.py` sends it the request and
-   a shortlist of public song titles, and it picks and orders the final songs. Songs it adds must exist
+   a shortlist of public song titles. It says what every song needs, names songs of its own, takes what the
+   shortlist adds, and marks its weakest picks, which are used only to fill gaps. Songs it names must exist
    and respect the request's limits. It learns nothing about you: songs you already know are placed
    locally. If it fails, the local mix stays.
 
