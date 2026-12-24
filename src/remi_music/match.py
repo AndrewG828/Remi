@@ -26,6 +26,7 @@ from .facets import read
 from .lengths import songs_asked
 from .models import Ask, Facets, Intent, Track, norm
 from .names import Mention, Names, bare, clean_title, guesses, mask, own_part, share_likes, tokens, whole
+from .plainly import at_home, listed_after_refusal, no_hits, plainly, refused
 from .tastes import directions
 from .wording import explained, schools, topics
 from .years import Span, ever, flavor
@@ -60,7 +61,9 @@ _BABY = re.compile(r"\b(?:had|have|having|made)\s+a\s+(?:baby|kid|child|love\s?c
 _DECADE_STYLE = re.compile(r"\b(?:19|20)?\d0'?s[\s-]+(?:style[d]?|inspired|influenced|sounding|leaning|flavou?red|tinged|type|esque)\b", re.I)
 _OCCASIONS = {"holiday", "children's"}
 _HOME = {"k-pop": "ko", "j-pop": "ja"}
+_LOCAL = {"k-pop": {"hip-hop": "k-hip-hop", "rnb": "k-rnb", "rock": "k-rock", "folk": "k-indie"}, "j-pop": {"rock": "j-rock"}}
 _ANY_POP = {"pop", "dance pop", "teen pop", "electropop", "synthpop"}
+_SLOW = {"ballad", "mellow", "calm", "chill"}
 _GROUPS = {"girl groups": "girl groups", "boy bands": "boy groups"}
 _STARTS = re.compile(r"\b(?:start|open|begin|kick)(?:s|ing)?\s+(?:(?:it|this|things|the \w+|us|me|off|out)\s+)*(?:from|with)\s+[\"“'‘]?$", re.I)
 _USUAL, _STEP, _WIDTH = 30, 2.5, 4.0
@@ -257,7 +260,7 @@ class Matcher:
     def _read(self, prompt: str, find_artist: Callable[[str, bool], str | None] | None, asked: Sequence[int] = ()) -> Intent:
         """`find_artist` is asked about at most four names the atlas doesn't have, and told which of them may well
         be other words. `asked` are artists named before."""
-        words, text = songsets.titled(prompt)
+        words, text = songsets.titled(plainly(prompt, self.names))
         listed, aside = songsets.scan(text, self.names)
         named = self.names.scan(text, asked)
         listed = [s for s in listed if not songsets.outweighed(text, s, named, self.names)]
@@ -297,7 +300,7 @@ class Matcher:
                     f.covers.append(m.name)
                 continue
             years = self._years_of(m.artist, m.part) if m.part and not m.like else None
-            if k in skipped:
+            if k in skipped or not m.title and not m.like and listed_after_refusal(text, m.start):
                 if years and (m.name in i.seed_artists or m.name in known):
                     f.avoid_eras.append(years)
                 elif m.title:
@@ -320,6 +323,7 @@ class Matcher:
             f.era = None
             for ask in f.asks:
                 ask.genres, ask.also, ask.style = ask.genres[:1], [g for g in flavor(text)[:1] if g != ask.genres[0]], ""
+        self._in_its_setting(text, f, i)
         i.seed_artists = list(dict.fromkeys(i.seed_artists))
         i.exclude_artists = [a for a in dict.fromkeys(i.exclude_artists) if a not in i.seed_artists or a in f.like
                              or a in {t.artist for t in i.reference_tracks}]
@@ -334,6 +338,37 @@ class Matcher:
         i.discovery = _discovery(prompt)
         return i
 
+    def _in_its_setting(self, text: str, f: Facets, i: Intent) -> None:
+        """Names that only mean an artist next to their own genre: "kano grime anthems, no dizzee"."""
+        genres = [*f.genres, *(g for name in i.seed_artists if (j := self.artist(name)) is not None for g in self.atlas.artists[j].genres[:2])]
+        for j in refused(text, genres, self.names, self._named_with):
+            name = self.atlas.artists[j].name
+            if name not in i.seed_artists and name not in i.exclude_artists:
+                i.exclude_artists.append(name)
+        left = {tokens(a)[-1:] for a in i.exclude_artists}
+        for word in list(f.words):
+            j = self.artist(word)
+            if j is None and word.endswith("s"):
+                j = self.artist(word[:-1])
+            if j is None or (word,) in left or not at_home(j, f.genres, self.names) or self.atlas.artists[j].fans < 20_000:
+                continue
+            f.words.remove(word)
+            if self.atlas.artists[j].name not in i.exclude_artists:
+                i.seed_artists.append(self.atlas.artists[j].name)
+        if no_hits(text):
+            f.popularity = -1
+
+    def _named_with(self, word: str) -> list[int]:
+        if not hasattr(self, "_name_words"):
+            table: dict[str, list[int]] = defaultdict(list)
+            for j, a in enumerate(self.atlas.artists):
+                parts = tokens(a.name)
+                if 1 < len(parts) <= 3:
+                    for part in {parts[0], parts[-1]}:
+                        table[part].append(j)
+            self._name_words = table
+        return self._name_words.get(word, [])
+
     def _at_home(self, f: Facets, names: Sequence[str]) -> None:
         """Pop like a K-pop act is K-pop."""
         acts = [self.atlas.artists[j] for name in names if (j := self.artist(name)) is not None]
@@ -344,9 +379,13 @@ class Matcher:
                 break
         else:
             return
-        if not all((ask.style in _GROUPS or ask.genres[0] in _ANY_POP) for ask in f.asks):
-            return
         for ask in f.asks:
+            if ask.style not in _GROUPS and ask.genres[0] not in _ANY_POP:
+                kin = {ask.genres[0], *vocab.ancestors(ask.genres[0])}
+                if home not in kin:
+                    local = next((there for here, there in _LOCAL[home].items() if here in kin), home)
+                    ask.genres, ask.also, ask.style = [local], list(dict.fromkeys([ask.genres[0], *ask.also])), ""
+                continue
             group = f"{home} {_GROUPS.get(ask.style, '')}"
             also = [g for g in ask.genres[:1] if g != "pop" and ask.style not in _GROUPS]
             ask.style = group if group in schools() else home
@@ -1014,6 +1053,8 @@ class Matcher:
         f, ok = r.facets, self.facts(r) & self.usual(r)
         if r.clean:
             ok &= ~self.atlas.explicit
+        if not _SLOW.isdisjoint(f.avoid_cues):
+            ok &= self.atlas.sound[:, 0] >= 5
         names, telling = self.left_out(r)
         for name in names:
             ok[self._performed.get(name, [])] = False

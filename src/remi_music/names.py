@@ -101,6 +101,7 @@ _BACKING = re.compile(r"\s+(?:(?:&|and|y|e)\s+(?:his|her|their|su|sus|seus|the|l
 _HALVES = re.compile(r"\s+(?:&|and|y|with|feat\.?|vs\.?)\s+", re.I)
 _VAGUE = frozenset("""my your her his our the this that these those all some right good bad old new about with without i we be me its love summer
 christmas""".split())
+_COMPOUND = re.compile(r"(?<!\bnon)(?<!\banti)(?<!\bpre)(?<!\bpost)(?<=[^\W\d_])-$", re.I)
 _NO_NAMES = frozenset("please thanks features do does did".split())
 _BROAD = frozenset("day days night nights time times body party mood vibe vibes music song songs hits mix set you summer chill".split())
 _OPEN = frozenset("something anything everything more new old good best some any similar like my your one just".split())
@@ -550,7 +551,8 @@ class Names:
         found = [f for f in found if not _AGAIN.search(prompt, 0, f.end) and not self._sounds(prompt, f)
                  and not (prompt[f.start:f.end].lower() in styles() and not _FROM_THEM.search(prompt, 0, f.start))
                  and (not re.fullmatch(r"\d\d?", prompt[f.start:f.end]) or _ENDS.match(prompt[f.end:]))
-                 and not (prompt[f.start:f.end] in _NO_NAMES and not _CREDITED.search(prompt[:f.start]))]
+                 and not (prompt[f.start:f.end] in _NO_NAMES and not _CREDITED.search(prompt[:f.start]))
+                 and not (f.last - f.first == 1 and prompt[f.start:f.end].islower() and _COMPOUND.search(prompt, 0, f.start))]
         found = [f for f in found if not re.fullmatch(rf"(?:{'|'.join(_NOT_OWNERS)})['’]?s?", prompt[f.start:f.end], re.I)
                  or not re.search(r"['’]s?$", prompt[f.start:f.end]) and not re.match(r"['’]", prompt[f.end:])]
         for f in found:

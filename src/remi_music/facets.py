@@ -58,7 +58,7 @@ _NOT_GENRE = re.compile(rf"""
   | \bmusical\ (?:journey|taste|trip|experience|adventure|genius|chairs|mood|style|instruments?|interlude|background)\b
   | \b(?:summer|beach|bank|spring|sunny|ski|on|package|city)\ holidays?\b | \bholidays?\ (?:in|to|abroad|romance|read)\b
   | \bmetal\ (?:detect\w*|work\w*|shop)\b | \bpop\ (?:quiz|up|ups|culture|over|out)\b
-  | \bpop\ (?:by|corn)\b | \bsoda\ pop\b | \bjazz\ (?:up|hands)\b | \bthirst\ traps?\b | \b(?:friend|named|boyfriend|brother|son)\ christian\b
+  | \bpop\ (?:by(?!\ [\ue000-\uf8ff])|corn)\b | \bsoda\ pop\b | \bjazz\ (?:up|hands)\b | \bthirst\ traps?\b | \b(?:friend|named|boyfriend|brother|son)\ christian\b
   | \bsoul\ (?:search\w*|mates?|food|cycle|crushing)\b | \b(?:my|your|his|her)\ soul\b
   | \b(?:feeling|got|have|having|with|monday|winter|sunday|baby|school|work|vacation)\ (?:the\ )?blues\b(?!\ (?:{MUSIC}|{INSTRUMENT}))
   | \b(?:in|out\ of)\ (?:a|this|my)\ (?:funk|trance)\b | \b(?:fire|running|football|basketball|soccer)\ drills?\b
