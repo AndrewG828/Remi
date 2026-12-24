@@ -582,7 +582,8 @@ class Matcher:
             fits = [np.maximum(x, y * np.where(x >= 0.7, 1.0, _HEARSAY)) for x, y in zip(own, listed, strict=True)]
             best = np.max([*own, *listed], axis=0)
             played = self._insisted(f)
-            if played.any() and np.minimum(np.bincount(a.owner[limits & played & (best >= 0.4)]), 3).sum() < size:
+            bar = 0.7 if any(songsets.kind(s) == "sound" for s in f.sets) else 0.4
+            if played.any() and np.minimum(np.bincount(a.owner[limits & played & (best >= bar)]), 3).sum() < size:
                 limits = self.limits(r, insist=False)
             top = np.max(fits, axis=0)
             parts["genre"] = 0.8 * top + 0.2 * np.mean(fits, axis=0) if len(fits) > 1 else top
@@ -595,9 +596,9 @@ class Matcher:
                 partly = [np.all([a.has_genre(g) for g in (ask.genres[0], *ask.also)], axis=0)
                           for ask in f.asks]
                 real |= np.any(partly, axis=0) & (best >= 0.1)
-            some = (x for x in (0.7, 0.55, 0.4) if np.minimum(
+            some = (x for x in (0.7, 0.55, 0.4) if x >= bar and np.minimum(
                 np.bincount(a.owner[limits & played & (best >= x)]), 3).sum() >= size)
-            real |= played & (best >= next(some, 0.4))
+            real |= played & (best >= next(some, bar))
             if r.artists:
                 mine = np.isin(a.owner, r.artists)
                 bars = (x for x in (0.7, 0.55, 0.4) if (limits & mine & (best >= x)).sum() >= size)
