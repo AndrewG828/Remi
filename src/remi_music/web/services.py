@@ -54,6 +54,7 @@ class Services:
     library_home: Path | None = None
     database: Postgres | None = None
     usage: SpotifyUsage | None = None
+    artwork: Cache = field(default_factory=Cache, repr=False)
     matcher: Callable[[], Matcher | None] = lambda: None
     editor: Editor | None = None
     _me_lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
@@ -128,6 +129,7 @@ def default_services(settings: Settings | None = None, *, usage: SpotifyUsage | 
     return Services(
         _embedder=encoder,
         usage=usage,
+        artwork=spotify_cache or cache,
         library_home=s.home,
         catalog=catalog,
         load_taste=lambda: TasteProfile.load(s.history_path),

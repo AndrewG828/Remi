@@ -11,6 +11,12 @@ from typing import Any
 
 from .storage import Postgres
 
+_SELECT_MANY = "SELECT k, v, ts FROM kv WHERE k IN ({})"
+
+
+def _marks(keys: list[str]) -> str:
+    return ", ".join("?" * len(keys)) or "NULL"
+
 
 class Cache:
     def __init__(self, path: Path | str = ":memory:", ttl_seconds: int = 7 * 24 * 3600):
@@ -31,12 +37,20 @@ class Cache:
             return None
         return json.loads(value)
 
+    def get_many(self, keys: list[str], ttl: float) -> dict[str, Any]:
+        oldest = time.time() - ttl
+        return {k: json.loads(v) for k, v, ts in self._read_many(keys) if ts >= oldest}
+
     def set(self, key: str, value: Any) -> None:
         self._write(key, json.dumps(value), time.time())
 
     def _read(self, key: str) -> Any:
         with self._lock:
             return self._db.execute("SELECT v, ts FROM kv WHERE k = ?", (key,)).fetchone()
+
+    def _read_many(self, keys: list[str]) -> Any:
+        with self._lock:
+            return self._db.execute(_SELECT_MANY.format(_marks(keys)), tuple(keys)).fetchall()
 
     def _write(self, key: str, payload: str, now: float) -> None:
         with self._lock:
@@ -55,6 +69,10 @@ class SharedCache(Cache):
     def _read(self, key: str) -> Any:
         with self._database.read() as db:
             return db.execute("SELECT v, ts FROM kv WHERE k = ?", (key,)).fetchone()
+
+    def _read_many(self, keys: list[str]) -> Any:
+        with self._database.read() as db:
+            return db.execute(_SELECT_MANY.format(_marks(keys)), tuple(keys)).fetchall()
 
     def _write(self, key: str, payload: str, now: float) -> None:
         with self._database.read() as db:

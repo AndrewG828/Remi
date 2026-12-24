@@ -267,6 +267,9 @@ def test_preferences_comparisons_and_cache(database):
         cache.set("k", value)
         assert SharedCache(database).get("k") == value
     assert cache.get("k", ttl=-1) is None and cache.get("missing") is None
+    cache.set("none", None)
+    assert cache.get_many(["k", "none", "missing"], ttl=60) == {"k": value, "none": None}
+    assert cache.get_many([], ttl=60) == {} and cache.get_many(["k"], ttl=-1) == {}
 
 
 def test_the_request_stays_open_until_its_job_is_done(servers, monkeypatch):

@@ -44,13 +44,20 @@ export function Taste({
   }, [grid]);
   const artistCount = columns * ARTIST_ROWS;
   const [error, setError] = useState<string | null>(null);
+  const [filling, setFilling] = useState(false);
   const { toggle, isCurrent, playing } = usePlayer();
 
   const load = () => {
     setError(null);
+    const url = `/api/taste?artists=${MAX_ARTISTS}`;
     api
-      .get<TasteData>(`/api/taste?artists=${MAX_ARTISTS}`)
-      .then(setData)
+      .get<TasteData>(`${url}&ready=true`)
+      .then((ready) => {
+        setData(ready);
+        if (ready.complete) return;
+        setFilling(true);
+        void api.get<TasteData>(url).then(setData, () => {}).finally(() => setFilling(false));
+      })
       .catch((e) => setError(e.message));
   };
   useEffect(load, []);
@@ -158,7 +165,7 @@ export function Taste({
                 <li key={a.name} className="artist">
                   <button className="artist__btn" disabled={creating} onClick={() => onStartFrom(`${a.name} vibes`)} data-testid={`button-artist-${i}`}>
                     <div className="artist__img">
-                      <Cover src={a.image_url} alt="" round />
+                      <Cover src={a.image_url} alt="" round pending={filling} />
                       <span className="artist__rank mono">{i + 1}</span>
                       <span className="artist__go" aria-hidden>
                         <Plus size={18} />
@@ -186,7 +193,7 @@ export function Taste({
                     <li key={t.key} className={`mini ${isCurrent(t) ? "mini--current" : ""}`}>
                       <span className="mini__n mono">{i + 1}</span>
                       <div className="track__art">
-                        <Cover src={t.image_url} alt="" size={40} />
+                        <Cover src={t.image_url} alt="" size={40} pending={filling} />
                         {t.has_preview && (
                           <button
                             className={`play-overlay ${on ? "play-overlay--on" : ""}`}
@@ -214,7 +221,10 @@ export function Taste({
               <div className="section-head">
                 <h2 id="genres-h">Genre mix</h2>
               </div>
-              <ul className="genres">
+              <ul className="genres" aria-busy={filling}>
+                {filling && !data.genres.length && Array.from({ length: 6 }, (_, i) => (
+                  <li key={i} className="skeleton skeleton--line" aria-hidden />
+                ))}
                 {data.genres.map((g) => (
                   <li key={g.genre} className="genre">
                     <div className="genre__row">

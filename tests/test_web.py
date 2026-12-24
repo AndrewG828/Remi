@@ -551,6 +551,41 @@ def test_taste_view_is_memoized_until_the_profile_changes(env):
     assert client.get("/api/taste").json()["stats"]["tracks"] == 3 and len(calls) > n
 
 
+def test_taste_view_is_ready_before_its_artwork(env):
+    client, _, _, store = env
+    catalog = client.app.state.services.catalog
+    calls = []
+    for name in ("artist_info", "artist_tags", "find_track"):
+        real = getattr(catalog, name, None)
+        if real:
+            setattr(catalog, name, lambda *a, real=real, **k: calls.append(a) or real(*a, **k))
+    ready = client.get("/api/taste?ready=true").json()
+    assert not ready["complete"] and not calls
+    full = client.get("/api/taste").json()
+    assert full["complete"] and calls
+    assert [t["key"] for t in ready["tracks"]] == [t["key"] for t in full["tracks"]]
+    assert [a["name"] for a in ready["artists"]] == [a["name"] for a in full["artists"]]
+    n = len(calls)
+    store["taste"].add(Track("Fireworks", "Drake"), 1.0)
+    again = client.get("/api/taste?ready=true&artists=23").json()
+    assert again["complete"] and again["tracks"][0]["image_url"] and len(calls) == n
+
+
+def test_taste_view_looks_up_only_what_failed(env, monkeypatch):
+    client, _, spotify, _ = env
+    real = spotify.cover_art
+
+    def offline(*args):
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(spotify, "cover_art", offline)
+    assert not client.get("/api/taste").json()["complete"]
+    monkeypatch.setattr(spotify, "cover_art", real)
+    monkeypatch.setattr(client.app.state.services.catalog, "artist_tags", offline)
+    view = client.get("/api/taste").json()
+    assert view["complete"] and view["genres"] and view["tracks"][1]["image_url"]
+
+
 def test_contributions_include_learned_embedding():
     from remi_music.models import Candidate
     from remi_music.recommender import Weights

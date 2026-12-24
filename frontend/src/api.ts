@@ -82,6 +82,7 @@ export interface Taste {
   artists: { name: string; weight: number; image_url: string | null }[];
   tracks: Track[];
   genres: { genre: string; share: number }[];
+  complete: boolean;
   stats: { tracks: number; artists: number; synced_at: number | null };
 }
 

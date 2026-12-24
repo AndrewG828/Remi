@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import asdict, replace
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -121,6 +122,9 @@ def intent_json(i: Intent) -> dict:
     data["reference_tracks"] = [{"name": t.name, "artist": t.artist} for t in i.reference_tracks]
     data["heard"] = heard(i)
     return data
+
+
+ARTWORK_TTL = 30 * 86400
 
 
 def track_json(t: Track) -> dict:
@@ -359,50 +363,74 @@ def create_app(services: Services, jobs: JobManager | None = None,
         return (services.history_mtime(), len(taste.tracks), len(taste.artist_weights))
 
     @app.get("/api/taste")
-    def taste_view(artists: int = 24, tracks: int = 20, genres: int = 12) -> dict:
+    def taste_view(artists: int = 24, tracks: int = 20, genres: int = 12, ready: bool = False) -> dict:
+        """The whole view, or with `ready` only what needs no catalog lookups."""
         taste = services.taste()
         key = (artists, tracks, genres, *taste_fingerprint(taste))
+        if ready:
+            return taste_memo.get(key) or compute_taste_view(taste, artists, tracks, genres, look_up=False)
         with taste_lock:
             if key not in taste_memo:
+                view = compute_taste_view(taste, artists, tracks, genres, look_up=True)
+                if not view["complete"]:
+                    return view
                 taste_memo.clear()
-                taste_memo[key] = compute_taste_view(taste, artists, tracks, genres)
+                taste_memo[key] = view
             return taste_memo[key]
 
-    def compute_taste_view(taste, artists: int, tracks: int, genres: int) -> dict:
-        norm_w = taste.normalized_artists()
+    def artist_picture(name: str) -> str | None:
         info = getattr(services.catalog, "artist_info", None)
-        top_artists = []
-        for name in taste.top_artists(artists):
-            image = None
-            if info:
-                try:
-                    a = info(name)
-                    image = a.get("picture_big") or a.get("picture_medium") if a else None
-                except Exception:
-                    image = None
-            top_artists.append({"name": name, "weight": round(norm_w.get(norm(name), 0.0), 3),
-                                "image_url": image})
-        top_keys = sorted(taste.track_weights, key=lambda k: -taste.track_weights[k])
+        a = info(name) if info else None
+        return a.get("picture_big") or a.get("picture_medium") if a else None
+
+    def track_artwork(t: Track) -> dict:
+        finder = getattr(services.catalog, "find_track", None)
+        hit = finder(t.name, t.artist) if finder else None
+        image = t.image_url or (hit.image_url if hit else None)
+        if not image and services.logged_in():
+            image = services.spotify().cover_art(t.name, t.artist)
+        return {"image_url": image, "deezer_id": t.deezer_id or (hit.deezer_id if hit else None)}
+
+    def compute_taste_view(taste, artists: int, tracks: int, genres: int, *, look_up: bool) -> dict:
+        norm_w = taste.normalized_artists()
+        names, tagged = taste.top_artists(artists), taste.top_artists(genres)
+        top_keys = [k for k in sorted(taste.track_weights, key=lambda k: -taste.track_weights[k])
+                    if k in taste.tracks][:tracks]
+        wanted = {f"art:artist:{n.casefold()}": partial(artist_picture, n) for n in names}
+        wanted |= {f"art:tags:{n.casefold()}": partial(services.catalog.artist_tags, n) for n in tagged}
+        for t in map(taste.tracks.get, top_keys):
+            wanted[f"art:track:{t.feedback_key}"] = partial(track_artwork, t)
+        found = services.artwork.get_many(list(wanted), ARTWORK_TTL)
+
+        def fetch(key: str) -> None:
+            try:
+                value = wanted[key]()
+            except Exception:
+                return
+            found[key] = value
+            services.artwork.set(key, value)
+
+        if look_up:
+            with ThreadPoolExecutor(6) as pool:
+                list(pool.map(fetch, [k for k in wanted if k not in found]))
+
         top_tracks = []
         for k in top_keys:
-            t = taste.tracks.get(k)
-            if t is None:
-                continue
-            top_tracks.append({**track_json(enrich(t)), "weight": round(taste.track_weights[k], 3)})
-            if len(top_tracks) >= tracks:
-                break
+            t = taste.tracks[k]
+            art = found.get(f"art:track:{t.feedback_key}") or {}
+            top_tracks.append({**track_json(replace(t, image_url=t.image_url or art.get("image_url"),
+                                                    deezer_id=t.deezer_id or art.get("deezer_id"))),
+                               "weight": round(taste.track_weights[k], 3)})
         mix: dict[str, float] = {}
-        for name in taste.top_artists(genres):
-            try:
-                tags = services.catalog.artist_tags(name)
-            except Exception:
-                tags = []
-            for rank, g in enumerate(tags[:3]):
+        for name in tagged:
+            for rank, g in enumerate((found.get(f"art:tags:{name.casefold()}") or [])[:3]):
                 mix[g] = mix.get(g, 0.0) + norm_w.get(norm(name), 0.0) / (rank + 1)
         total = sum(mix.values()) or 1.0
         genre_mix = [{"genre": g, "share": round(v / total, 3)}
                      for g, v in sorted(mix.items(), key=lambda kv: -kv[1])[:8]]
-        return {"artists": top_artists, "tracks": top_tracks, "genres": genre_mix,
+        return {"artists": [{"name": n, "weight": round(norm_w.get(norm(n), 0.0), 3),
+                             "image_url": found.get(f"art:artist:{n.casefold()}")} for n in names],
+                "tracks": top_tracks, "genres": genre_mix, "complete": len(found) == len(wanted),
                 "stats": {"tracks": len(taste.tracks), "artists": len(taste.artist_weights),
                           "synced_at": services.history_mtime()}}
 
