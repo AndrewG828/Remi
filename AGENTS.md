@@ -15,6 +15,9 @@ Keep personal data, tokens, model files and generated frontend assets out of Git
   not on a handpicked playlist or the training data.
 - Bind SQL values. Test new and existing databases when changing persistence.
   Adding a column to CREATE TABLE does not upgrade an existing table.
+- Every push to `main` deploys remi-music.vercel.app, so work on a branch.
+- Point `REMI_TEST_DATABASE_URL` only at a disposable database: the Postgres tests
+  delete everything in its `public` schema. Without it those tests are skipped.
 
 ## Comments
 
