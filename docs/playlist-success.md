@@ -252,3 +252,36 @@ requested song now opens the playlist, and none went the other way. The gain is
 small and the reading fixes did not add a pass here. Exclusions are the weakest
 kind. Other genres were not measured again, so there is no new overall score.
 These 80 prompts are now retired.
+
+## Plain wording without a model
+
+Remi now reads a few more ways people name things. "Orbital's Halcyon" and
+"codeine crazy future" are a song and its artist. "In SOPHIE's lane" and "think
+Burial" ask for music like that artist. "No Poison" in a glam metal request
+leaves out the band. "Skipping obvious hits" asks for deeper cuts, and "no slow
+songs" keeps slow songs out. A song named with its singer no longer fills the
+playlist with that singer, and "vocal-heavy" is about singing, not a heavy mood.
+"Bass-heavy drill" stays drill.
+
+The work was done on 200 practice prompts, then compared on 200 new prompts
+across all eight genres. Remi ran without a model. Claude Sonnet 4.6 was not
+available for this round, so a smaller model graded each playlist twice with the
+rubric above. It is much stricter than Sonnet 4.6, mostly on requests for music
+like an artist or song, so these numbers show the difference between the two
+versions only. They cannot be compared with the other tables in this document
+or with the 95% target.
+
+| Kind, of 40 | Previous main | This change |
+|---|---:|---:|
+| Activity | 24.5 | 25 |
+| Artist | 18.5 | 20 |
+| Exclusion | 14 | 14.5 |
+| Mood | 30.5 | 30.5 |
+| Song | 15 | 17.5 |
+| Total, of 200 | 102.5 (51.2%) | 107.5 (53.8%) |
+
+Twenty-nine playlists changed. Seven passed more often and one passed less
+often, a grunge playlist that sat on the pass line in both versions. On the
+practice prompts the same grader gave 120 of 200 before and 125.5 after. K-pop
+is still the weakest genre and exclusions the weakest kind. These 200 prompts
+are now retired.
