@@ -170,6 +170,9 @@ class Table(Generic[T]):
                 later = self.at(words, i + 1)
                 if later and later[0] >= hit[0]:
                     hit = None
+            longer = (self.at(words, j) for j in range(i + 1, i + hit[0])) if hit and self.exact else ()
+            if hit and any(later and later[0] > hit[0] for later in longer):
+                hit = None
             if hit:
                 found.append((i, *hit))
                 words[i:i + hit[0]] = [GAP] * hit[0]
