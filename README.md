@@ -76,7 +76,7 @@ retrieval pass; this tests ranking, not the quality of different catalogs.
 - **M2:** ALS and item2vec on collected playlists only, with offline tests for continuation and artist discovery.
 - **M3:** learned ranker (LightGBM LambdaRank) using feedback (skips/saves), sequential model
   (SASRec-style) for "what you're into right now".
-- **M4:** opt-in shared server for invited friends. Hosting is separate; see Shared mode below.
+- **M4:** opt-in shared server for invited friends. See Shared mode and Hosting below.
 
 ## How recommendations work
 
@@ -535,9 +535,31 @@ model uses heuristic ranking. All accounts share the Spotify request budget and 
 the daily sync schedule is per account. Sessions last up to seven days. Sign out on
 shared devices. Signing out ends that browser session, not other devices or the saved library.
 Spotify credentials and sessions are in memory only, so restarting signs everyone out.
-Do not run multiple workers or replicas. Playback controls target the signed-in user's
+Do not run multiple workers or replicas of `remi serve`; use the Vercel setup below for that. Playback controls target the signed-in user's
 [active Premium device](https://developer.spotify.com/personal/documentation/web-api/reference/start-a-users-playback);
 the in-app player is still for previews.
+
+### Hosting on Vercel with Neon
+
+`server.py` runs shared mode on Vercel with sign-ins, mixes, history and Spotify limits in
+Postgres. Any number of server copies can share one database, and restarts keep people signed in.
+
+1. Import the repo at [vercel.com/new](https://vercel.com/new). `vercel.json` sets the framework,
+   region and time limit.
+2. Under the project's **Storage** tab, add Neon. It sets `DATABASE_URL`. Tables are created on
+   first use.
+3. Set `SPOTIFY_CLIENT_ID` and keep Vercel's system environment variables enabled.
+4. In the Spotify dashboard, add `https://<production domain>/callback` as a redirect URI and
+   each friend under User Management.
+5. Deploy. Only the production domain works; preview addresses return "Unexpected host".
+
+The database stores a hash of each session cookie. Spotify credentials are encrypted with a key
+derived from the cookie, so a copy of the database alone cannot use them. Libraries, mixes and
+history are not encrypted by Remi. Local libraries are not copied; each account starts empty and
+syncs after sign-in.
+
+To run the Postgres tests, point `REMI_TEST_DATABASE_URL` at a disposable database. They delete
+everything in its `public` schema.
 
 ### Web architecture
 

@@ -20,6 +20,7 @@ from ..match import Matcher, load_matcher
 from ..models import Track
 from ..spotify import SpotifyAuth, SpotifyClient, TokenStore
 from ..spotify.usage import SpotifyRateLimit, SpotifyUsage
+from ..storage import Postgres
 from .jobs import Job
 
 
@@ -51,6 +52,7 @@ class Services:
     history_mtime: Callable[[], float | None] = lambda: None
     llm: bool = False
     library_home: Path | None = None
+    database: Postgres | None = None
     usage: SpotifyUsage | None = None
     matcher: Callable[[], Matcher | None] = lambda: None
     editor: Editor | None = None
@@ -103,7 +105,8 @@ class Services:
 
 
 def default_services(settings: Settings | None = None, *, usage: SpotifyUsage | None = None,
-                     token_store: TokenStore | None = None, encoder: Embedder | None = None) -> Services:
+                     token_store: TokenStore | None = None, encoder: Embedder | None = None,
+                     spotify_cache: Cache | None = None) -> Services:
     """Keep account data under settings.home, optionally sharing the API budget."""
     s = settings or load_settings()
     s.home.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -120,7 +123,7 @@ def default_services(settings: Settings | None = None, *, usage: SpotifyUsage | 
     def spotify() -> SpotifyClient:
         if auth is None:
             raise RuntimeError("SPOTIFY_CLIENT_ID is not set. Add it to .env (see .env.example).")
-        return SpotifyClient(auth.access_token, cache, usage=usage)
+        return SpotifyClient(auth.access_token, spotify_cache or cache, usage=usage)
 
     return Services(
         _embedder=encoder,

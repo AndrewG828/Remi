@@ -1,35 +1,35 @@
 """Account-scoped local snapshots, independent of the Spotify library and cache."""
 
 import json
-import sqlite3
 import time
 import uuid
-from contextlib import closing
 from pathlib import Path
+
+from ..storage import Postgres, storage
+
+SCHEMA = """
+    CREATE TABLE IF NOT EXISTS playlists (
+        {rowid} id TEXT PRIMARY KEY, owner TEXT NOT NULL, saved INTEGER NOT NULL,
+        updated DOUBLE PRECISION NOT NULL, snapshot TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS by_owner ON playlists(owner, saved, updated);
+    CREATE TABLE IF NOT EXISTS spotify_links (
+        playlist_id TEXT PRIMARY KEY REFERENCES playlists(id) ON DELETE CASCADE,
+        spotify_id TEXT NOT NULL, url TEXT NOT NULL, snapshot TEXT NOT NULL
+    );
+"""
 
 
 class PlaylistStore:
-    def __init__(self, home: Path):
-        home.mkdir(parents=True, exist_ok=True)
-        self.path = home / "playlists.sqlite3"
-        with closing(sqlite3.connect(self.path)) as db:
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS playlists (
-                    id TEXT PRIMARY KEY, owner TEXT NOT NULL, saved INTEGER NOT NULL,
-                    updated REAL NOT NULL, snapshot TEXT NOT NULL
-                )
-            """)
-            db.execute("CREATE INDEX IF NOT EXISTS by_owner ON playlists(owner, saved, updated)")
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS spotify_links (
-                    playlist_id TEXT PRIMARY KEY REFERENCES playlists(id) ON DELETE CASCADE,
-                    spotify_id TEXT NOT NULL, url TEXT NOT NULL, snapshot TEXT NOT NULL
-                )
-            """)
+    def __init__(self, home: Path | Postgres):
+        self._store = storage(home, "playlists")
+        self._store.prepare(SCHEMA)
+
+    def version(self, owner: str):
+        return self._store.version("playlists", owner)
 
     def get_link(self, owner: str, playlist_id: str) -> dict | None:
-        with closing(sqlite3.connect(self.path)) as db:
-            db.row_factory = sqlite3.Row
+        with self._store.read() as db:
             row = db.execute("""
                 SELECT spotify_id, url, spotify_links.snapshot FROM spotify_links
                 JOIN playlists ON playlist_id = id WHERE owner = ? AND id = ?
@@ -37,10 +37,12 @@ class PlaylistStore:
             return dict(row) if row else None
 
     def set_link(self, owner: str, playlist_id: str, spotify_id: str, url: str, snapshot: str):
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with self._store.write(f"playlists:{owner}") as db:
             result = db.execute("""
-                INSERT OR REPLACE INTO spotify_links
+                INSERT INTO spotify_links (playlist_id, spotify_id, url, snapshot)
                 SELECT id, ?, ?, ? FROM playlists WHERE owner = ? AND id = ?
+                ON CONFLICT(playlist_id) DO UPDATE SET spotify_id = excluded.spotify_id,
+                    url = excluded.url, snapshot = excluded.snapshot
             """, (spotify_id, url, snapshot, owner, playlist_id))
             if not result.rowcount:
                 raise ValueError("This playlist is no longer available.")
@@ -48,8 +50,7 @@ class PlaylistStore:
 
     def enrich(self, owner: str, playlist_id: str, updates: dict[str, dict]):
         """Patch just display fields, never undo a concurrent edit or change recency."""
-        with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("BEGIN IMMEDIATE")
+        with self._store.write(f"playlists:{owner}") as db:
             row = db.execute("SELECT snapshot FROM playlists WHERE owner = ? AND id = ?",
                              (owner, playlist_id)).fetchone()
             if not row:
@@ -64,12 +65,12 @@ class PlaylistStore:
                        (json.dumps(data), owner, playlist_id))
 
     def list_for(self, owner: str, playlist_id: str | None = None) -> list[dict]:
-        with closing(sqlite3.connect(self.path)) as db:
+        with self._store.read() as db:
             rows = db.execute("""
                 SELECT id, saved, updated, p.snapshot, spotify_id, url FROM playlists p
                 LEFT JOIN spotify_links ON playlist_id = id
-                WHERE owner = ? AND (? IS NULL OR id = ?) ORDER BY updated DESC, p.rowid DESC
-            """, (owner, playlist_id, playlist_id))
+                WHERE owner = ? AND id = COALESCE(?, id) ORDER BY updated DESC, p.rowid DESC
+            """, (owner, playlist_id))
             items = []
             for pid, saved, updated, data, sid, url in rows:
                 row = json.loads(data)
@@ -96,15 +97,13 @@ class PlaylistStore:
                 snapshot["starter_tracks"] = starter_tracks
             if has_direction:
                 snapshot["has_direction"] = True
-        with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("PRAGMA foreign_keys = ON")
-            db.execute("BEGIN IMMEDIATE")
+        with self._store.write(f"playlists:{owner}") as db:
             updated = time.time()
             if playlist_id is None:
                 playlist_id = uuid.uuid4().hex
                 db.execute("""
                     INSERT INTO playlists (id, owner, saved, updated, snapshot) VALUES (?, ?, ?, ?, ?)
-                    """, (playlist_id, owner, saved, updated, json.dumps(snapshot, allow_nan=False)))
+                    """, (playlist_id, owner, int(saved), updated, json.dumps(snapshot, allow_nan=False)))
             else:
                 previous = db.execute("SELECT snapshot FROM playlists WHERE owner=? AND id=?",
                                       (owner, playlist_id)).fetchone()
@@ -117,16 +116,16 @@ class PlaylistStore:
                 result = db.execute("""
                     UPDATE playlists SET saved = ?, updated = ?, snapshot = ?
                     WHERE owner = ? AND id = ?
-                """, (saved, updated, json.dumps(snapshot, allow_nan=False), owner, playlist_id))
+                """, (int(saved), updated, json.dumps(snapshot, allow_nan=False), owner, playlist_id))
                 if not result.rowcount:
                     return None
             if not saved:
                 db.execute("""
-                    DELETE FROM playlists WHERE id IN (
+                    DELETE FROM playlists WHERE owner = ? AND saved = 0 AND id NOT IN (
                         SELECT id FROM playlists WHERE owner = ? AND saved = 0
-                        ORDER BY updated DESC, rowid DESC LIMIT -1 OFFSET 50
+                        ORDER BY updated DESC, rowid DESC LIMIT 50
                     )
-                """, (owner,))
+                """, (owner, owner))
         return dict(snapshot, id=playlist_id, saved=saved, updated=updated)
 
 

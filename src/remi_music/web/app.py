@@ -139,8 +139,9 @@ def create_app(services: Services, jobs: JobManager | None = None,
     previews = PreviewCache()
     usage = getattr(services, "usage", None) or SpotifyUsage()
     home = services.library_home or load_settings().home
-    playlists = PlaylistStore(home)
-    evaluations = Evaluations(home)
+    saved = getattr(services, "database", None) or home
+    playlists = PlaylistStore(saved)
+    evaluations = Evaluations(saved)
     ranking = engine.Ranking(home, getattr(services, "matcher", None), getattr(services, "editor", None))
     app.state.ranking = ranking
     login_state: dict[str, Any] = {"status": "idle", "error": None, "url": None}
@@ -165,7 +166,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
             return None
 
     @lru_cache(maxsize=1)
-    def search_index(account: str | None, history_version: float | None, playlist_version: int):
+    def search_index(account: str | None, history_version: float | None, playlist_version: int | str | None):
         owner = f"spotify:{account}" if account else "guest"
         return search.build_index(owner, services.taste() if account else None,
                                   library(account) if account else None, playlists.list_for(owner))
@@ -190,7 +191,8 @@ def create_app(services: Services, jobs: JobManager | None = None,
             account = services.cached_account()
             if not account:
                 return search.empty()
-        index = search_index(account, services.history_mtime(), playlists.path.stat().st_mtime_ns)
+        owner = f"spotify:{account}" if account else "guest"
+        index = search_index(account, services.history_mtime(), playlists.version(owner))
         results = search.lookup(index, query)
         results["tracks"] = [track_json(t) for t in results["tracks"]]
         return results
@@ -220,7 +222,7 @@ def create_app(services: Services, jobs: JobManager | None = None,
         return local_index(services.taste(), owner, library())
 
     register_spotify_actions(app, services, jobs, playlists, playlist_owner, local_matches)
-    feedback = Feedback(home)
+    feedback = Feedback(saved)
     register_feedback(app, feedback, playlist_owner)
 
     @app.get("/api/spotify-usage")

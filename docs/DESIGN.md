@@ -16,4 +16,5 @@ Python package in `src/remi_music/` (Typer CLI, FastAPI server) and a Vite + Rea
 - Local files and SQLite under `REMI_HOME`; shared mode keeps one directory per Spotify account.
 - Spotify access goes through one client with a shared request budget and cooldown (`spotify/usage.py`).
 - Spotify sync data is not used for training or evaluation.
-- One server process: Spotify sessions are held in memory.
+- `remi serve` is one process with Spotify sessions in memory.
+- Hosted mode (`server.py`, `web/hosted.py`) keeps sessions, libraries, jobs and Spotify limits in Postgres, so several servers can share them. `storage.py` gives SQLite and Postgres one interface.

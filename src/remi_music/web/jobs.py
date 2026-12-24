@@ -58,13 +58,13 @@ class JobManager:
             for old in sorted(self._jobs.values(), key=lambda j: j.created)[: -self._keep]:
                 if old.status in ("done", "error"):
                     self._jobs.pop(old.id, None)
-        pool = self._pool
-        if kind == "sync":
-            pool = self._sync
-        elif kind in {"save", "play", "spotify-update", "spotify_update"}:
-            pool = self._spotify
-        pool.submit(self._run, job, fn)
+        self._pool_for(kind).submit(self._run, job, fn)
         return job
+
+    def _pool_for(self, kind: str) -> ThreadPoolExecutor:
+        if kind == "sync":
+            return self._sync
+        return self._spotify if kind in {"save", "play", "spotify-update"} else self._pool
 
     def get(self, job_id: str) -> Job | None:
         return self._jobs.get(job_id)

@@ -1,4 +1,4 @@
-"""Opt-in, single-process shared server. No fallback to the local owner's login."""
+"""Opt-in shared server. No fallback to the local owner's login."""
 
 from __future__ import annotations
 
@@ -107,6 +107,26 @@ class Registry:
             self.prune()
             return self.sessions.get(sid)
 
+    def start_flow(self, old: str, state: str, verifier: str) -> str:
+        key = secrets.token_urlsafe(32)
+        with self.lock:
+            self.prune()
+            self.flows.pop(old, None)
+            if len(self.flows) >= 128:
+                raise HTTPException(429, "Too many pending logins. Try again later.")
+            self.flows[key] = Flow(state, verifier, time.monotonic() + FLOW_TTL)
+        return key
+
+    def take_flow(self, key: str, state: str) -> str | None:
+        """Each sign-in attempt can finish once, in the browser that started it."""
+        with self.lock:
+            self.prune()
+            flow = self.flows.get(key)
+            if not flow or state != flow.state:
+                return None
+            del self.flows[key]
+            return flow.verifier
+
     def _session(self, account: Account) -> str:
         sid = secrets.token_urlsafe(32)
         self.sessions[sid] = Session(account, secrets.token_urlsafe(16), time.monotonic() + SESSION_TTL)
@@ -153,7 +173,7 @@ class Registry:
             return self._session(account)
 
 
-def create_shared_app(settings: Settings, origin: str) -> FastAPI:
+def create_shared_app(settings: Settings, origin: str, registry: Registry | None = None) -> FastAPI:
     """Serve the UI and its OAuth callback on the same trusted origin."""
     settings.require("spotify_client_id")
     origin = origin.rstrip("/")
@@ -164,7 +184,7 @@ def create_shared_app(settings: Settings, origin: str) -> FastAPI:
             or not (secure or (url.scheme == "http" and url.hostname in {"127.0.0.1", "::1"}))):
         raise ValueError("Use an HTTPS origin without a path, or http://127.0.0.1:8000 for local testing.")
     settings = replace(settings, spotify_redirect_uri=origin + "/callback")
-    registry = Registry(settings)
+    registry = registry or Registry(settings)
     app = FastAPI(openapi_url=None)
     app.state.registry = registry
     prefix = "__Host-" if secure else ""
@@ -223,12 +243,7 @@ def create_shared_app(settings: Settings, origin: str) -> FastAPI:
                                 headers={"Retry-After": str(max(1, ceil(retry_at - time.time())))})
         auth = SpotifyAuth(settings.spotify_client_id, settings.spotify_redirect_uri, MemoryTokens())
         target, state, verifier = auth.authorize(choose_account=True)
-        key = secrets.token_urlsafe(32)
-        with registry.lock:
-            registry.flows.pop(request.cookies.get(flow_cookie, ""), None)
-            if len(registry.flows) >= 128:
-                raise HTTPException(429, "Too many pending logins. Try again later.")
-            registry.flows[key] = Flow(state, verifier, time.monotonic() + FLOW_TTL)
+        key = registry.start_flow(request.cookies.get(flow_cookie, ""), state, verifier)
         response = JSONResponse({"url": target})
         response.set_cookie(flow_cookie, key, max_age=FLOW_TTL, **cookie_options)
         return response
@@ -236,18 +251,16 @@ def create_shared_app(settings: Settings, origin: str) -> FastAPI:
     @app.get("/callback")
     def callback(request: Request, state: str = "", code: str = "", error: str = ""):
         key = request.cookies.get(flow_cookie, "")
-        with registry.lock:
-            flow = registry.flows.get(key)
-            if not flow or state != flow.state or request.state.session:
-                return RedirectResponse("/?login_error=expired", 303)
-            del registry.flows[key]
+        verifier = None if request.state.session else registry.take_flow(key, state)
+        if verifier is None:
+            return RedirectResponse("/?login_error=expired", 303)
         if error or not code:
             return RedirectResponse("/?login_error=denied", 303)
         try:
             if registry.usage.summary()["retry_at"]:
                 return RedirectResponse("/?login_error=paused", 303)
             auth = SpotifyAuth(settings.spotify_client_id, settings.spotify_redirect_uri, MemoryTokens())
-            token = auth.exchange(code, flow.verifier)
+            token = auth.exchange(code, verifier)
             profile = SpotifyClient(auth.access_token, usage=registry.usage).me()
             sid = registry.sign_in(profile, token)
         except SpotifyRateLimit:

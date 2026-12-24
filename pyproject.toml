@@ -17,6 +17,8 @@ dependencies = [
   "rich>=13.7",
   "fastapi>=0.110",
   "uvicorn>=0.29",
+  "psycopg[binary,pool]>=3.2",
+  "cryptography>=43",
 ]
 
 [project.optional-dependencies]
@@ -35,6 +37,12 @@ remi = "remi_music.cli:app"
 [tool.hatch.build.targets.wheel]
 packages = ["src/remi_music"]
 artifacts = ["src/remi_music/web/static/**"]
+
+[tool.vercel]
+entrypoint = "server:app"
+
+[tool.vercel.scripts]
+build = "npm --prefix frontend ci && npm --prefix frontend run build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

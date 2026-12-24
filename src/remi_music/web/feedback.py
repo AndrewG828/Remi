@@ -1,14 +1,13 @@
 """Explicit local preferences only. Playlist edits never write to this store."""
 
-import sqlite3
 from collections.abc import Callable
-from contextlib import closing
 from pathlib import Path
 
 from fastapi import FastAPI, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..models import Track
+from ..storage import Postgres, storage
 
 
 class FeedbackIn(BaseModel):
@@ -18,28 +17,30 @@ class FeedbackIn(BaseModel):
     less: bool = Field(strict=True)
 
 
+SCHEMA = """
+    CREATE TABLE IF NOT EXISTS play_less (
+        {rowid} owner TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, artist TEXT NOT NULL,
+        PRIMARY KEY(owner, key)
+    );
+"""
+
+
 class Feedback:
-    def __init__(self, home: Path):
-        self.path = home / "preferences.sqlite3"
-        with closing(sqlite3.connect(self.path)) as db:
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS play_less (
-                    owner TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, artist TEXT NOT NULL,
-                    PRIMARY KEY(owner, key)
-                )
-            """)
+    def __init__(self, home: Path | Postgres):
+        self._store = storage(home, "preferences")
+        self._store.prepare(SCHEMA)
 
     def keys(self, owner: str) -> frozenset[str]:
-        with closing(sqlite3.connect(self.path)) as db:
+        with self._store.read() as db:
             return frozenset(k for k, in db.execute("SELECT key FROM play_less WHERE owner=?", (owner,)))
 
     def choices(self, owner: str, change: FeedbackIn | None = None) -> list[dict]:
-        with closing(sqlite3.connect(self.path)) as db, db:
-            db.row_factory = sqlite3.Row
+        with self._store.write(f"preferences:{owner}") if change else self._store.read() as db:
             if change:
                 key = Track(change.name, change.artist).feedback_key
                 if change.less:
-                    db.execute("INSERT OR IGNORE INTO play_less (owner,key,name,artist) VALUES (?,?,?,?)",
+                    db.execute("INSERT INTO play_less (owner,key,name,artist) VALUES (?,?,?,?) "
+                               "ON CONFLICT DO NOTHING",
                                (owner, key, change.name, change.artist))
                 else:
                     db.execute("DELETE FROM play_less WHERE owner=? AND key=?", (owner, key))

@@ -2,16 +2,15 @@
 
 import json
 import secrets
-import sqlite3
 import time
 import uuid
-from contextlib import closing
 from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
+from ..storage import Postgres, storage
 from .eval_ranker import ranker_mode
 
 _RANKER = {"balanced": "balanced-v1", "fitted": "fitted-v1", "classic": "current-v2"}[ranker_mode()]
@@ -31,19 +30,21 @@ class Vote(BaseModel, extra="forbid"):
     keep_b: list[Index] = Field(max_length=10)
 
 
+SCHEMA = """
+    CREATE TABLE IF NOT EXISTS comparisons (
+        id TEXT PRIMARY KEY, owner TEXT NOT NULL, created DOUBLE PRECISION NOT NULL,
+        version TEXT NOT NULL, engine TEXT NOT NULL, request TEXT NOT NULL,
+        snapshot TEXT NOT NULL, swapped INTEGER NOT NULL, size INTEGER NOT NULL,
+        winner TEXT, vote TEXT, baseline_kept INTEGER, variant_kept INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS by_listener ON comparisons(owner, version, created);
+"""
+
+
 class Evaluations:
-    def __init__(self, home: Path):
-        self.path = home / "evaluations.sqlite3"
-        with closing(sqlite3.connect(self.path)) as db:
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS comparisons (
-                    id TEXT PRIMARY KEY, owner TEXT NOT NULL, created REAL NOT NULL,
-                    version TEXT NOT NULL, engine TEXT NOT NULL, request TEXT NOT NULL,
-                    snapshot TEXT NOT NULL, swapped INTEGER NOT NULL, size INTEGER NOT NULL,
-                    winner TEXT, vote TEXT, baseline_kept INTEGER, variant_kept INTEGER
-                )
-            """)
-            db.execute("CREATE INDEX IF NOT EXISTS by_listener ON comparisons(owner, version, created)")
+    def __init__(self, home: Path | Postgres):
+        self._store = storage(home, "evaluations")
+        self._store.prepare(SCHEMA)
 
     def create(self, owner, request, engine, baseline, variant):
         if not baseline or len(baseline) != len(variant):
@@ -52,7 +53,7 @@ class Evaluations:
         a, b = (variant, baseline) if swapped else (baseline, variant)
         same = [t["key"] for t in a] == [t["key"] for t in b]
         result = dict(id=uuid.uuid4().hex, prompt=request["prompt"], a=a, b=b, identical=same)
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with self._store.write(f"evaluations:{owner}") as db:
             db.execute("""
                 INSERT INTO comparisons(id, owner, created, version, engine, request, snapshot, swapped, size)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -62,30 +63,28 @@ class Evaluations:
 
     @staticmethod
     def _find(db, owner, run_id):
-        db.row_factory = sqlite3.Row
         row = db.execute("SELECT * FROM comparisons WHERE owner=? AND id=?", (owner, run_id)).fetchone()
         if not row:
             raise HTTPException(404, "Comparison not found.")
         return row
 
     def replay(self, owner, run_id):
-        with closing(sqlite3.connect(self.path)) as db:
+        with self._store.read() as db:
             return json.loads(self._find(db, owner, run_id)["request"])
 
     @staticmethod
     def _summary(db, owner):
-        db.row_factory = sqlite3.Row
         return dict(db.execute("""
-            SELECT COUNT(*) AS total, COALESCE(SUM(winner='baseline'),0) AS baseline_wins,
-                   COALESCE(SUM(winner='variant'),0) AS variant_wins,
-                   COALESCE(SUM(winner='tie'),0) AS ties, COALESCE(SUM(baseline_kept),0) AS baseline_kept,
+            SELECT COUNT(*) AS total, COUNT(CASE WHEN winner='baseline' THEN 1 END) AS baseline_wins,
+                   COUNT(CASE WHEN winner='variant' THEN 1 END) AS variant_wins,
+                   COUNT(CASE WHEN winner='tie' THEN 1 END) AS ties,
+                   COALESCE(SUM(baseline_kept),0) AS baseline_kept,
                    COALESCE(SUM(variant_kept),0) AS variant_kept, COALESCE(SUM(size),0) AS tracks_per_side
             FROM comparisons WHERE owner=? AND version=? AND winner IS NOT NULL
         """, (owner, VERSION)).fetchone())
 
     def history(self, owner):
-        with closing(sqlite3.connect(self.path)) as db:
-            db.execute("BEGIN")
+        with self._store.write(f"evaluations:{owner}") as db:
             summary = self._summary(db, owner)
             rows = db.execute("""
                 SELECT id, request, winner FROM comparisons WHERE owner=? AND version=?
@@ -96,8 +95,7 @@ class Evaluations:
             return dict(summary=summary, recent=recent)
 
     def vote(self, owner, vote: Vote):
-        with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("BEGIN IMMEDIATE")
+        with self._store.write(f"evaluations:{owner}") as db:
             row = self._find(db, owner, vote.id)
             if row["vote"] and json.loads(row["vote"]) != vote.model_dump():
                 raise HTTPException(409, "You already rated this comparison.")

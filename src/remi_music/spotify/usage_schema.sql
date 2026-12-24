@@ -7,11 +7,11 @@ CREATE TABLE IF NOT EXISTS requests (
 
 CREATE TABLE IF NOT EXISTS cooldown (
     id INTEGER PRIMARY KEY CHECK (id = 1),
-    retry_at REAL NOT NULL,
+    retry_at DOUBLE PRECISION NOT NULL,
     reason TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS auto_pause (
     id INTEGER PRIMARY KEY CHECK (id = 1),
-    until_ts REAL NOT NULL
+    until_ts DOUBLE PRECISION NOT NULL
 );
