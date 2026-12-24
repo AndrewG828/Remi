@@ -141,6 +141,10 @@ def _words(text: str) -> list[str]:
     return [w for m in TOKEN.finditer(text.lower()) for w in split(m[0].replace("’", "'"))]
 
 
+def known(name: str) -> bool:
+    return " ".join(_words(name)) in _table().names
+
+
 def kind(name: str) -> str:
     return by_name()[name].kind
 

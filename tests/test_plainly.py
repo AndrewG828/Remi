@@ -85,3 +85,32 @@ def test_a_sound_asked_for_does_not_outweigh_the_style():
              "22Gz", "Sheff G", "Bizzy Banks", "CJ", "Lil Durk", "Digga D", "Sleepy Hallow", "Unknown T",
              "67", "ONEFOUR", "OFB"}
     assert sum(c.track.artist in known for c in picked) >= 7
+
+
+@pytest.mark.parametrize("prompt", [
+    "songs like “If We Were Vampires” by Jason Isbell",
+    "ten tender, literate Americana songs to pair with Jason Isbell’s “If We Were Vampires”",
+])
+def test_a_song_named_with_its_singer_does_not_ask_for_the_singer(prompt):
+    m = load_matcher()
+    r = m.request(m.read(prompt))
+    assert r.songs and not r.artists
+
+
+@pytest.mark.parametrize("prompt", [
+    "techno but skip vocal-heavy tracks",
+    "warehouse techno, nothing vocal-heavy",
+])
+def test_full_of_singing_left_out_asks_for_none(prompt):
+    f = read(prompt).facets
+    assert f.vocals == "i" and not f.avoid_cues
+
+
+@pytest.mark.parametrize("prompt", [
+    "horn-heavy funk",
+    "riff-heavy stoner rock",
+    "guitar-heavy indie, nothing synth-heavy",
+])
+def test_full_of_an_instrument_is_not_a_heavy_mood(prompt):
+    f = read(prompt).facets
+    assert "intense" not in f.cues and not f.avoid_cues

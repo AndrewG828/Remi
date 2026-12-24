@@ -429,6 +429,7 @@ class Matcher:
                 song = self.names.song(t.name, artist)
             if song is not None:
                 r.songs.append(song)
+                owners.update(norm(self.atlas.artists[k].name) for k in self._act(int(self.atlas.owner[song])))
             else:
                 r.missing.append(t)
         for name in i.seed_artists:
@@ -450,6 +451,10 @@ class Matcher:
         r.like = [max((j, *bands.get(j, ())), key=fans.__getitem__) for j in r.like]
         r.like = [j for j in dict.fromkeys(r.like) if j not in r.artists]
         return r
+
+    def _act(self, j: int) -> tuple[int, ...]:
+        leader = self.atlas.leader.get(j, j)
+        return leader, *self.atlas.bands.get(leader, ())
 
     def artist(self, name: str) -> int | None:
         """An artist the atlas has songs by."""

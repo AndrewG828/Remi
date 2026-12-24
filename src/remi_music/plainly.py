@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Sequence
 
-from . import vocab
+from . import songsets, vocab
 from .names import Names, tokens
 from .wording import phrases, styles
 
@@ -31,9 +31,11 @@ _NO_HITS = re.compile(r"\b(?:no|without|skip(?:ping)?|avoid(?:ing)?|minus|except
                       r"beyond|other than|past|stay(?:ing)? away from|steer(?:ing)? clear of)\b[^,.;!?]{0,30}?"
                       r"\b(?:hits|singles|overplayed|obvious|radio|famous|mainstream|well[\s-]known|popular|viral)\b", re.I)
 _LISTED = re.compile(r"\b(?:no|without|skip(?:ping)?|avoid(?:ing)?|minus|except|not|leav(?:e|ing) out|aren['’]?t|isn['’]?t|nothing)\b[^.;!?]*?\b(?:or|nor)\s+$", re.I)
+_FULL_OF = re.compile(r"\b([a-z]+)-(?:heavy|laden)\b", re.I)
 
 
 def plainly(text: str, names: Names) -> str:
+    text = _FULL_OF.sub(lambda m: m[0] if songsets.known(m[0]) or m[0].lower() in styles() else m[1], text)
     text = _SUCH_AS.sub(lambda m: _such_as(m, names), text)
     text = _QUOTED.sub(lambda m: _quoted(m, names), text)
     text = _THEIRS.sub(lambda m: _theirs(m, names), text)
