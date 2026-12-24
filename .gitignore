@@ -12,3 +12,4 @@ data/
 node_modules/
 src/remi_music/web/static/
 *.tsbuildinfo
+.vercel

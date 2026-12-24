@@ -541,6 +541,8 @@ the in-app player is still for previews.
 
 ### Hosting on Vercel with Neon
 
+The live copy is at [remi-music.vercel.app](https://remi-music.vercel.app). Pushing to `main` updates it.
+
 `server.py` runs shared mode on Vercel with sign-ins, mixes, history and Spotify limits in
 Postgres. Any number of server copies can share one database, and restarts keep people signed in.
 
