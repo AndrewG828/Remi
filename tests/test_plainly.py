@@ -82,6 +82,6 @@ def test_a_sound_asked_for_does_not_outweigh_the_style():
     asked = "ten gritty drill tracks, all bass-heavy and built for the night"
     picked = mix.build(m, m.request(m.read(asked)), 10)
     known = {"Pop Smoke", "Chief Keef", "Fivio Foreign", "King Von", "Central Cee", "Headie One", "Kay Flock",
-             "22Gz", "Sheff G", "Bizzy Banks", "CJ", "Lil Durk", "Digga D", "Sleepy Hallow", "Unknown T", "67",
-             "ONEFOUR", "OFB"}
+             "22Gz", "Sheff G", "Bizzy Banks", "CJ", "Lil Durk", "Digga D", "Sleepy Hallow", "Unknown T",
+             "67", "ONEFOUR", "OFB"}
     assert sum(c.track.artist in known for c in picked) >= 7
